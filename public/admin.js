@@ -6,18 +6,24 @@
   const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const make = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
   const feeName = (o) => (o.kind === "enrol" ? "maths class enrolment fee" : `Grade ${o.grade} maths fee for ${monthName(o.month)}`);
-  const post = (path, value) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+  // When the login has ended, go back to the Login page.
+  const api = async (path, options) => {
+    const res = await fetch(path, options);
+    if (res.status === 401) location.replace("/account.html");
+    return res;
+  };
+  const post = (path, value) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
   let data, students = [];
 
   const load = async (month = "") => {
-    const res = await fetch(`/api/admin/orders?month=${month}`);
+    const res = await api(`/api/admin/orders?month=${month}`);
     if (!res.ok) { $("#sum").textContent = "Could not load the payments. Refresh the page."; return; }
     data = await res.json();
     $("#month").replaceChildren(...data.months.map((m) => new Option(monthName(m), m, false, m === data.month)));
     draw();
   };
   const decide = async (order, paid) => {
-    const res = await fetch("/api/admin/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: order.id, paid }) });
+    const res = await api("/api/admin/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: order.id, paid }) });
     if (!res.ok) $("#sum").textContent = "That did not save. Try again.";
     else load(data.month);
   };
@@ -61,7 +67,7 @@
   $("#status").addEventListener("change", draw);
   // Students
   const loadStudents = async () => {
-    const res = await fetch("/api/admin/students");
+    const res = await api("/api/admin/students");
     if (!res.ok) { $("#count").textContent = "Could not load the students. Refresh the page."; return; }
     students = (await res.json()).students;
     drawStudents();
@@ -105,7 +111,7 @@
 
   // Zoom links
   const loadLinks = async () => {
-    const res = await fetch("/api/admin/links");
+    const res = await api("/api/admin/links");
     if (!res.ok) return;
     $("#links").replaceChildren(...(await res.json()).links.map(({ grade, url }) => {
       const li = document.createElement("li"), label = make("label", `Grade ${grade}`), input = document.createElement("input"), acts = make("div", "", "acts"), save = make("button", "Save");
@@ -124,6 +130,11 @@
       li.append(label, acts);
       return li;
     }));
+  };
+  $("#log-out").onclick = async () => {
+    const res = await post("/api/logout", {}).catch(() => null);
+    if (res?.ok) location.replace("/account.html");
+    else $("#log-out-problem").textContent = "Could not log out. Try again.";
   };
   load();
   loadStudents();

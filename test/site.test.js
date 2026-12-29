@@ -39,6 +39,7 @@ before(async () => {
   write({});
   app = createApp({ SITE_URL: "https://site.example", PAYMENTS_LK_SECRET_KEY: "sk_test_abc", PAYMENTS_LK_WEBHOOK_SECRET: SECRET, ADMIN_PASSWORD: PASS, DATA_DIR: path.join(dir, "data"), DETAILS_FILE: path.join(dir, "details.js") }, { apiBase: api, log: quiet, clock: () => time || Date.now() });
   base = await listen(app);
+  auth.Cookie = await teacher();
 });
 after(async () => { const closed = new Promise((r) => app.close(r)); app.closeAllConnections(); await closed; gateway.close(); gateway.closeAllConnections(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -65,16 +66,32 @@ const buy = async (s) => {
   const back = new URL(lastBody.successUrl);
   return { url: (await res.json()).url, id: lastBody.reference, status: async () => (await (await get(`/api/order${back.search}`)).json()).status };
 };
-const auth = { Authorization: "Basic " + Buffer.from(`sir:${PASS}`).toString("base64") };
+// Logs in as the teacher and gives back the cookie. auth is filled in before the tests start.
+const auth = {};
+const teacher = async (user = "sir", headers = {}) => {
+  const res = await post("/api/login", { user, password: PASS }, headers);
+  assert.equal(res.status, 200);
+  return res.headers.get("set-cookie").split(";")[0];
+};
+// Every teacher address, read from server.js so that a new one is tested too
+const ADMIN = [...fs.readFileSync(new URL("../server.js", import.meta.url), "utf8").matchAll(/^ {4}"(GET|POST) (\/admin|\/api\/admin[^"]*)"/gm)].map(([, method, p]) => ({ method, p }));
+const refused = async (headers, who) => {
+  for (const { method, p } of ADMIN) {
+    const res = await (method === "GET" ? get(p, headers) : post(p, { id: 1, paid: true, grade: 8, url: "https://zoom.us/j/bad" }, headers));
+    assert.equal(res.status, p === "/admin" ? 302 : 401, `${who} ${method} ${p}`);
+    if (p === "/admin") assert.equal(res.headers.get("location"), "/account.html");
+    assert.equal(res.headers.get("www-authenticate"), null);
+  }
+};
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(50)]).toString("base64");
 
 test("accounts: log in, wrong password, log out", async () => {
   const s = await join("Login Student", []);
   assert.equal((await s.me()).student.town, "Galle");
   assert.equal((await post("/api/signup", { name: "Copy", town: "Galle", age: 13, phone: s.phone, password: "secret-123" })).status, 409);
-  assert.equal((await post("/api/login", { phone: s.phone, password: "wrong-pass" })).status, 401);
-  assert.equal((await post("/api/login", { phone: "0711111111", password: "secret-123" })).status, 401);
-  const res = await post("/api/login", { phone: s.phone, password: "secret-123" });
+  assert.equal((await post("/api/login", { user: s.phone, password: "wrong-pass" })).status, 401);
+  assert.equal((await post("/api/login", { user: "0711111111", password: "secret-123" })).status, 401);
+  const res = await post("/api/login", { user: s.phone, password: "secret-123" });
   assert.equal(res.status, 200);
   assert.match(res.headers.get("set-cookie"), /HttpOnly; SameSite=Lax.*Secure/);
   await post("/api/logout", {}, s.as);
@@ -189,7 +206,7 @@ test("bank slip waits for sir, and only sir can see or approve it", async () => 
   const status = async () => (await (await get(`/api/order${q}`)).json()).status;
   assert.equal(await status(), "review");
   assert.equal((await get(`/api/order?order=${id}&key=x`)).status, 404);
-  for (const p of ["/admin", "/api/admin/orders", "/api/admin/students", "/api/admin/links", `/api/admin/slip?order=${id}`]) assert.equal((await get(p, s.as)).status, 401, p);
+  for (const p of ["/api/admin/orders", "/api/admin/students", "/api/admin/links", `/api/admin/slip?order=${id}`]) assert.equal((await get(p, s.as)).status, 401, p);
   for (const p of ["decide", "password", "remove", "link"]) assert.equal((await post(`/api/admin/${p}`, { id, paid: true }, s.as)).status, 401, p);
   assert.equal((await post("/api/admin/decide", { id, paid: true }, { ...auth, Origin: "https://evil.example" })).status, 403);
   assert.equal(await status(), "review");
@@ -203,21 +220,70 @@ test("sir can give a new password and remove a student", async () => {
   const { id } = (await list()).find((x) => x.name === "Forgot Password");
   const { password } = await (await post("/api/admin/password", { id }, auth)).json();
   assert.equal((await s.me()).student, null);
-  assert.equal((await post("/api/login", { phone: s.phone, password })).status, 200);
+  assert.equal((await post("/api/login", { user: s.phone, password })).status, 200);
   assert.equal((await post("/api/admin/remove", { id }, auth)).status, 200);
   assert.equal((await list()).some((x) => x.id === id), false);
-  assert.equal((await post("/api/login", { phone: s.phone, password })).status, 401);
+  assert.equal((await post("/api/login", { user: s.phone, password })).status, 401);
 });
 test("private files are not served", async () => {
   for (const p of ["/.env", "/server.js", "/data/site.db", "/..%2fserver.js", "/%2e%2e/server.js", "/admin.html"]) assert.equal((await get(p)).status, 404, p);
   for (const p of ["/", "/account.html", "/classes.html", "/pay.html"]) assert.equal((await get(p)).status, 200, p);
 });
+test("teacher: logs in on the same form, and the cookie is safe", async () => {
+  const res = await post("/api/login", { user: " Sir ", password: PASS });
+  assert.equal((await res.clone().json()).teacher, true);
+  assert.match(res.headers.getSetCookie()[0], /^teacher=[0-9a-f]{64}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=43200; Secure$/);
+  const as = { Cookie: res.headers.getSetCookie()[0].split(";")[0] };
+  const page = await get("/admin", as);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.equal((await get("/api/admin/orders", as)).status, 200);
+  assert.deepEqual(await (await get("/api/me", as)).json(), { student: null, teacher: true });
+  assert.equal((await post("/api/login", { user: "sir", password: "wrong" })).status, 401);
+  assert.equal((await post("/api/login", { user: "sir", password: PASS }, { Origin: "https://evil.example" })).status, 403);
+});
+test("teacher: visitors and students are refused on every admin address", async () => {
+  assert.ok(ADMIN.length >= 9, "found the admin addresses");
+  const s = await join("Curious Student"), token = s.as.Cookie.split("=")[1];
+  await refused({}, "visitor");
+  await refused(s.as, "student");
+  await refused({ Cookie: `teacher=${token}` }, "student code as teacher");
+  await refused({ Cookie: `teacher=${"0".repeat(64)}` }, "made-up code");
+  await refused({ Authorization: "Basic " + Buffer.from(`sir:${PASS}`).toString("base64") }, "old pop-up login");
+  for (const p of ["/admin/", "/api/admin/orders/", "/api/admin/unknown"]) assert.ok([302, 401].includes((await get(p, s.as)).status), p);
+});
+test("teacher: log out and 12 hours both end the login", async () => {
+  const out = { Cookie: await teacher() };
+  assert.equal((await post("/api/logout", {}, out)).status, 200);
+  await refused(out, "logged out");
+  const as = { Cookie: await teacher() }, start = Date.now();
+  time = start + 12 * 3_600_000 - 60_000;
+  assert.equal((await get("/api/admin/orders", as)).status, 200);
+  time = start + 12 * 3_600_000 + 60_000;
+  await refused(as, "after 12 hours");
+  time = 0;
+});
+test("teacher: creating an account never makes a teacher", async () => {
+  const good = { name: "sir", town: "Galle", age: 20, phone: "0733333333", password: PASS };
+  assert.equal((await post("/api/signup", { ...good, phone: "sir" })).status, 400);
+  const res = await post("/api/signup", { ...good, user: "sir", teacher: true });
+  assert.equal(res.status, 200);
+  await refused({ Cookie: res.headers.get("set-cookie").split(";")[0] }, "student called sir");
+});
+test("teacher: a student login in the same browser ends the teacher's", async () => {
+  const s = await join("Shared Computer", []), as = { Cookie: await teacher() };
+  const res = await post("/api/login", { user: s.phone, password: "secret-123" }, as);
+  assert.match(res.headers.getSetCookie()[1], /^teacher=; .*Max-Age=0/);
+  await refused(as, "old teacher code");
+  await teacher("sir", s.as);
+  assert.equal((await s.me()).student, null);
+});
 test("password guessing is slowed down", async () => {
   const s = await join("Guessed At", []);
   let last;
-  for (let i = 0; i < 12; i++) last = await post("/api/login", { phone: s.phone, password: `guess-${i}` });
+  for (let i = 0; i < 12; i++) last = await post("/api/login", { user: s.phone, password: `guess-${i}` });
   assert.equal(last.status, 429);
-  const wrong = { Authorization: "Basic " + Buffer.from("sir:nope").toString("base64") };
-  for (let i = 0; i < 12; i++) last = await get("/admin", wrong);
-  assert.equal(last.status, 429);
+  for (let i = 0; i < 10; i++) assert.equal((await post("/api/login", { user: "sir", password: `guess-${i}` })).status, 401);
+  // After ten wrong tries even the right password has to wait
+  assert.equal((await post("/api/login", { user: "sir", password: PASS })).status, 429);
 });

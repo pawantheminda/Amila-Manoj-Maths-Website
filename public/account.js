@@ -1,4 +1,4 @@
-// Log in and create an account.
+// Log in (students and the teacher) and create a student account.
 {
   const $ = (q) => document.querySelector(q);
   const forms = { "#login": $("#login"), "#create": $("#create") };
@@ -22,6 +22,7 @@
     name: [(v) => v.trim().length >= 2, "Write the student's name."],
     town: [(v) => v.trim().length >= 2, "Write your town."],
     age: [(v) => /^\d+$/.test(v.trim()) && v >= 8 && v <= 25, "Write the student's age as a number."],
+    user: [(v) => v.trim(), "Write your WhatsApp number or user name."],
     phone: [phoneOk, "Write a Sri Lankan phone number, for example 077 123 4567."],
     password: [(v, id) => (id === "#create" ? v.length >= 8 : v.length > 0), "Use a password with 8 letters or numbers, or more."]
   };
@@ -45,7 +46,7 @@
         const res = await fetch(id === "#create" ? "api/signup" : "api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
         const answer = await res.json();
         if (!res.ok) throw new Error(answer.error);
-        location.href = after();
+        location.href = answer.teacher ? "/admin" : after();
       } catch (err) {
         complain(err instanceof SyntaxError ? "Accounts are not switched on yet. Please contact us on WhatsApp." : err instanceof TypeError ? "The connection dropped. Check your internet and try again." : err.message);
         button.disabled = false;

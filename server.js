@@ -16,6 +16,7 @@ const SLIP_LIMIT = 5 * 1024 * 1024;
 
 const stretch = promisify(scrypt);
 const SESSION_DAYS = 30;
+const TEACHER_HOURS = 12;
 
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -138,15 +139,31 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
 
   // Logging in gives the browser a random code. Only its fingerprint is kept here.
   const print = (token) => createHash("sha256").update(token).digest("hex");
-  const cookie = (value, seconds) => `session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${site.startsWith("https:") ? "; Secure" : ""}`;
-  const codeIn = (req) => /(?:^|;\s*)session=([0-9a-f]{64})/.exec(req.headers.cookie || "")?.[1] || "";
-  const startSession = (id) => {
+  const cookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${site.startsWith("https:") ? "; Secure" : ""}`;
+  const codeIn = (req, name) => new RegExp(`(?:^|;\\s*)${name}=([0-9a-f]{64})`).exec(req.headers.cookie || "")?.[1] || "";
+  // The teacher's logins are kept apart from the students', and only in memory: a restart, and so a new ADMIN_PASSWORD, ends them.
+  const teachers = new Map();
+  const isTeacher = (req) => (teachers.get(print(codeIn(req, "teacher"))) || 0) > clock();
+  // One browser is either a student or the teacher, never both. So a shared computer does not stay logged in as sir.
+  const endLogins = (req) => {
+    db.prepare("DELETE FROM sessions WHERE token = ?").run(print(codeIn(req, "session")));
+    teachers.delete(print(codeIn(req, "teacher")));
+  };
+  const startTeacher = (req) => {
+    endLogins(req);
+    for (const [k, until] of teachers) if (until <= clock()) teachers.delete(k);
+    const token = randomBytes(32).toString("hex");
+    teachers.set(print(token), clock() + TEACHER_HOURS * 3_600_000);
+    return { "Set-Cookie": [cookie("teacher", token, TEACHER_HOURS * 3600), cookie("session", "", 0)] };
+  };
+  const startSession = (req, id) => {
+    endLogins(req);
     const token = randomBytes(32).toString("hex");
     db.prepare("DELETE FROM sessions WHERE until < ?").run(Date.now());
     db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(print(token), id, Date.now() + SESSION_DAYS * 86_400_000);
-    return { "Set-Cookie": cookie(token, SESSION_DAYS * 86_400) };
+    return { "Set-Cookie": [cookie("session", token, SESSION_DAYS * 86_400), cookie("teacher", "", 0)] };
   };
-  const visitor = (req) => db.prepare("SELECT students.* FROM sessions JOIN students ON students.id = sessions.student WHERE sessions.token = ? AND sessions.until > ?").get(print(codeIn(req)), Date.now());
+  const visitor = (req) => db.prepare("SELECT students.* FROM sessions JOIN students ON students.id = sessions.student WHERE sessions.token = ? AND sessions.until > ?").get(print(codeIn(req, "session")), Date.now());
   const student = (req) => {
     const s = visitor(req);
     if (!s) throw new Refuse(401, "Please log in first.");
@@ -216,17 +233,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
 
   const same = (a, b) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
-  const admin = (req, res) => {
+  const teacherLogin = (req, password) => {
     if ((env.ADMIN_PASSWORD || "").length < 12) throw new Refuse(503, "Set ADMIN_PASSWORD (12 letters or more) in .env first.");
-    const [, code = ""] = String(req.headers.authorization || "").split(" ");
-    const given = Buffer.from(code, "base64").toString("utf8");
-    if (code) {
-      if (same(given, `sir:${env.ADMIN_PASSWORD}`)) return true;
-      limit(`admin ${ip(req)}`, 10, 15);
-    }
-    res.writeHead(401, { "WWW-Authenticate": 'Basic realm="Payments", charset="UTF-8"', "Content-Type": "text/plain" });
-    res.end("Sign in to see payments.");
-    return false;
+    limit(`admin ${ip(req)}`, 10, 15);
+    if (!same(password, env.ADMIN_PASSWORD)) throw new Refuse(401, "The number, user name or password is wrong.");
+    hits.delete(`admin ${ip(req)}`);
+    return startTeacher(req);
   };
 
   const routes = {
@@ -239,7 +251,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     // Who is logged in, their classes and what they have paid
     "GET /api/me": (req, res) => {
       const s = visitor(req);
-      if (!s) return send(res, 200, { student: null });
+      if (!s) return send(res, 200, { student: null, teacher: isTeacher(req) });
       const d = details();
       send(res, 200, {
         now: clock(),
@@ -262,24 +274,26 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const password = await hash(passwordOf(input.password));
       if (byPhone.get(phone)) throw new Refuse(409, "This number already has an account. Log in instead.");
       const { lastInsertRowid } = db.prepare("INSERT INTO students (created, name, town, age, phone, password) VALUES (?, ?, ?, ?, ?, ?)").run(now(), name, town, age, phone, password);
-      send(res, 200, { ok: true }, startSession(lastInsertRowid));
+      send(res, 200, { ok: true }, startSession(req, lastInsertRowid));
     },
     "POST /api/login": async (req, res) => {
       sameSite(req);
       const input = await json(req);
-      const phone = phoneOf(input.phone);
+      const user = String(input.user ?? "").trim();
       limit(`login ${ip(req)}`, 100, 15);
+      if (user.toLowerCase() === "sir") return send(res, 200, { ok: true, teacher: true }, teacherLogin(req, String(input.password ?? "")));
+      const phone = phoneOf(user);
       limit(`login ${phone}`, 10, 15);
       const s = byPhone.get(phone);
       const right = await matches(String(input.password ?? "").slice(0, 100), s?.password || nobody);
-      if (!s || !right) throw new Refuse(401, "The number or password is wrong.");
+      if (!s || !right) throw new Refuse(401, "The number, user name or password is wrong.");
       hits.delete(`login ${phone}`);
-      send(res, 200, { ok: true }, startSession(s.id));
+      send(res, 200, { ok: true }, startSession(req, s.id));
     },
     "POST /api/logout": (req, res) => {
       sameSite(req);
-      db.prepare("DELETE FROM sessions WHERE token = ?").run(print(codeIn(req)));
-      send(res, 200, { ok: true }, { "Set-Cookie": cookie("", 0) });
+      endLogins(req);
+      send(res, 200, { ok: true }, { "Set-Cookie": [cookie("session", "", 0), cookie("teacher", "", 0)] });
     },
     "POST /api/enrol": async (req, res) => {
       sameSite(req);
@@ -380,16 +394,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
 
-    "GET /admin": (req, res) => admin(req, res) && file(res, path.join(HERE, "admin.html")),
+    // Everything from here on is for the teacher only. The check is in one place, just before a route runs.
+    "GET /admin": (req, res) => file(res, path.join(HERE, "admin.html"), "no-store"),
     "GET /api/admin/orders": (req, res, url) => {
-      if (!admin(req, res)) return;
       const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month")) ? url.searchParams.get("month") : months()[0];
       const orders = db.prepare("SELECT id, created, name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip FROM orders WHERE month = ? ORDER BY created DESC").all(month);
       const all = db.prepare("SELECT DISTINCT month FROM orders").all().map((r) => r.month);
       send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders });
     },
     "POST /api/admin/decide": async (req, res) => {
-      if (!admin(req, res)) return;
       sameSite(req);
       const { id, paid } = await json(req);
       const order = find.get(String(id));
@@ -398,11 +411,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
     "GET /api/admin/links": (req, res) => {
-      if (!admin(req, res)) return;
       send(res, 200, { links: Object.keys(details().classes).map((g) => ({ grade: Number(g), url: linkOf.get(Number(g))?.url || "" })) });
     },
     "POST /api/admin/link": async (req, res) => {
-      if (!admin(req, res)) return;
       sameSite(req);
       const { grade, url } = await json(req);
       if (typeof grade !== "number" || !Object.hasOwn(details().classes, grade)) throw new Refuse(400, "Pick a grade.");
@@ -413,13 +424,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
     "GET /api/admin/students": (req, res) => {
-      if (!admin(req, res)) return;
       const students = db.prepare("SELECT id, created, name, town, age, phone FROM students ORDER BY name COLLATE NOCASE").all();
       send(res, 200, { students: students.map((s) => ({ ...s, grades: gradesOf.all(s.id).map((g) => g.grade) })) });
     },
     // For a forgotten password: sir gets a new one to send, and old logins stop working.
     "POST /api/admin/password": async (req, res) => {
-      if (!admin(req, res)) return;
       sameSite(req);
       const id = Number((await json(req)).id);
       const password = Array.from({ length: 10 }, () => "23456789abcdefghjkmnpqrstuvwxyz"[randomInt(31)]).join("");
@@ -430,14 +439,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
     // Removes the account and its details. Payment records stay, for sir's accounts.
     "POST /api/admin/remove": async (req, res) => {
-      if (!admin(req, res)) return;
       sameSite(req);
       const { changes } = db.prepare("DELETE FROM students WHERE id = ?").run(Number((await json(req)).id));
       if (!changes) throw new Refuse(404, "We could not find that student.");
       send(res, 200, { ok: true });
     },
     "GET /api/admin/slip": (req, res, url) => {
-      if (!admin(req, res)) return;
       const order = find.get(url.searchParams.get("order") || "");
       if (!order?.slip) throw new Refuse(404, "There is no slip.");
       const type = { jpg: "image/jpeg", png: "image/png", pdf: "application/pdf" }[order.slip.split(".")[1]];
@@ -446,9 +453,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     }
   };
 
-  const file = (res, full) => {
+  const file = (res, full, cache = full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache") => {
     if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Refuse(404, "Page not found.");
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(full).toLowerCase()] || "application/octet-stream", "Cache-Control": full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache" });
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(full).toLowerCase()] || "application/octet-stream", "Cache-Control": cache });
     fs.createReadStream(full).pipe(res);
   };
 
@@ -460,7 +467,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (site.startsWith("https:")) res.setHeader("Strict-Transport-Security", "max-age=15552000");
     try {
       const url = new URL(req.url, "http://x");
-      const route = routes[`${req.method} ${url.pathname.replace(/(.)\/$/, "$1")}`];
+      const place = url.pathname.replace(/(.)\/$/, "$1");
+      if ((place === "/admin" || place.startsWith("/api/admin")) && !isTeacher(req)) {
+        if (place !== "/admin") throw new Refuse(401, "Log in as the teacher first.");
+        res.writeHead(302, { Location: "/account.html", "Cache-Control": "no-store" });
+        return res.end();
+      }
+      const route = routes[`${req.method} ${place}`];
       if (route) return await route(req, res, url);
       if (req.method !== "GET" && req.method !== "HEAD") throw new Refuse(405, "Not allowed.");
       const full = path.join(PUBLIC, path.normalize(decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));

@@ -8,7 +8,7 @@
 4. Copy `.env.example` to a new file named `.env` and write a password of 12 letters or more after `ADMIN_PASSWORD=`.
 5. Type `npm start` (or press F5), then open http://localhost:3000.
 
-Sir's page is http://localhost:3000/admin. The user name is `sir`, with the password from step 4.
+Everyone logs in at http://localhost:3000/account.html. Students use their WhatsApp number. Sir types the user name `sir` and the password from step 4, and goes to his page, http://localhost:3000/admin.
 Press Ctrl+C in the terminal to stop. After changing `server.js` or `.env`, stop and start again. Other files only need a page refresh.
 
 Live Server or double-clicking a file shows the pages, but accounts, Zoom links and payment work only with `npm start`.
@@ -19,7 +19,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | --- | --- |
 | `public/details.js` | Class times, prices, phone numbers, bank account and settings. Start here |
 | `public/index.html` | Home page. Anyone can see it |
-| `public/account.html` | Log in and Create account |
+| `public/account.html` | Log in for students and sir. Create account, for students only |
 | `public/classes.html` | A student's classes, countdowns and Zoom buttons |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/style.css` | Colours and layout |
@@ -29,6 +29,8 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 
 ## How it works
 
+- Sir's login ends after 12 hours, when he presses **Log out**, or when the site restarts. A student login never opens `/admin`.
+- After 10 wrong tries for `sir`, wait 15 minutes. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
 - One WhatsApp number makes one account. A student can enrol in as many grades as they like.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
@@ -54,6 +56,6 @@ The host must run Node.js, use https and keep the `data` folder between restarts
 
 ## Tests
 
-`npm test` checks accounts, enrolling, Zoom links and payments against a stand-in for payments.lk.
+`npm test` checks accounts, sir's login (visitors and students are refused on every admin address), enrolling, Zoom links and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.

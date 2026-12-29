@@ -26,10 +26,11 @@ const classTime = (c) => [c.start, c.end].map((v) => {
     if (link) { el.href = link; el.hidden = false; }
   }
 
-  // Login turns into My classes for a student who is logged in
+  // Login turns into My classes for a student who is logged in, and Admin page for the teacher
   const account = $("#account-link");
-  fetch("api/me").then((r) => r.json()).then(({ student }) => {
+  fetch("api/me").then((r) => r.json()).then(({ student, teacher }) => {
     if (student) { account.textContent = "My classes"; account.href = "classes.html"; }
+    else if (teacher) { account.textContent = "Admin page"; account.href = "/admin"; }
   }).catch(() => {});
 
   // Menu
