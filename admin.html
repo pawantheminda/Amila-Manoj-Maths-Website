@@ -11,7 +11,7 @@
 </head>
 <body class="plain">
 <div class="side" id="side">
-  <a class="logo" href="/">Amila Manoj <small>Maths classes</small></a>
+  <a class="logo" href="/">Enjoy with Mathematics <small>Amila Manoj</small></a>
   <nav id="menu" aria-label="Admin menu"></nav>
   <div class="out"><button class="leave" id="log-out" type="button">Log out</button></div>
 </div>
@@ -259,6 +259,58 @@
     </div>
   </section>
 
+  <section data-page="website" hidden>
+    <h1 tabindex="-1">Website pages</h1>
+    <p>Everything visitors see. A part that is empty is hidden on the website until you fill it in.</p>
+    <ul class="rows" id="web-parts"></ul>
+  </section>
+
+  <section data-page="website/why" hidden>
+    <h1 tabindex="-1">Why Us</h1>
+    <p>Leave a box empty to hide it.</p>
+    <div class="plate chooser" id="sir-photo"></div>
+    <form id="why-form" class="edit plate" novalidate data-keep></form>
+  </section>
+
+  <section data-page="website/results" hidden>
+    <h1 tabindex="-1">Results</h1>
+    <p>One box for each exam. The newest year shows first. Leave a number empty to hide it.</p>
+    <form id="results-form" class="edit plate" novalidate data-keep></form>
+  </section>
+
+  <section data-page="website/grades" hidden>
+    <div data-view="list">
+      <h1 tabindex="-1">Lessons and maps</h1>
+      <p>These show on the page of each grade. The map also shows on Physical Classes. If you change the place of a class, add its map again.</p>
+      <ul class="rows" id="about-grades"></ul>
+    </div>
+    <div data-view="edit" hidden>
+      <h1 tabindex="-1" id="about-title">Grade</h1>
+      <form id="about-form" class="edit plate" novalidate data-keep></form>
+    </div>
+  </section>
+
+  <section data-page="website/albums" hidden>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Photo albums</h1><a class="yes" href="#/website/albums/new">New album</a></div>
+      <p>For Our Students, in this order.</p>
+      <p class="note"><b>Get the parents' permission before you post a photo of a child.</b> Do not write student names in the title, and check that no name shows in a photo.</p>
+      <ul class="rows" id="albums"></ul>
+    </div>
+    <div data-view="edit" hidden>
+      <h1 tabindex="-1" id="album-title">Album</h1>
+      <p class="note"><b>Get the parents' permission before you post a photo of a child.</b> If a parent asks later, remove the photo here.</p>
+      <form id="album-form" class="edit plate" novalidate data-keep></form>
+      <div class="plate chooser" id="album-part"><h2>Photos</h2><p>They are made smaller, and the place they were taken is removed. The first photo is the cover.</p><div id="album-pick"></div><p id="album-said" role="status"></p><ul id="album-photos"></ul></div>
+    </div>
+  </section>
+
+  <section data-page="website/contact" hidden>
+    <h1 tabindex="-1">Contact page</h1>
+    <p>The place on the Contact page. Phone and WhatsApp are under <a href="#/settings/contact">Contact details</a>.</p>
+    <form id="place-form" class="edit plate" novalidate data-keep></form>
+  </section>
+
   <section data-page="assistants" hidden>
     <div data-view="list">
       <div class="top"><h1 tabindex="-1">Assistants</h1><a class="yes" id="assistant-add" href="#/assistants/new">Add assistant</a></div>
@@ -307,7 +359,7 @@
 
   <section data-page="settings/backup" hidden>
     <div class="top"><h1 tabindex="-1">Backup</h1><a class="yes" href="/api/admin/backup" download>Download backup</a></div>
-    <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private.</p>
+    <p>Saves a copy of the database: students, payments, class details, notices, attendance, and the website pages with their photos. Keep it private.</p>
     <p class="after">Bank slip photos, PDF files, quiz pictures, homework photos and question photos are not in it. Copy the <b>data</b> folder to keep those too.</p>
   </section>
   <footer class="foot"><a href="/privacy.html">Privacy</a></footer>
@@ -332,6 +384,7 @@
 <script src="/admin-papers.js"></script>
 <script src="/admin-report.js"></script>
 <script src="/admin-attendance.js"></script>
+<script src="/admin-website.js"></script>
 <script src="/admin-staff.js"></script>
 <script src="/admin-settings.js"></script>
 </body>

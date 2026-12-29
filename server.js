@@ -19,6 +19,7 @@ const PICTURE_LIMIT = 2 * 1024 * 1024;
 const HOMEWORK_PHOTOS = 6;
 const STUDENT_SPACE = 300 * 1024 * 1024; // photos and PDFs kept for one student, homework and questions together
 const QUESTIONS_A_DAY = 10;
+const WEB_SPACE = 200 * 1024 * 1024; // all photos of the website pages. They are in the database, so the backup has them.
 
 const stretch = promisify(scrypt);
 const SESSION_DAYS = 30;
@@ -93,7 +94,7 @@ const languageNow = () => {
 // A page of the public folder in one language. A text that is not in words.js stays as it is.
 export const translatePage = (html, lang) => {
   const { WORDS, say, find } = languageNow();
-  const swap = (all) => all.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before, text, after) => before + (find(text) ? say(lang, text) : text) + after);
+  const swap = (all) => all.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before, text, after) => before + (find(text) ? say(lang, text) : text.split(" | ").map((part) => (find(part) ? say(lang, part) : part)).join(" | ")) + after);
   const words = (part) => part
     // Sentences with a link or bold words in them are one text in words.js
     .replace(/(<(p|li|h1|label)\b[^>]*>)([\s\S]*?)(<\/\2>)/g, (all, open, tag, inside, close) => (inside.includes("<") && Object.hasOwn(WORDS, inside.trim()) ? open + say(lang, inside.trim()) + close : all))
@@ -261,6 +262,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     CREATE TABLE IF NOT EXISTS reports (
       student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, month TEXT NOT NULL, comment TEXT NOT NULL, ready INTEGER NOT NULL, PRIMARY KEY (student, month)
     );
+    -- Photo albums on Our Students. place is the order sir chose. Visitors see an album only when shown is 1.
+    CREATE TABLE IF NOT EXISTS albums (id INTEGER PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, place INTEGER NOT NULL, shown INTEGER NOT NULL);
+    -- The photos of the website pages. Sir's own photo has no album. small is the same photo for the lists.
+    CREATE TABLE IF NOT EXISTS web_photos (
+      id INTEGER PRIMARY KEY, album INTEGER REFERENCES albums (id) ON DELETE CASCADE, name TEXT NOT NULL UNIQUE, place INTEGER NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL, small BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS by_album ON web_photos (album, place);
     CREATE INDEX IF NOT EXISTS by_asker ON asks (student);
     CREATE INDEX IF NOT EXISTS by_marked ON marks (student);
     CREATE INDEX IF NOT EXISTS by_class ON attendance (grade, starts);
@@ -284,9 +292,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const gradesOf = db.prepare("SELECT grade FROM enrolments WHERE student = ? ORDER BY grade");
   const now = () => new Date(clock()).toISOString();
 
-  // details.js has the starting values. What sir saved on /admin goes on top: "contact", "settings", or "grade 6" and so on.
+  // details.js has the starting values. What sir saved on /admin goes on top: "contact", "settings", "grade 6" and so on, and "why", "results", "place" and "about" from Website pages.
   const saved = db.prepare("SELECT name, value FROM settings");
   const save = (name, value) => db.prepare("INSERT INTO settings VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(name, JSON.stringify(value));
+  const sirPhoto = db.prepare("SELECT name FROM web_photos WHERE album IS NULL");
   const details = () => {
     const d = vm.runInNewContext(`${fs.readFileSync(env.DETAILS_FILE || path.join(PUBLIC, "details.js"), "utf8")};DETAILS`, {}, { timeout: 500 });
     for (const { name, value } of saved.all()) {
@@ -294,6 +303,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (!grade) Object.assign(d, JSON.parse(value));
       else if (Object.hasOwn(d.classes, grade)) Object.assign(d.classes[grade], JSON.parse(value));
     }
+    const own = sirPhoto.get();
+    if (own) d.photo = `/api/photo?name=${own.name}`;
     return d;
   };
   const cents = (price) => {
@@ -402,6 +413,53 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (hall.toLowerCase() === "none") { hall = "none"; hallDay = hallTime = ""; }
     else allOrNone([hallDay, hallTime, hall], "Fill in the physical class day, time and place, or leave all three empty.");
     return { day, start, end, price: priceOf(input.price, "price"), hallDay, hallTime, hall };
+  };
+  // What sir types under Website pages. Every one of these is shown to visitors, and may be left empty.
+  const wholeNumber = (value, min, max, message) => {
+    const wrote = String(value ?? "").trim();
+    if (wrote && (!/^\d{1,6}$/.test(wrote) || Number(wrote) < min || Number(wrote) > max)) throw new Refuse(400, message);
+    return wrote && String(Number(wrote));
+  };
+  const textLines = (value, most, max, label) => {
+    if (!Array.isArray(value)) throw new Refuse(400, `Check the ${label}.`);
+    const lines = value.map((l) => typed(l, max, label).toWellFormed()).filter(Boolean);
+    if (lines.length > most) throw new Refuse(400, `Write up to ${most} ${label}.`);
+    return lines;
+  };
+  const mapOf = (value) => pageLink(value, "map", ["google.com", "google.lk", "goo.gl", "openstreetmap.org"]);
+  const webParts = {
+    why: (input) => {
+      const students = typed(input.students, 12, "number of students"), thisYear = Number(dateOf(clock()).slice(0, 4));
+      if (students && !/^\d[\d,]*\+?$/.test(students)) throw new Refuse(400, "Write the number of students with numbers only, for example 500 or 500+.");
+      const quote = typed(input.quote, 400, "student's words"), quoteName = typed(input.quoteName, 80, "name under the words");
+      if (quoteName && !quote) throw new Refuse(400, "Write what the student said, or leave the name empty.");
+      return {
+        degree: typed(input.degree, 120, "degree"), university: typed(input.university, 120, "university"), students, quote, quoteName, reasons: textLines(input.reasons, 12, 200, "reasons"),
+        startYear: wholeNumber(input.startYear, 1950, thisYear, `Write the year teaching started, from 1950 to ${thisYear}.`)
+      };
+    },
+    results: (input) => {
+      const thisYear = Number(dateOf(clock()).slice(0, 4));
+      if (!Array.isArray(input.results) || input.results.length > 40) throw new Refuse(400, "Add up to 40 results.");
+      const results = input.results.map((x) => {
+        const n = (name) => wholeNumber(x?.[name], 0, 100_000, "Write the numbers of the results with numbers only."), row = { year: Number(wholeNumber(x?.year, 1980, thisYear, `Write the year of each result, from 1980 to ${thisYear}.`)), exam: typed(x?.exam, 60, "exam name"), sat: n("sat"), a: n("a"), b: n("b"), c: n("c"), note: typed(x?.note, 200, "note of the result") };
+        if (!row.year || !row.exam) throw new Refuse(400, "Write the year and the exam of each result.");
+        if (![row.sat, row.a, row.b, row.c, row.note].some(Boolean)) throw new Refuse(400, `Write at least one number or a note for ${row.exam} ${row.year}.`);
+        if (row.sat && Number(row.a) + Number(row.b) + Number(row.c) > Number(row.sat)) throw new Refuse(400, `Check ${row.exam} ${row.year}. There are more passes than students.`);
+        return row;
+      });
+      return { results: results.sort((a, b) => b.year - a.year) };
+    },
+    place: (input) => {
+      const place = typed(input.place, 200, "place"), placeMap = mapOf(input.placeMap);
+      if (placeMap && !place) throw new Refuse(400, "Write the place too, not only the map link.");
+      return { place, placeMap };
+    },
+    about: (input) => {
+      const d = details(), grade = gradeOf(input.grade, d), map = mapOf(input.map), hall = d.classes[grade].hall;
+      if (map && (!hall || hall === "none")) throw new Refuse(400, "This grade has no physical class yet, so it needs no map.");
+      return { about: { ...d.about, [grade]: { lessons: textLines(input.lessons, 60, 100, "lessons"), map } } };
+    }
   };
   const settingsOf = (input) => {
     if (typeof input.enrolFeeOn !== "boolean") throw new Refuse(400, "Choose if the enrolment fee is on or off.");
@@ -815,6 +873,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     const type = pictureType(b);
     return { type, data: type === "png" ? cleanPng(b) : cleanJpg(b) };
   };
+  // Photos of the website pages. name is random, and it is the only way to reach a photo.
+  const album = (id) => {
+    const a = db.prepare("SELECT * FROM albums WHERE id = ?").get(Number(id) || 0);
+    if (!a) throw new Refuse(404, "We could not find that album.");
+    return a;
+  };
+  const photosOf = db.prepare("SELECT id, name FROM web_photos WHERE album = ? ORDER BY place, id");
+  const albums = () => db.prepare("SELECT * FROM albums ORDER BY place, id DESC").all().map((a) => ({ id: a.id, title: a.title, date: a.date, shown: Boolean(a.shown), photos: photosOf.all(a.id) }));
   const pdfFrom = (value) => {
     const data = bytesOf(value);
     if (data.length > PDF_LIMIT) throw new Refuse(413, "That file is too big. Use one under 10 MB.");
@@ -1096,6 +1162,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (chosen) db.prepare("UPDATE families SET lang = ? WHERE id = ?").run(lang, chosen.family);
       send(res, 200, { ok: true }, { "Set-Cookie": langCookie(lang) });
     },
+    // Our Students: the albums sir shows. Anyone can open these.
+    "GET /api/albums": (req, res) => send(res, 200, { albums: albums().filter((a) => a.shown && a.photos.length).map((a) => ({ title: a.title, date: a.date, photos: a.photos.map((p) => p.name) })) }),
+    // A photo of an album that is not shown opens only for sir. Browsers keep a photo for an hour at most, so one that is taken away is soon gone.
+    "GET /api/photo": (req, res, url) => {
+      const p = db.prepare(`SELECT p.type, ${url.searchParams.has("small") ? "p.small" : "p.data"} AS data, p.album, a.shown FROM web_photos p LEFT JOIN albums a ON a.id = p.album WHERE p.name = ?`).get(url.searchParams.get("name") || ""), open = p && (p.album === null || p.shown);
+      if (!p || (!open && !isTeacher(req))) throw new Refuse(404, "There is no picture.");
+      res.writeHead(200, { "Content-Type": TYPES[`.${p.type}`], "Cache-Control": open ? "private, max-age=3600" : "no-store" });
+      res.end(Buffer.from(p.data));
+    },
     // An open page asks if there is a newer one. See app.js and sw.js.
     "GET /api/version": (req, res) => send(res, 200, { version: publicVersion() }),
     "GET /sw.js": (req, res) => {
@@ -1326,8 +1401,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { student: { id: s.id, name: s.name }, marks: [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
     },
     // Past papers. A visitor gets only the ones for everyone. A hidden marking scheme is not sent, only the day it opens.
+    // everyone: only the papers that are open to all, for the page of a grade.
     "GET /api/papers": (req, res, url) => {
-      const s = paperReader(req, url);
+      const s = url.searchParams.has("everyone") ? null : paperReader(req, url);
       send(res, 200, {
         student: s && { id: s.id, name: s.name },
         papers: pastPapers().filter((p) => maySeePaper(s, p)).map((p) => ({ id: p.id, title: p.title, year: p.year, term: p.term, grades: p.grades, lessons: p.lessons, pdf: Boolean(p.file), scheme: !hasScheme(p) ? null : schemeOpen(p) ? { open: true, pdf: Boolean(p.scheme_file) } : { open: false, from: p.scheme_from } }))
@@ -1495,8 +1571,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const d = details();
       gradeOf(input.grade, d);
       if (!isTeacher(req)) input.price = String(d.classes[input.grade].price ?? ""); // only sir changes prices
-      const value = classOf(input);
+      const value = classOf(input), about = d.about?.[input.grade];
       save(`grade ${input.grade}`, value);
+      // The map belongs to the old place
+      if (about?.map && value.hall !== d.classes[input.grade].hall) save("about", { about: { ...d.about, [input.grade]: { ...about, map: "" } } });
       send(res, 200, value);
     },
     "POST /api/admin/contact": async (req, res) => {
@@ -1510,6 +1588,65 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const value = settingsOf(await json(req));
       save("settings", value);
       send(res, 200, value);
+    },
+    // Website pages: everything sir can change on the public pages
+    "GET /api/admin/website": (req, res) => {
+      const d = details(), pick = (names, empty = "") => Object.fromEntries(names.map((n) => [n, d[n] ?? empty]));
+      send(res, 200, { ...pick(["degree", "university", "startYear", "students", "quote", "quoteName", "place", "placeMap", "photo"]), ...pick(["reasons", "results"], []), about: d.about ?? {}, ownPhoto: Boolean(sirPhoto.get()), albums: albums() });
+    },
+    "POST /api/admin/website": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, 60_000);
+      if (!Object.hasOwn(webParts, input.part)) throw new Refuse(400, "That did not arrive properly. Please try again.");
+      const value = webParts[input.part](input);
+      save(input.part, value);
+      send(res, 200, value);
+    },
+    "POST /api/admin/album": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), title = typed(input.title, 80, "title").toWellFormed(), date = realDate(input.date), old = input.id ? album(input.id) : null;
+      if (!title) throw new Refuse(400, "Write a title.");
+      if (!date || date > dateOf(clock())) throw new Refuse(400, "Pick the date of the event, today or earlier.");
+      if (typeof input.shown !== "boolean") throw new Refuse(400, "Choose if the album is shown.");
+      if (old) db.prepare("UPDATE albums SET title = ?, date = ?, shown = ? WHERE id = ?").run(title, date, Number(input.shown), old.id);
+      // A new album is the first one in the list
+      const id = old?.id ?? Number(db.prepare("INSERT INTO albums (title, date, shown, place) VALUES (?, ?, ?, (SELECT COALESCE(MIN(place), 0) - 1 FROM albums))").run(title, date, Number(input.shown)).lastInsertRowid);
+      send(res, 200, { id });
+    },
+    "POST /api/admin/album-remove": async (req, res) => {
+      sameSite(req);
+      db.prepare("DELETE FROM albums WHERE id = ?").run(album((await json(req)).id).id);
+      send(res, 200, { ok: true });
+    },
+    // One photo, in two sizes. Without an album it is sir's own photo, and takes the place of the old one.
+    "POST /api/admin/web-photo": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, 2 * PICTURE_LIMIT * 1.4 + 5000, "2 MB"), into = input.album === null ? null : album(input.album).id, big = photoFrom(input.photo), small = photoFrom(input.small);
+      if (small.type !== big.type) throw notPhoto();
+      if (db.prepare("SELECT COALESCE(SUM(LENGTH(data) + LENGTH(small)), 0) AS n FROM web_photos").get().n + sizeOf([big, small]) > WEB_SPACE) throw new Refuse(413, "There is no space left for photos of the website. Remove some first.");
+      const name = randomBytes(16).toString("hex");
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        if (into === null) db.exec("DELETE FROM web_photos WHERE album IS NULL");
+        db.prepare("INSERT INTO web_photos (album, name, type, data, small, place) VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(place), 0) + 1 FROM web_photos WHERE album = ?))").run(into, name, big.type, big.data, small.data, into);
+        db.exec("COMMIT");
+      } catch (e) { db.exec("ROLLBACK"); throw e; }
+      send(res, 200, { name });
+    },
+    "POST /api/admin/web-photo-remove": async (req, res) => {
+      sameSite(req);
+      const { id } = await json(req), gone = id === null ? db.prepare("DELETE FROM web_photos WHERE album IS NULL").run() : db.prepare("DELETE FROM web_photos WHERE id = ? AND album IS NOT NULL").run(Number(id) || 0);
+      if (!gone.changes) throw new Refuse(404, "There is no picture.");
+      send(res, 200, { ok: true });
+    },
+    // The order of the albums, or of the photos in one album. ids is the whole list, so an old page cannot lose one.
+    "POST /api/admin/web-order": async (req, res) => {
+      sameSite(req);
+      const { album: inside, ids } = await json(req), now = inside === null ? albums() : photosOf.all(album(inside).id);
+      if (!Array.isArray(ids) || JSON.stringify([...ids].sort()) !== JSON.stringify(now.map((x) => x.id).sort())) throw new Refuse(409, "This list has changed. Refresh the page and try again.");
+      const place = db.prepare(`UPDATE ${inside === null ? "albums" : "web_photos"} SET place = ? WHERE id = ?`);
+      ids.forEach((id, i) => place.run(i + 1, id));
+      send(res, 200, { ok: true });
     },
     "GET /api/admin/login": (req, res) => send(res, 200, { user: teacherName(), own: Boolean(teacherKey()) }),
     "POST /api/admin/login": async (req, res) => {
@@ -2113,10 +2250,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
   };
 
-  const page = (req, res, full) => {
-    const lang = chosenLang(req) || "en";
+  // grade is for the page of one grade, /grade-8.html. All six are made from grade.html, with the number in the place of {n}.
+  const page = (req, res, full, grade) => {
+    const lang = chosenLang(req) || "en", written = fs.readFileSync(full, "utf8");
+    const html = grade ? written.replaceAll("{n}", grade).replace(`<li><a href="grade-${grade}.html">`, `<li><a href="grade-${grade}.html" aria-current="page">`) : written;
     res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", "Content-Language": lang, Vary: "Cookie" });
-    res.end(translatePage(fs.readFileSync(full, "utf8"), lang).replace("<html ", `<html data-version="${publicVersion()}" `));
+    res.end(translatePage(html, lang).replace("<html ", `<html data-version="${publicVersion()}" `));
   };
   const file = (res, full, cache = full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache") => {
     if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Refuse(404, "Page not found.");
@@ -2155,6 +2294,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (req.method !== "GET" && req.method !== "HEAD") throw new Refuse(405, "Not allowed.");
       const full = path.join(PUBLIC, path.normalize(decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
       if (!full.startsWith(PUBLIC + path.sep)) throw new Refuse(404, "Page not found.");
+      const grade = /^\/grade-(\d{1,2})\.html$/.exec(url.pathname)?.[1];
+      if (grade && Object.hasOwn(details().classes, grade)) return page(req, res, path.join(PUBLIC, "grade.html"), grade);
+      if (url.pathname === "/grade.html") {
+        res.writeHead(302, { Location: "/courses.html" });
+        return res.end();
+      }
       if (full.endsWith(".html") && fs.existsSync(full)) return page(req, res, full);
       file(res, full);
     } catch (e) {

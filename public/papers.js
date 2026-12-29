@@ -48,6 +48,8 @@
       // "algebra" and "Algebra" are one lesson
       const lessons = new Map(papers.flatMap((p) => p.lessons).map((l) => [l.toLowerCase(), l]));
       $("#lesson").append(...[...lessons].sort((a, b) => a[0].localeCompare(b[0])).map(([value, text]) => new Option(text, value)));
+      const asked = new URLSearchParams(location.search).get("grade"); // the link on a grade's page
+      if ([...$("#grade").options].some((o) => o.value === asked)) $("#grade").value = asked;
       $("#panel").hidden = false;
       draw();
     } catch { $("#say").textContent = t("This page did not load. Check your internet and refresh."); }

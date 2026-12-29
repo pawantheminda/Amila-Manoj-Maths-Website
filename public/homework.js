@@ -8,7 +8,7 @@
 
   const draw = ({ student: who, homework: h }) => {
     const about = `id=${h.id}&student=${who.id}`, parts = [];
-    document.title = h.title;
+    document.title = `${h.title} | Enjoy with Mathematics`;
     $("#title").textContent = h.title;
     $("#who").textContent = t("Grade {n} homework for {name}", { n: h.grade, name: who.name });
 

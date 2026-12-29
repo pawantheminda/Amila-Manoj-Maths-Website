@@ -39,13 +39,14 @@
     }), "No other classes are planned. Add the days and times under Class times.");
   };
 
-  // Five things a new site needs. Gone when all are done.
-  const drawSetup = ({ details, links }) => {
+  // What a new site needs, and the website pages. Gone when all are done.
+  const drawSetup = ({ details, links }, web) => {
     const { classes, contact } = details, gone = (list) => list.map((c) => c.grade), names = (list) => `Missing for Grade ${list.join(", ")}`, bank = contact.bank;
     const times = gone(classes.filter((c) => !c.day && !c.hallDay)), fees = gone(classes.filter((c) => !c.price)), zoom = gone(classes.filter((c) => (c.day || !c.hallDay) && !links.find((l) => l.grade === c.grade)?.url));
     const items = [
       ["Class times", times.length && names(times), `#/classes/edit/${times[0]}`], ["Fees", fees.length && names(fees), `#/classes/edit/${fees[0]}`], ["Zoom links", zoom.length && names(zoom), `#/classes/edit/${zoom[0]}`],
-      ["Contact details", !contact.whatsapp && "Add the WhatsApp number", "#/settings/contact"], ["Bank details", !(bank.bankName && bank.accountName && bank.accountNumber) && "Add the bank account", "#/settings/bank"]
+      ["Contact details", !contact.whatsapp && "Add the WhatsApp number", "#/settings/contact"], ["Bank details", !(bank.bankName && bank.accountName && bank.accountNumber) && "Add the bank account", "#/settings/bank"],
+      ...window.adminTools.webParts(web, classes)
     ], left = items.filter(([, missing]) => missing);
     const first = $("#setup").hidden;
     $("#setup").hidden = !left.length;
@@ -74,15 +75,16 @@
   };
 
   openers.today = async (args, still) => {
-    const waiting = loadWaiting(), unpaid = can("payments") ? get("/api/admin/unpaid") : null, classes = can("classes") ? window.adminTools.loadClasses() : null;
+    const waiting = loadWaiting(), unpaid = can("payments") ? get("/api/admin/unpaid") : null, classes = can("classes") ? window.adminTools.loadClasses() : null, web = STAFF.sir ? get("/api/admin/website") : null;
     await Promise.all([
       waiting.then((w) => still() && drawWaiting(w)),
       unpaid && Promise.all([waiting, unpaid]).then(([w, u]) => still() && drawMoney(w.orders, u)),
-      classes?.then((c) => {
+      classes?.then(async (c) => {
         if (!still()) return;
         if (!c) return $("#today-classes").replaceChildren(make("p", "Could not load the classes. Check your internet and refresh the page.", "plate"));
         drawClasses(c);
-        if (STAFF.sir) drawSetup(c);
+        const pages = await web;
+        if (pages && still()) drawSetup(c, pages);
       })
     ]);
   };

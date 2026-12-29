@@ -1,4 +1,4 @@
-# Amila Manoj maths website
+# Enjoy with Mathematics, the website of Amila Manoj's maths classes
 
 ## Run it in VS Code
 
@@ -21,6 +21,11 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/index.html` | Home page. Anyone can see it |
 | `public/account.html` | Log in for students and sir. Create account, for students only |
 | `public/courses.html` | All classes. Anyone can see it without logging in |
+| `public/physical.html`, `public/online.html` | Physical Classes and Online Classes |
+| `public/grade.html` | The page of one grade. The server makes `/grade-6.html` to `/grade-11.html` from it |
+| `public/results.html`, `public/students.html`, `public/why.html`, `public/contact.html`, `public/tutes.html` | The other public pages |
+| `public/pages.js` | Fills these pages, and their previews on the home page |
+| `public/site.js` | The menu, class times and contact list |
 | `public/classes.html` | A student's home page: next class, to do, classes, marks, and adding a class |
 | `public/student.js`, `public/shell.js` | The menu of the student pages, and the shapes, icons, question boxes and ⋯ menus they share with sir's page |
 | `public/marks-graph.js` | The small progress graph |
@@ -38,6 +43,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
 | `public/admin-work.js` | The Homework and Questions parts of sir's page |
 | `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly reports |
+| `public/admin-website.js` | Website pages on sir's page |
 | `public/admin-attendance.js`, `public/admin-staff.js` | Attendance and QR cards, and assistants on sir's page |
 | `public/checkin.html` | Opens when a QR card is scanned |
 | `public/problem.html` | Shown with the reason when an address does not open, for example a class that has not started |
@@ -58,12 +64,13 @@ The menu is on the left. On a phone it is at the bottom, and **More** has every 
 
 | Menu | Screens |
 | --- | --- |
-| Today | Today's classes with a **Start** button, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact and bank details are filled in |
+| Today | Today's classes with a **Start** button, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in |
 | Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings and tutes, Attendance, Online attendance, QR cards |
 | Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password and delete |
 | Payments | Payments and slips to check, Not paid, Cash |
 | Learning | Quizzes, Marks, Homework, Questions, Papers |
 | Messages and reports | Notices, Monthly reports |
+| Website pages | Why Us, Results, Lessons and maps, Photo albums, Contact page |
 | Assistants | Assistants, Who recorded what |
 | Settings | Class rules and fees, Contact details, Bank details, Login details, Backup |
 
@@ -74,6 +81,20 @@ The menu is on the left. On a phone it is at the bottom, and **More** has every 
 - **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
 - **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Record money given by hand as cash, or the student stays in this list. The WhatsApp button only writes the reminder; sir presses send.
 - **Online attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
+
+## Website pages
+
+Under **Website pages**, sir fills in the public pages. A part that is empty is hidden on the website, and **Finish setting up** on Today shows what is missing.
+
+- **Why Us:** photo, degree, university, the year teaching started, number of students taught, reasons to join, and a student's words.
+- **Results:** one box for each exam, with the numbers of A, B and C passes.
+- **Lessons and maps:** the lessons on each grade's page, and the Google Maps link of its physical class. When the place of a class changes, its map is removed, so add the new one.
+- **Photo albums:** for Our Students. The arrows change the order. An album is hidden until sir ticks that it can be shown and that the parents gave permission. **Get that permission before posting a photo of a child, and do not write student names in the title.**
+- **Contact page:** the place and its map. Phone and WhatsApp are under **Settings > Contact details**.
+
+Days, times, places and the monthly fee come from **Classes**. The browser makes photos smaller, and the server removes the place, time and camera from them. All photos together can use 200 MB. They are in the database, so the backup has them.
+
+The menu is written in every page of `public`, and must be the same in all of them. `npm test` checks this. Tutes, Past papers, All classes and the Store link are at the bottom of each page.
 
 ## Cash payments
 
@@ -193,7 +214,7 @@ Sir logs in, opens `/admin` and presses **Edit** on a grade under Classes (days,
 - `public/details.js` has only the starting values. Once sir saves a grade, that grade in `details.js` is no longer used. The same goes for contact, bank and the enrolment fee.
 - A new price is for new payments only. Payments already made, and card pages already opened, keep the old amount.
 - **Settings > Class rules and fees** turns the enrolment fee on or off and sets the amount. It starts off. When it is on, an account is still free, but a new student pays once, by card or bank slip, before the first enrolment. A slip counts only after sir marks it as paid. Students already in a class when it is turned on do not pay.
-- Everything else (photo, results, other settings) is still changed in `details.js`.
+- `storeLink` and the other settings are still changed in `details.js`.
 
 ## How it works
 
@@ -240,7 +261,7 @@ Putting back an old backup also puts back the login from that day.
 
 ## Backup
 
-**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. Slip photos, PDFs, quiz pictures, homework and question photos are not in it: copy `data/slips`, `data/files`, `data/pictures` and `data/work` too.
+**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. The website pages and their photos are in it. Slip photos, PDFs, quiz pictures, homework and question photos are not in it: copy `data/slips`, `data/files`, `data/pictures` and `data/work` too.
 
 To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
 
@@ -248,6 +269,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.

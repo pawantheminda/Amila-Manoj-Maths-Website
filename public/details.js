@@ -1,7 +1,7 @@
 /*
   STARTING VALUES FOR SIR'S DETAILS.
   Sir changes the class details, contact and bank account on the /admin page. Once he saves a grade there,
-  that grade here is no longer used. The same goes for "Contact and bank" and "Settings". Everything else is changed only here.
+  that grade here is no longer used. The same goes for "Contact and bank", "Settings" and "Website pages". Everything else is changed only here.
   Type between the "quotes" and save.
   Anything left empty is hidden on the site, or shows as "will be added soon".
 */
@@ -14,14 +14,24 @@ const DETAILS = {
 
   // Top of the page
   students: "",         // for example "500+"
-  aPasses: "",          // for example "120"
-  resultsYear: "",      // for example "2025"
 
-  // About sir
-  photo: "",            // put the photo in the images folder, then write "images/sir.jpg"
-  qualifications: "",
+  // Why Us page. Sir changes these, the results, lessons, maps, place and photos under "Website pages" on /admin.
+  degree: "",
+  university: "",
+  startYear: "",        // the year teaching started
+  reasons: [],
   quote: "",            // what a student said
-  quoteName: "",        // for example "Nimali, A in 2025 O/L"
+  quoteName: "",
+
+  // Results page, one for each exam: { year: 2025, exam: "O/L", sat: "", a: "", b: "", c: "", note: "" }
+  results: [],
+
+  // Contact page
+  place: "",
+  placeMap: "",
+
+  // Lessons of each grade and the map of its physical class: { 8: { lessons: ["Fractions"], map: "https://..." } }
+  about: {},
 
   // Classes. Everyone can see these without logging in.
   // Online class: day "Friday", start "16:00", end "18:00" (24 hour clock, Sri Lanka time). The countdown uses these.

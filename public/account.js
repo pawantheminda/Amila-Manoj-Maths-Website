@@ -11,7 +11,7 @@
   const showForm = () => {
     const open = location.hash === "#create" ? "#create" : "#login";
     for (const id in forms) forms[id].hidden = id !== open;
-    document.title = open === "#create" ? t("Create an account") : t("Log in");
+    document.title = `${open === "#create" ? t("Create an account") : t("Log in")} | Enjoy with Mathematics`;
     scrollTo(0, 0);
   };
   addEventListener("hashchange", showForm);

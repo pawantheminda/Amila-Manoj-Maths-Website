@@ -208,3 +208,18 @@ form > .save-bar:not(.edit > .save-bar) { margin: 16px 0 0; border: 0; border-ra
   .money b { font-size: 24px; }
   .money a.line { width: 100%; padding: 4px 8px; }
 }
+
+/* Website pages */
+.admin .chooser { margin-top: 14px; }
+.admin .chooser h2 { margin: 0; font-size: 20px; }
+.admin .chooser :is(button, .filepick) { justify-self: start; }
+#sir-photo img { width: 160px; height: 160px; object-fit: cover; object-position: center top; border-radius: 16px; }
+.rows .cover { flex: none; width: 64px; height: 64px; object-fit: cover; border-radius: 12px; }
+.one-result { padding-bottom: 20px !important; border-bottom: 1px solid #E4E1F3 !important; }
+.one-result button { justify-self: start; align-self: end; }
+#results-form > .save-bar { margin-top: 20px; }
+#album-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 14px; list-style: none; margin: 0; padding: 0; }
+#album-photos li:not(.empty) { display: grid; gap: 8px; padding: 8px; border-radius: 14px; background: #F6F5FD; }
+#album-photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; }
+#album-photos .acts { gap: 6px; }
+#album-photos button { padding: 4px 12px; }

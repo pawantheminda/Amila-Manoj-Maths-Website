@@ -25,6 +25,12 @@
     ["papers", "Learning", "Papers", "papers", "past papers marking scheme pdf"],
     ["messages", "Messages and reports", "Notices", "classes", "message tell students announcement"],
     ["reports", "Messages and reports", "Monthly reports", "sir", "parents family comment print whatsapp"],
+    ["website", "Website pages", "Website pages", "sir", "public pages home menu why us results students photos contact"],
+    ["website/why", "Website pages", "Why Us", "sir", "photo degree university reasons join teacher about quote"],
+    ["website/results", "Website pages", "Results", "sir", "exam passes A B C year O/L"],
+    ["website/grades", "Website pages", "Lessons and maps", "sir", "grade page syllabus google map place"],
+    ["website/albums", "Website pages", "Photo albums", "sir", "our students events pictures upload avurudu party"],
+    ["website/contact", "Website pages", "Contact page", "sir", "place address map"],
     ["assistants", "Assistants", "Assistants", "sir", "helper staff login turn on off add"],
     ["assistants/records", "Assistants", "Who recorded what", "sir", "history log"],
     ["settings/rules", "Settings", "Class rules and fees", "sir", "enrolment fee price"],
@@ -33,7 +39,7 @@
     ["settings/login", "Settings", "Login details", "sir", "password user name change"],
     ["settings/backup", "Settings", "Backup", "sir", "download copy database save"]
   ].map(([id, group, name, part, words]) => ({ id, group, name, part, words })).filter((s) => !s.part || can(s.part));
-  const ICONS = { Today: "home", Classes: "classes", Students: "students", Payments: "payments", Learning: "quizzes", "Messages and reports": "messages", Assistants: "assistants", Settings: "settings" };
+  const ICONS = { Today: "home", Classes: "classes", Students: "students", Payments: "payments", Learning: "quizzes", "Messages and reports": "messages", "Website pages": "web", Assistants: "assistants", Settings: "settings" };
   // Addresses from before, for old links and bookmarks
   const OLD = { home: "today", "classes/details": "classes", "classes/zoom": "classes", "attendance/hall": "attendance", settings: "settings/rules" };
   for (const el of document.querySelectorAll("[data-can]")) el.hidden = !can(el.dataset.can);

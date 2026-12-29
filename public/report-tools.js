@@ -24,7 +24,7 @@ const ReportTools = (() => {
     const line = (title, more, value, cls = "") => { const li = make("li"), about = make("div"); about.append(make("b", title), make("span", more)); li.append(about, make("strong", value, cls)); return li; };
     const part = (title, fact, items) => { const h = make("h3", title), list = make("ul"); if (fact) h.append(make("span", fact)); list.append(...items); box.append(h, ...(items.length ? [list] : [])); };
     box.append(
-      make("p", t("Amila Manoj, maths classes"), "soft"), make("h2", r.student.name),
+      make("p", t("Enjoy with Mathematics, Amila Manoj"), "soft"), make("h2", r.student.name),
       make("p", `${t("Report for {month}", { month: monthName(r.month) })}${r.grades.length ? `, ${t("Grade {n}", { n: r.grades.join(", ") })}` : ""}. ${t("Up to {date}.", { date: day(r.until) })}`)
     );
     for (const [title, fact, list, word] of [[t("Physical classes"), short.physical, r.physical, t("Did not come")], [t("Online classes"), short.classes, r.classes, t("Did not join")]]) {

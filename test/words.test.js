@@ -13,9 +13,9 @@ const SINHALA = /[\u0D80-\u0DFF]/, LETTER = /[a-z]/i;
 const list = (what, items) => assert.deepEqual([...new Set(items)], [], `${what}. Add it to public/words.js`);
 
 // Names that are the same in both languages
-const SAME = ["Amila Manoj", "Amila Maths", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Tute", "Tutes", "Store", "O/L"];
+const SAME = ["Enjoy with Mathematics", "Enjoy with Mathematics, Amila Manoj", "Amila Manoj", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Tute", "Tutes", "Store", "O/L"];
 // The parts of server.js that only sir's page uses, which is in English, and body and lines, which are looked at below
-const SIR_ONLY = ["resetLogin", "createApp", "body", "lines", "typed", "checked", "httpsLink", "allOrNone", "pageLink", "priceOf", "classOf", "settingsOf", "contactOf", "record", "person", "timeOf", "quizFrom", "whole", "testOf", "sourceFrom", "hallDate", "userName", "teacherQuiz"];
+const SIR_ONLY = ["resetLogin", "createApp", "body", "lines", "typed", "checked", "httpsLink", "allOrNone", "pageLink", "priceOf", "classOf", "settingsOf", "contactOf", "record", "person", "timeOf", "quizFrom", "whole", "testOf", "sourceFrom", "hallDate", "userName", "teacherQuiz", "wholeNumber", "textLines", "webParts", "mapOf", "album"];
 
 test("words: each text has English and Sinhala, with the same {values}", () => {
   const values = (s) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join();
@@ -38,9 +38,10 @@ test("words: every text on the pages is there", () => {
       .replace(/<(p|li|h1|label)\b[^>]*>([\s\S]*?)<\/\1>/g, (all, tag, inside) => (inside.includes("<") && Object.hasOwn(WORDS, inside.trim()) ? "" : all))
       .replace(/(<svg\b[^>]*>)[\s\S]*?<\/svg>/g, "$1");
     for (const [, text] of [...html.matchAll(/>([^<>]+)</g), ...html.matchAll(/ (?:placeholder|aria-label|alt|title)="([^"]+)"/g), ...html.matchAll(/<meta (?:name="description"|property="og:\w+") content="([^"]+)"/g)]) {
-      const words = text.trim();
+      for (const words of text.trim().split(" | ")) {
       if (SINHALA.test(words)) missing.push(`${f}: Sinhala written in the page: ${words}`);
       if (LETTER.test(words.replace(/&\w+;/g, "")) && !SAME.includes(words) && !Language.find(words)) missing.push(`${f}: ${words}`);
+      }
     }
   }
   list("These texts are missing", missing);
@@ -101,15 +102,17 @@ const PAGES = fs.readdirSync(PUBLIC).filter((f) => f.endsWith(".html"));
 test("language: pages come in the chosen one, and English pages are just as they are written", async () => {
   for (const f of PAGES.filter((x) => x !== "offline.html")) {
     assert.equal(translatePage(read(f), "en"), read(f), f);
-    const res = await get(`/${f}`, "lang=si"), html = await res.text();
+    // grade.html is only the pattern for /grade-6.html to /grade-11.html
+    const pattern = f === "grade.html", own = pattern ? read(f).replaceAll("{n}", "8") : read(f);
+    const res = await get(`/${pattern ? "grade-8.html" : f}`, "lang=si"), html = await res.text();
     assert.match(html, /<html data-version="\w+" lang="si">/, f);
     assert.equal(res.headers.get("vary"), "Cookie", "an English copy is never used for a Sinhala page");
-    assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>Quiz<\/title>/, f);
+    assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>(?:Quiz|Tutes) \| /, f);
     assert.match(html, /පෞද්ගලිකත්වය<\/a><\/footer>/, f);
     if (f !== "checkin.html") assert.match(html, /<button class="lang" id="lang"/, f);
     // The same links, boxes and scripts in both
     const parts = (s) => [...s.matchAll(/ (?:id|href|src|name)="[^"]*"/g)].map((m) => m[0]).sort().join("\n");
-    assert.equal(parts(html), parts(read(f)), f);
+    assert.equal(parts(html), parts(own), f);
   }
   assert.match(await (await get("/index.html", "lang=xx")).text(), /lang="en"/);
   assert.match(await (await get("/courses.html", "lang=si")).text(), /<h2>6 ශ්‍රේණිය ගණිතය<\/h2>/);
@@ -206,4 +209,29 @@ test("language: money with cents, and the time of the physical class", () => {
   assert.deepEqual([200000, 250050, 12345678].map(hall.Language.amount), ["2,000", "2,500.50", "123,456.78"]);
   assert.equal(hall.hallTime({ hallTime: "8.00 AM to 1.30 PM" }), "පෙ.ව. 8.00 සිට ප.ව. 1.30 දක්වා");
   for (const other of ["", "8 to 10 in the morning"]) assert.equal(hall.hallTime({ hallTime: other }), other);
+});
+
+test("menu: every page has the same one, in the right order, and each link has a page", async () => {
+  const menuOf = (html) => /<nav id="menu"[\s\S]*?<\/nav>/.exec(html)?.[0], plain = (menu) => menu.replaceAll(' aria-current="page"', ""), home = plain(menuOf(read("index.html")));
+  const links = [...home.matchAll(/<a href="([^"]+)">([^<]+)|<button[^>]*>([^<]+?) </g)].map((m) => m[2] || `[${m[3]}]`);
+  assert.deepEqual(links, ["Home", "[Classes]", "Physical Classes", "Online Classes", "[Grades]", ...[6, 7, 8, 9, 10, 11].map((g) => `Grade ${g}`), "Results", "Our Students", "Why Us", "Contact"]);
+  for (const f of PAGES) {
+    const html = read(f), menu = menuOf(html);
+    assert.match(html, / \| Enjoy with Mathematics<\/title>|<title>Enjoy with Mathematics \| /, f);
+    if (["offline.html", "checkin.html", "problem.html"].includes(f)) continue;
+    assert.equal(plain(menu), home, f);
+    assert.match(html, /<a class="logo" href="index\.html">Enjoy with Mathematics <small>Amila Manoj<\/small><\/a>/, f);
+  }
+  const hrefs = [...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  for (const p of [...hrefs, "courses.html", "tutes.html", "papers.html"]) {
+    const res = await get(`/${p}`), html = await res.text();
+    assert.equal(res.status, 200, p);
+    if (hrefs.includes(p)) assert.deepEqual([...menuOf(html).matchAll(/href="([^"]+)" aria-current="page"/g)].map((m) => m[1]), [p], "only this page is marked");
+    for (const old of ["courses.html", "tutes.html", "papers.html", "privacy.html"]) assert.ok(/<footer class="foot">[\s\S]*<\/footer>/.exec(html)[0].includes(`href="${old}"`), `${p}: ${old}`);
+  }
+  // Addresses from before
+  for (const id of ["classes", "results", "tutes", "contact", ...[6, 7, 8, 9, 10, 11].map((g) => `grade-${g}`)]) assert.ok(read("index.html").includes(` id="${id}"`), `/#${id}`);
+  for (const p of ["/grade-5.html", "/grade-12.html", "/grade-06.html"]) assert.equal((await get(p)).status, 404, p);
+  assert.equal((await get("/grade.html")).headers.get("location"), "/courses.html");
+  assert.match(await (await get("/grade-8.html", "lang=si")).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
 });

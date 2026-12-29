@@ -83,7 +83,7 @@
   const render = () => {
     const q = page.quiz, main = $("#quiz"), facts = $("#facts");
     clearInterval(timer);
-    document.title = q.title;
+    document.title = `${q.title} | Enjoy with Mathematics`;
     $("#title").textContent = q.title;
     $("#who").textContent = `${page.student.name}, ${t("Grade {n}", { n: q.grade })}`;
     $("#bar").hidden = $("#send").hidden = q.state !== "going";
@@ -145,7 +145,7 @@
   const all = async () => {
     const me = await Student.ready;
     $("#title").textContent = t("Quizzes");
-    document.title = t("Quizzes");
+    document.title = `${t("Quizzes")} | Enjoy with Mathematics`;
     if (!me) { $("#who").textContent = t("This page did not load. Check your internet and refresh."); return; }
     if (!me.student) return location.replace("account.html");
     $("#who").textContent = t("For {name}", { name: me.student.name });

@@ -15,6 +15,14 @@ const hallTime = (c) => {
   return t("{from} to {to}", { from, to });
 };
 
+// The link to a map beside a place, or nothing
+const mapLink = (href) => {
+  if (!/^https:\/\//.test(href || "")) return "";
+  const a = document.createElement("a");
+  Object.assign(a, { href, target: "_blank", rel: "noopener", className: "map", textContent: t("Open the map") });
+  return a;
+};
+
 {
   const $ = (q) => document.querySelector(q);
   const all = (q) => document.querySelectorAll(q);
@@ -38,17 +46,38 @@ const hallTime = (c) => {
     else if (teacher) { account.textContent = t("Admin page"); account.href = "/admin"; }
   }).catch(() => {});
 
-  // Menu
-  const menu = $("#menu"), menuBtn = $("#menu-btn"), grades = $("#grades"), gradesBtn = $("#grades-btn");
+  // Menu. On a computer it is one line, and Classes and Grades open a panel. On a phone the Menu button opens it, and the panels open inside it.
+  const menu = $("#menu"), menuBtn = $("#menu-btn"), drops = [...all(".drop")], inLine = () => !menuBtn.offsetParent;
   const setMenu = (open) => { menu.classList.toggle("open", open); menuBtn.setAttribute("aria-expanded", open); };
-  const setGrades = (open) => { grades.hidden = !open; gradesBtn.setAttribute("aria-expanded", open); };
+  // Only one panel is open at a time. null closes them all.
+  const openDrop = (wanted) => { for (const d of drops) { d.classList.toggle("open", d === wanted); d.firstElementChild.setAttribute("aria-expanded", d === wanted); } };
+  const isOpen = (d) => d.classList.contains("open");
+  let later = 0, touched = "";
+  // The short waits stop a flicker when the mouse only passes by, or slips off the panel for a moment
+  const soon = (wanted, wait) => { clearTimeout(later); later = setTimeout(() => openDrop(wanted), wait); };
+  for (const drop of drops) {
+    const button = drop.firstElementChild;
+    drop.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && inLine()) soon(drop, drops.some(isOpen) ? 0 : 70); });
+    drop.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && inLine()) soon(null, 130); });
+    button.addEventListener("pointerdown", (e) => { touched = e.pointerType; });
+    button.addEventListener("click", (e) => {
+      clearTimeout(later);
+      // The mouse has already opened it, so a click leaves it open. A touch or the Enter key opens and closes it.
+      const byMouse = e.detail > 0 && touched === "mouse" && inLine();
+      openDrop(byMouse || !isOpen(drop) ? drop : null);
+    });
+    drop.addEventListener("focusout", (e) => { if (e.relatedTarget && !drop.contains(e.relatedTarget) && isOpen(drop) && inLine()) openDrop(null); });
+    // The page you are on is marked, and so is the part of the menu it is in
+    if (drop.querySelector("[aria-current]")) button.classList.add("here");
+  }
   menuBtn.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
-  gradesBtn.addEventListener("click", () => setGrades(grades.hidden));
-  menu.addEventListener("click", (e) => { if (e.target.closest("a")) { setMenu(false); setGrades(false); } });
-  document.addEventListener("click", (e) => { if (!e.target.closest(".drop")) setGrades(false); });
+  menu.addEventListener("click", (e) => { if (e.target.closest("a")) { clearTimeout(later); setMenu(false); openDrop(null); } });
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".drop")) { clearTimeout(later); openDrop(null); } });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (!grades.hidden) { setGrades(false); gradesBtn.focus(); }
+    const open = drops.find(isOpen);
+    clearTimeout(later);
+    if (open) { const inside = open.contains(document.activeElement); openDrop(null); if (inside) open.firstElementChild.focus(); }
     else if (menu.classList.contains("open")) { setMenu(false); menuBtn.focus(); }
   });
 
@@ -70,18 +99,37 @@ const hallTime = (c) => {
   // The enrolment fee, on the Classes page while sir has it on
   if ($("#enrol-fee")) put($("#enrol-fee"), D.enrolFeeOn && D.enrolFee ? t("New students pay an enrolment fee of LKR {amount} once.", { amount: D.enrolFee }) : "");
 
-  // WhatsApp button on the Privacy page. Until there is a number, it goes to the contact section.
-  const sirNumber = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94");
+  // WhatsApp button on the Privacy page. Until there is a number, it goes to the Contact page.
+  const sirNumber = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94"), chat = (text) => `https://wa.me/${sirNumber}?text=${encodeURIComponent(text)}`;
   if ($("#ask") && sirNumber) {
-    $("#ask").href = `https://wa.me/${sirNumber}?text=${encodeURIComponent(t("Hello sir, please correct or delete these details:") + " ")}`;
+    $("#ask").href = chat(t("Hello sir, please correct or delete these details:") + " ");
     $("#ask").textContent = t("Message sir on WhatsApp");
   }
 
+  // Contact list, on the home page and the Contact page
+  if ($("#contacts")) {
+    const contact = (label, text, href, more) => {
+      if (!text) return;
+      const li = document.createElement("li"), a = href ? document.createElement("a") : null;
+      li.append(`${label}: `, a || text);
+      if (a) { a.href = href; a.textContent = text; }
+      if (more) li.append(" ", more);
+      $("#contacts").append(li);
+    };
+    contact(t("WhatsApp"), sirNumber && `+${sirNumber}`, sirNumber && chat(t("Hello sir,") + " "));
+    contact(t("Phone"), D.phone, D.phone && `tel:${D.phone.replace(/[^\d+]/g, "")}`);
+    contact(t("Place"), D.place, "", D.place && mapLink(D.placeMap));
+    contact(t("Facebook"), web(D.facebook) && t("Open our page"), web(D.facebook));
+    contact(t("YouTube"), web(D.youtube) && t("Open our channel"), web(D.youtube));
+    if (!$("#contacts").children.length) { const li = document.createElement("li"); li.textContent = t("Contact details will be added soon"); $("#contacts").append(li); }
+  }
+
   // The rest is only on the home page
-  if ($("#classes")) {
+  if ($(".friends")) {
     // Top of the page
     put($('[data-facts="students"]'), line([D.students], (n) => t("{n} students", { n })));
-    put($('[data-facts="passes"]'), line([D.aPasses, D.resultsYear], (n, year) => t("{n} A passes in {year} O/L", { n, year })));
+    const best = D.results?.find((r) => r.a); // the newest year is first
+    put($('[data-facts="passes"]'), best ? t("{n} A passes in {exam}", { n: best.a, exam: `${best.exam} ${best.year}` }) : "");
 
     // The picture starts moving when it is on the screen (on a phone it is lower down) and rests when it is not
     const friends = $(".friends");
@@ -125,10 +173,8 @@ const hallTime = (c) => {
     document.documentElement.addEventListener("pointerleave", rest);
     still.addEventListener("change", rest);
 
-    // WhatsApp buttons. Until there is a number, they go to the contact section.
-    const number = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94");
-    const chat = (text) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
-    if (number) {
+    // The WhatsApp button at the side, once there is a number
+    if (sirNumber) {
       for (const el of all("[data-join]")) {
         el.href = chat(t("Hello sir, I have a question about the maths classes.") + " ");
         el.target = "_blank";
@@ -138,41 +184,6 @@ const hallTime = (c) => {
       $(".wa").hidden = true;
     }
 
-
-    // About sir
-    put($('[data-text="qualifications"]'), D.qualifications);
-    put($('[data-text="quote"]'), D.quote);
-    put($('[data-text="quoteName"]'), D.quoteName);
-    if (D.photo) {
-      const photo = $("#photo");
-      photo.style.backgroundImage = `url("${D.photo}")`;
-      photo.textContent = "";
-      photo.setAttribute("role", "img");
-      photo.setAttribute("aria-label", t("Amila Manoj sir"));
-    } else {
-      $("#photo").replaceChildren(Shell.face(10));
-    }
-
-    // Contact list
-    const contact = (label, text, href) => {
-      if (!text) return;
-      const li = document.createElement("li");
-      li.append(`${label}: `);
-      if (href) {
-        const a = document.createElement("a");
-        a.href = href;
-        a.textContent = text;
-        li.append(a);
-      } else {
-        li.append(text);
-      }
-      $("#contacts").append(li);
-    };
-    contact(t("WhatsApp"), number && `+${number}`, number && chat(t("Hello sir,") + " "));
-    contact(t("Phone"), D.phone, D.phone && `tel:${D.phone.replace(/[^\d+]/g, "")}`);
-    contact(t("Facebook"), web(D.facebook) && t("Open our page"), web(D.facebook));
-    contact(t("YouTube"), web(D.youtube) && t("Open our channel"), web(D.youtube));
-    if (!$("#contacts").children.length) { const li = document.createElement("li"); li.textContent = t("Contact details will be added soon"); $("#contacts").append(li); }
 
     // Try one now. The classes are English medium, so the question and its answer stay in English.
     for (const button of all("[data-answer]")) {

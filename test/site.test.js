@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { createHash, createHmac, scryptSync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
@@ -450,7 +451,7 @@ test("several grades: each has its own countdown and opens 15 minutes before its
 });
 test("Classes page: open to everyone, in every menu, and English medium is written", async () => {
   const page = async (p) => (await get(p)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/papers.html", "/report.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="courses\.html"[^>]*>Classes<\/a>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/papers.html", "/report.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="physical\.html"[^>]*>Physical Classes<\/a>/, p);
   for (const p of ["/", "/courses.html", "/classes.html"]) assert.match(await page(p), /English medium/, p);
   const html = await page("/courses.html");
   for (const g of [6, 7, 8, 9, 10, 11]) for (const part of [`data-when="${g}"`, `data-hall="${g}"`, `data-price="${g}"`, `href="classes.html#grade-${g}"`]) assert.ok(html.includes(part), part);
@@ -650,7 +651,7 @@ test("admin page: every screen in the menu is there once, and has a script that 
   const html = await (await get("/admin", auth)).text(), scripts = [...html.matchAll(/<script src="(\/admin[\w-]*\.js)"/g)].map((m) => m[1]);
   const code = (await Promise.all(scripts.map(async (p) => { const res = await get(p); assert.equal(res.status, 200, p); return res.text(); }))).join("\n");
   const screens = [...code.split("const SCREENS = [")[1].split("].map(")[0].matchAll(/^    \["([\w/]+)", "([^"]+)"/gm)], ids = screens.map((m) => m[1]);
-  assert.deepEqual([...new Set(screens.map((m) => m[2]))], ["Today", "Classes", "Students", "Payments", "Learning", "Messages and reports", "Assistants", "Settings"]);
+  assert.deepEqual([...new Set(screens.map((m) => m[2]))], ["Today", "Classes", "Students", "Payments", "Learning", "Messages and reports", "Website pages", "Assistants", "Settings"]);
   assert.deepEqual([...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]).sort(), [...ids].sort());
   for (const id of ids.filter((x) => x !== "settings/backup")) assert.ok(code.includes(`openers.${id} = `) || code.includes(`openers["${id}"] = `), id);
   // An id that is used twice, or that the script looks for and is not there, breaks a screen
@@ -783,10 +784,10 @@ test("an older database is backed up, then changed, and nothing is lost", async 
 });
 test("Privacy page: linked at the bottom of every page and beside Create account", async () => {
   const page = async (p, as) => (await get(p, as)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/report.html", "/checkin.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/report.html", "/checkin.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot">.*<a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
   assert.match(await page("/account.html"), />Create account<\/button><a href="privacy\.html"/);
   const text = await page("/privacy.html");
-  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "Monthly reports", "past papers", "QR card", "cash", "assistant", "the place, the time and the camera", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
+  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "Monthly reports", "past papers", "QR card", "cash", "assistant", "the place, the time and the camera", "payments.lk", "Correct or delete", "Photos on Our Students"]) assert.ok(text.includes(word), word);
 });
 // A site of its own, so the login of the other tests stays as it is
 const ownSite = async (name) => {
@@ -1363,7 +1364,7 @@ const PARTS_OF = {
   papers: ["GET past-papers", "POST past-paper", "POST past-paper-remove", "GET past-paper-open"],
   classes: ["GET schedule", "POST change", "POST change-undo", "GET notices", "POST notice", "POST notice-remove", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
 };
-const SIR_ONLY = ["POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records"];
+const SIR_ONLY = ["POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records", "GET website", "POST website", "POST album", "POST album-remove", "POST web-photo", "POST web-photo-remove", "POST web-order"];
 const HELPER = { user: "Helper1", password: "green-lamp-42", can: [] };
 // A site of its own with sir logged in, and a quick way to add an assistant and log in as them
 const staffSite = async (name) => {
@@ -1704,4 +1705,84 @@ test("pages: the large block of the student's home page is styled by an id no ot
   const folder = new URL("../public/", import.meta.url);
   assert.deepEqual(fs.readdirSync(folder).filter((f) => f.endsWith(".html") && fs.readFileSync(new URL(f, folder), "utf8").includes('id="next"')), ["classes.html"]);
   assert.match(fs.readFileSync(new URL("pay.html", folder), "utf8"), /photo-tools\.js"><\/script>\s*<script src="pay\.js"/, "a slip photo is made smaller before it is sent");
+});
+
+// Website pages
+const webSite = async (name) => {
+  const s = await clockSite(name, "2027-04-20T10:00:00+05:30"), sir = await s.sir(), web = async (part, value) => s.send("/api/admin/website", { part, ...value }, sir);
+  const shown = async () => JSON.parse(vm.runInNewContext(`${(await s.send("/details.js")).text};JSON.stringify(DETAILS)`));
+  return { s, sir, web, shown, admin: async () => (await s.send("/api/admin/website", null, sir)).value };
+};
+const WHY = { degree: "BSc", university: "Test University", startYear: "2010", students: "1,500+", reasons: ["Small classes", " ", "Weekly quiz"], quote: "", quoteName: "" };
+const SUM = { year: "2025", exam: "O/L", sat: "40", a: "20", b: "10", c: "5", note: "" };
+test("website pages: what sir types shows, and wrong details are refused", async () => {
+  const { s, sir, web, shown, admin } = await webSite("web-text");
+  const before = await admin();
+  assert.deepEqual([before.degree, before.results, before.albums, before.photo], ["", [], [], ""], "nothing is made up for a new site");
+  assert.deepEqual((await web("why", WHY)).value, { ...WHY, reasons: ["Small classes", "Weekly quiz"] });
+  assert.equal((await web("results", { results: [{ ...SUM, year: "2023" }, SUM] })).status, 200);
+  assert.equal((await web("place", { place: "12 Main Street, Galle", placeMap: "https://maps.app.goo.gl/abc" })).status, 200);
+  const d = await shown();
+  assert.deepEqual([d.degree, d.startYear, d.results.map((r) => r.year), d.place], ["BSc", "2010", [2025, 2023], "12 Main Street, Galle"]);
+  for (const bad of [{ startYear: "2028" }, { startYear: "19" }, { students: "many" }, { reasons: "one" }, { degree: "x".repeat(121) }, { quoteName: "Someone" }, { degree: null }]) assert.equal((await web("why", { ...WHY, ...bad })).status, 400, JSON.stringify(bad));
+  for (const bad of [{ year: "" }, { year: "2028" }, { exam: "" }, { a: "-1" }, { a: "x" }, { sat: "30" }, { sat: "", a: "", b: "", c: "" }]) assert.equal((await web("results", { results: [{ ...SUM, ...bad }] })).status, 400, JSON.stringify(bad));
+  for (const bad of ["javascript:alert(1)", "http://maps.google.com/x", "https://google.com.evil.example/x", "https://evil.example"]) assert.equal((await web("place", { place: "Galle", placeMap: bad })).status, 400, bad);
+  for (const part of ["contact", "settings", "constructor", "grade 8", undefined]) assert.equal((await web(part, {})).status, 400, String(part));
+  assert.equal((await admin()).degree, "BSc", "a refused change changes nothing");
+  // The map goes when the place of the class changes, and the lessons stay
+  const hall = (place) => s.send("/api/admin/class", { grade: 8, day: "", start: "", end: "", price: "2,000", hallDay: "Saturday", hallTime: "8.00 AM to 10.00 AM", hall: place }, sir), map = "https://maps.app.goo.gl/hall";
+  assert.equal((await web("about", { grade: 8, lessons: [], map })).status, 400, "no physical class, no map");
+  await hall("Galle");
+  assert.equal((await web("about", { grade: 8, lessons: ["Fractions", "", "Algebra"], map })).status, 200);
+  await hall("Galle");
+  assert.deepEqual((await shown()).about[8], { lessons: ["Fractions", "Algebra"], map });
+  await hall("Matara");
+  assert.deepEqual((await shown()).about[8], { lessons: ["Fractions", "Algebra"], map: "" });
+});
+test("photo albums: hidden until sir shows them, in sir's order, without the place in a photo, and in the backup", async () => {
+  const { s, sir, web, shown, admin } = await webSite("web-photos"), kid = await s.join("Photo Kid", "0771234567", [8]);
+  const jpg = (secret) => Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from([0xff, 0xe1, 0, 2 + secret.length]), Buffer.from(secret), Buffer.from([0xff, 0xdb, 0, 3, 1, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x55, 0xff, 0xd9])]).toString("base64"), P = jpg("GPS Galle secret");
+  const album = (value) => s.send("/api/admin/album", { title: "Avurudu party", date: "2027-04-14", shown: false, ...value }, sir), add = async (id, photo = P, small = P) => s.send("/api/admin/web-photo", { album: id, photo, small }, sir);
+  const list = async () => (await s.send("/api/albums")).value.albums, open = async (name, c = "") => (await fetch(`${s.at}/api/photo?name=${name}`, { headers: { Cookie: c } }));
+  for (const bad of [{ title: " " }, { date: "" }, { date: "2027-04-21" }, { shown: "yes" }, { id: 99 }]) assert.notEqual((await album(bad)).status, 200, JSON.stringify(bad));
+  const id = (await album()).value.id, names = [(await add(id)).value.name, (await add(id)).value.name];
+  for (const bad of ["", "x", PNG, Buffer.from("<svg onload=alert(1)>").toString("base64")]) assert.equal((await add(id, bad)).status, 400, bad.slice(0, 9));
+  assert.equal((await add(99)).status, 404);
+  assert.deepEqual([await list(), (await open(names[0])).status, (await open(names[0], kid)).status, (await open(names[0], sir)).status], [[], 404, 404, 200], "hidden: only sir");
+  await album({ id, shown: true });
+  assert.deepEqual(await list(), [{ title: "Avurudu party", date: "2027-04-14", photos: names }]);
+  const res = await open(names[0]), bytes = Buffer.from(await res.arrayBuffer());
+  assert.deepEqual([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), bytes.includes("GPS")], [200, "image/jpeg", "private, max-age=3600", false]);
+  // The order of photos and albums
+  const second = (await album({ title: "Prize day", shown: true })).value.id, order = (inside, ids) => s.send("/api/admin/web-order", { album: inside, ids }, sir);
+  await add(second);
+  assert.deepEqual((await list()).map((a) => a.title), ["Prize day", "Avurudu party"], "a new album is first");
+  assert.equal((await order(null, [id, second])).status, 200);
+  const photos = (await admin()).albums[0].photos.map((p) => p.id);
+  assert.equal((await order(id, [...photos].reverse())).status, 200);
+  assert.deepEqual((await list()).map((a) => [a.title, a.photos.length]), [["Avurudu party", 2], ["Prize day", 1]]);
+  assert.deepEqual((await list())[0].photos, [...names].reverse());
+  for (const ids of [[photos[0]], [photos[0], photos[0]], [...photos, 99], "x"]) assert.equal((await order(id, ids)).status, 409, JSON.stringify(ids));
+  // Sir's own photo: a new one takes the place of the old one
+  const mine = (await add(null)).value.name, newer = (await add(null)).value.name;
+  assert.deepEqual([(await shown()).photo, (await open(mine)).status, (await open(newer)).status], [`/api/photo?name=${newer}`, 404, 200]);
+  // The backup has them all
+  const place = path.join(dir, "web-restored");
+  fs.mkdirSync(place);
+  fs.writeFileSync(path.join(place, "site.db"), Buffer.from(await (await fetch(`${s.at}/api/admin/backup`, { headers: { Cookie: sir } })).arrayBuffer()));
+  const back = await clockSite("web-restored", "2027-04-20T11:00:00+05:30");
+  assert.deepEqual((await back.send("/api/albums")).value.albums, await list());
+  assert.deepEqual(Buffer.from(await (await fetch(`${back.at}/api/photo?name=${names[0]}`)).arrayBuffer()), bytes);
+  // Removed at once
+  assert.equal((await s.send("/api/admin/web-photo-remove", { id: photos[0] }, sir)).status, 200);
+  await s.send("/api/admin/album-remove", { id: second }, sir);
+  await s.send("/api/admin/web-photo-remove", { id: null }, sir);
+  assert.deepEqual([(await open(names[0])).status, (await open(newer)).status, (await shown()).photo ?? "", (await list()).length], [404, 404, "", 1]);
+  assert.deepEqual(s.errors, []);
+});
+test("papers on a grade's page: only the ones open to everyone, also for a student who is logged in", async () => {
+  const s = await clockSite("web-papers", "2027-04-20T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("Paper Kid", "0771234567", [8]);
+  for (const enrolled of [true, false]) assert.equal((await s.send("/api/admin/past-paper", { title: enrolled ? "Closed" : "Open", year: 2026, term: "1", grades: [8], lessons: [], enrolled, paper: { url: "https://example.com/p" }, schemeFrom: "" }, sir)).status, 200);
+  const titles = async (p) => (await s.send(p, null, kid)).value.papers.map((x) => x.title).sort();
+  assert.deepEqual([await titles("/api/papers"), await titles("/api/papers?everyone")], [["Closed", "Open"], ["Open"]]);
 });
