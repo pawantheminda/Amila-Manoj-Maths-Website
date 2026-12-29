@@ -1,4 +1,8 @@
 // Fills the page from details.js (with sir's changes from /admin) and runs the menu and the question.
+// A WhatsApp chat with sir, with the message written. Empty until sir has added the number.
+const sirNumber = DETAILS.whatsapp.replace(/\D/g, "").replace(/^0/, "94");
+const sirChat = (text) => (sirNumber ? `https://wa.me/${sirNumber}?text=${encodeURIComponent(text)}` : "");
+
 // "16:00" and "18:00" become "4.00 PM to 6.00 PM"
 const classTime = (c) => {
   const [from, to] = [c.start, c.end].map((v) => {
@@ -100,9 +104,8 @@ const mapLink = (href) => {
   if ($("#enrol-fee")) put($("#enrol-fee"), D.enrolFeeOn && D.enrolFee ? t("New students pay an enrolment fee of LKR {amount} once.", { amount: D.enrolFee }) : "");
 
   // WhatsApp button on the Privacy page. Until there is a number, it goes to the Contact page.
-  const sirNumber = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94"), chat = (text) => `https://wa.me/${sirNumber}?text=${encodeURIComponent(text)}`;
   if ($("#ask") && sirNumber) {
-    $("#ask").href = chat(t("Hello sir, please correct or delete these details:") + " ");
+    $("#ask").href = sirChat(t("Hello sir, please correct or delete these details:") + " ");
     $("#ask").textContent = t("Message sir on WhatsApp");
   }
 
@@ -116,7 +119,7 @@ const mapLink = (href) => {
       if (more) li.append(" ", more);
       $("#contacts").append(li);
     };
-    contact(t("WhatsApp"), sirNumber && `+${sirNumber}`, sirNumber && chat(t("Hello sir,") + " "));
+    contact(t("WhatsApp"), sirNumber && `+${sirNumber}`, sirNumber && sirChat(t("Hello sir,") + " "));
     contact(t("Phone"), D.phone, D.phone && `tel:${D.phone.replace(/[^\d+]/g, "")}`);
     contact(t("Place"), D.place, "", D.place && mapLink(D.placeMap));
     contact(t("Facebook"), web(D.facebook) && t("Open our page"), web(D.facebook));
@@ -176,7 +179,7 @@ const mapLink = (href) => {
     // The WhatsApp button at the side, once there is a number
     if (sirNumber) {
       for (const el of all("[data-join]")) {
-        el.href = chat(t("Hello sir, I have a question about the maths classes.") + " ");
+        el.href = sirChat(t("Hello sir, I have a question about the maths classes.") + " ");
         el.target = "_blank";
         el.rel = "noopener";
       }

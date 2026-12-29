@@ -169,10 +169,6 @@
     ahead = me.now - Date.now();
     $("#hello").textContent = t("Hello, {name}", { name: me.student.name });
     $("#faces").replaceChildren(...(me.student.photo ? [Student.photo(me.student, me.grades[0])] : (me.grades.length ? me.grades.slice(0, 3) : [0]).map((g) => face(g))));
-    $("#faces").href = `profile.html?student=${me.student.id}`;
-    $("#faces").setAttribute("aria-label", t("Open your profile"));
-    $("#qr").hidden = false;
-    drawFamily();
     $("#notices").replaceChildren(...me.notices.filter((n) => !n.grade).map(notice));
     drawNext();
     $("#todo-part").hidden = false;
@@ -192,28 +188,8 @@
     if (!shown) { shown = true; if (location.hash === "#my-classes") $("#my-classes").scrollIntoView(); else if (wanted && others.includes(wanted)) $("#add-class").scrollIntoView(); }
   };
 
-  $("#qr").onclick = () => Student.card(me.student.id);
-
-  // Brothers and sisters: one button for each. More are added on the profile page.
-  const tell = async (path, value) => {
-    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
-    if (!res.ok) throw new Error((await res.json()).error);
-  };
-  const wrong = (err) => (err instanceof TypeError || err instanceof SyntaxError ? dropped : err.message);
-  const drawFamily = () => {
-    const buttons = me.students.length < 2 ? [] : me.students.map((s) => {
-      const b = button(s.name, async () => {
-        say("");
-        try { await tell("api/student/switch", { id: s.id }); await load(); $("#family [aria-pressed=true]")?.focus(); } catch (err) { say(wrong(err)); }
-      }, "who");
-      b.setAttribute("aria-pressed", s.id === me.student.id);
-      return b;
-    });
-    $("#family").hidden = !buttons.length;
-    $("#family").replaceChildren(...(buttons.length ? [make("span", t("Show the page of:"), "soft")] : []), ...buttons);
-  };
-
   // Back on this page after a while: sir may have moved a class
   document.addEventListener("visibilitychange", () => { if (!document.hidden && me?.student) load(); });
+  Student.refresh = load;
   load();
 }

@@ -45,25 +45,8 @@
       <div class="me-words">
         <h2 id="name"></h2>
         <dl><dt>WhatsApp number</dt><dd id="number"></dd><dt>Classes</dt><dd id="grades"></dd></dl>
-        <div class="row start"><button class="go" id="qr" type="button">QR card</button><button class="line" id="new-name" type="button">Correct the name</button><button class="line" id="new-number" type="button">Change the number</button><button class="line" id="new-password" type="button">Change the password</button></div>
+        <div class="row start"><button class="line" id="new-name" type="button">Correct the name</button><button class="line" id="new-number" type="button">Change the number</button><button class="line" id="new-password" type="button">Change the password</button></div>
       </div>
-    </section>
-    <section class="panel family" id="family" hidden>
-      <h2>Family</h2>
-      <p class="soft">Students who use the same WhatsApp number and password.</p>
-      <ul></ul>
-      <button class="line" id="add-open" type="button">Add a brother or sister</button>
-      <form id="add" class="add" novalidate hidden>
-        <h2>Add another student</h2>
-        <p>For a brother or sister who uses the same WhatsApp number and password.</p>
-        <div class="fields">
-          <label>Student's name <input name="name" autocomplete="off" maxlength="80"></label>
-          <label>Town <input name="town" autocomplete="off" maxlength="60"></label>
-          <label>Age <input name="age" inputmode="numeric" autocomplete="off" maxlength="2"></label>
-        </div>
-        <p class="problem" role="alert"></p>
-        <div class="row start"><button class="go" type="submit">Add student</button><button class="quiet" id="add-close" type="button">Close</button></div>
-      </form>
     </section>
   </div>
 </main>
@@ -76,8 +59,7 @@
 <script src="tools.js"></script>
 <script src="shell.js"></script>
 <script src="student.js"></script>
-<script src="qr-lib.js"></script>
-<script src="qr-tools.js"></script>
+<script src="my-photo.js"></script>
 <script src="profile.js"></script>
 </body>
 </html>

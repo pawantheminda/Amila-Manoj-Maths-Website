@@ -116,6 +116,9 @@ const publicVersion = () => {
   return createHash("sha256").update(files.map((f) => { const { size, mtimeMs } = fs.statSync(f); return `${path.relative(PUBLIC, f)} ${size} ${mtimeMs}`; }).join("\n")).digest("hex").slice(0, 16);
 };
 
+// A student's name as it is shown: "pawan perera" is Pawan Perera, and "k.a. perera" is K.A. Perera. The saved name stays as it was typed.
+export const shownName = (name) => (name ?? "").replace(/(?<=(?:^|[\s(-])(?:\p{L}\.)*(?:\p{L}['’])?)\p{L}/gu, (letter) => letter.toUpperCase());
+
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -288,6 +291,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   if (!db.prepare("SELECT 1 FROM pragma_table_info('assistants') WHERE name = 'phone'").get()) db.exec("ALTER TABLE assistants ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
   const familyLang = (phone) => (twoLanguages && db.prepare("SELECT lang FROM families WHERE phone = ?").get(phone)?.lang) || "en";
   const find = db.prepare("SELECT * FROM orders WHERE id = ?");
+  db.function("shown_name", { deterministic: true }, shownName); // for the lists below
   const insert = db.prepare(`INSERT INTO orders (id, token, created, student, name, phone, kind, grade, month, cents, method, mode, status, slip, updated)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   // A paid order is never changed by a later or repeated message.
@@ -647,6 +651,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     return { startsAt: next.startsAt, opensAt, endsAt: next.endsAt, unpaid, open: t >= opensAt && !unpaid, link: Boolean(linkOf.get(grade)) };
   };
 
+  // The grade beside a student's name: the one with the next class, or the lowest while no class time is set. 0 without a class.
+  const nextGrade = (d, s) => gradesOf.all(s.id).map(({ grade }) => ({ grade, at: lesson(d, s, grade)?.startsAt ?? Infinity })).sort((a, b) => (a.at === b.at ? a.grade - b.grade : a.at - b.at))[0]?.grade || 0;
+
   const materialsOf = db.prepare("SELECT id, kind, title, file IS NOT NULL AS pdf FROM materials WHERE grade = ? ORDER BY id DESC");
   const material = (url) => {
     const m = db.prepare("SELECT * FROM materials WHERE id = ?").get(Number(url.searchParams.get("id")) || 0);
@@ -730,7 +737,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   };
   // What the browser gets. Questions only during the try. Correct answers and explanations only after the quiz has closed.
   const quizPage = (s, quiz) => {
-    const a = attemptOf.get(s.id, quiz.id), facts = quizFacts(quiz, a), page = { now: clock(), student: { id: s.id, name: s.name }, quiz: facts };
+    const a = attemptOf.get(s.id, quiz.id), facts = quizFacts(quiz, a), page = { now: clock(), student: { id: s.id, name: shownName(s.name) }, quiz: facts };
     if (facts.state === "going") {
       return { ...page, ends: a.ends, answers: JSON.parse(a.answers), questions: questionsOf(quiz.id).map((q) => ({ id: q.id, text: q.text, answers: q.answers, marks: q.marks, picture: Boolean(q.picture) })) };
     }
@@ -967,7 +974,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     state: !w ? "none" : w.mark === null ? "sent" : "marked", ...(w ? { sent: w.sent, late: w.sent >= h.due, mark: w.mark } : {})
   });
   const homeworkPage = (s, { h, w }) => ({
-    now: clock(), student: { id: s.id, name: s.name },
+    now: clock(), student: { id: s.id, name: shownName(s.name) },
     homework: { ...homeworkFacts(s, h, w), text: h.text, file: h.file && (h.file.endsWith("pdf") ? "pdf" : "picture"), lateAllowed: Boolean(h.late), files: w ? w.files.map((f) => (f.endsWith("pdf") ? "pdf" : "photo")) : [], comment: w?.mark == null ? "" : w.comment }
   });
   // On a student's page: due in the last two weeks or later, and older work that can still be sent late
@@ -992,7 +999,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       ? db.prepare("SELECT p.id, p.name, p.phone, w.mark, w.sent AS submitted, (SELECT created FROM enrolments WHERE student = p.id AND grade = ?) AS since FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.grade, t.id, t.grade)
       : db.prepare("SELECT p.id, p.name, p.phone, m.mark, m.paper FROM people p LEFT JOIN marks m ON m.student = p.id AND m.paper = ? WHERE m.paper IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade);
     const closed = kind === "homework" ? clock() >= t.due : kind === "quiz" && isClosed(t), missed = (x) => (Date.parse(x.since) > (t.due ?? t.closes) ? "later" : "absent");
-    const rows = list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : kind === "paper" ? (x.paper !== null ? "absent" : "none") : closed && x.submitted === null ? missed(x) : "none" }));
+    const rows = list.map((x) => ({ id: x.id, name: shownName(x.name), phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : kind === "paper" ? (x.paper !== null ? "absent" : "none") : closed && x.submitted === null ? missed(x) : "none" }));
     const got = rows.filter((x) => x.state === "mark").map((x) => x.mark);
     const total = kind === "quiz" ? db.prepare("SELECT SUM(marks) AS n FROM questions WHERE quiz = ?").get(t.id).n : t.total;
     return {
@@ -1081,7 +1088,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     const payments = Object.keys(d.classes).map(Number).map((grade) => ({ grade, status: feeState(s.id, grade, month, d) })).filter((p) => p.status && (p.status !== "none" || wasIn(p.grade, to - 1)));
     const mine = db.prepare("SELECT comment, ready FROM reports WHERE student = ? AND month = ?").get(s.id, month);
     return {
-      student: { id: s.id, name: s.name }, month, until: dateOf(Math.min(t, to - 1)),
+      student: { id: s.id, name: shownName(s.name) }, month, until: dateOf(Math.min(t, to - 1)),
       grades: [...new Set([...classes, ...physical, ...quizzes, ...papers, ...homework, ...payments].map((x) => x.grade).concat([...since.keys()].filter((g) => wasIn(g, to - 1))))].sort((a, b) => a - b),
       classes, physical, marks: [...quizzes, ...papers].sort((a, b) => a.date.localeCompare(b.date)), homework, payments, comment: mine?.comment || "", ready: Boolean(mine?.ready)
     };
@@ -1223,9 +1230,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
         quizzes: each((g) => quizzesFor(s, g)),
         homework: each((g) => homeworkList(s, g)),
         notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
-        students: all.map(({ id, name }) => ({ id, name, photo: portraitName(id), grade: gradesOf.all(id)[0]?.grade || 0 })),
-        canAdd: all.length < FAMILY_MAX,
-        student: { id: s.id, name: s.name, town: s.town, age: s.age, phone: s.phone, photo: portraitName(s.id) },
+        students: all.map(({ id, name }) => ({ id, name: shownName(name), photo: portraitName(id), grade: nextGrade(d, { id }) })),
+        student: { id: s.id, name: shownName(s.name), saved: s.name, town: s.town, age: s.age, phone: s.phone, photo: portraitName(s.id) },
         grades,
         payments: counted.all(s.id, mode),
         reports: readyMonths(s),
@@ -1239,23 +1245,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const person = personOf(input);
       const phone = phoneOf(input.phone);
       const password = await hash(passwordOf(input.password, phone));
-      if (byPhone.get(phone)) throw new Refuse(409, "This number already has an account. Log in instead. You can add a brother or sister there.");
+      if (byPhone.get(phone)) throw new Refuse(409, "This number already has an account. Log in with it. To add a brother or sister, ask sir on WhatsApp.");
       const family = Number(db.prepare("INSERT INTO families (created, phone, password) VALUES (?, ?, ?)").run(now(), phone, password).lastInsertRowid);
       addStudent(family, person);
       send(res, 200, { ok: true }, keepLang(req, family, startSession(req, family)));
     },
-    // Brothers and sisters on the same number and password
-    "POST /api/student/add": async (req, res) => {
-      sameSite(req);
-      student(req);
-      const person = personOf(await json(req)), { all, chosen } = household(req);
-      if (!chosen) throw new Refuse(401, "Please log in first.");
-      if (all.length >= FAMILY_MAX) throw new Refuse(409, `One account can have ${FAMILY_MAX} students. Ask sir on WhatsApp if you need more.`);
-      if (all.some((s) => s.name.toLowerCase() === person.name.toLowerCase())) throw new Refuse(409, "A student with that name is already in your account.");
-      const id = addStudent(chosen.family, person);
-      choose(req, id);
-      send(res, 200, { id });
-    },
+    // To a brother or sister on the same number. Only sir adds one, see /api/admin/sibling.
     "POST /api/student/switch": async (req, res) => {
       sameSite(req);
       student(req);
@@ -1355,7 +1350,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // The student's own QR card for physical classes
     "GET /api/card": (req, res, url) => {
       const s = studentIn(req, url);
-      send(res, 200, { site: cardSite, name: s.name, code: cardOf(s.id) });
+      send(res, 200, { site: cardSite, name: shownName(s.name), code: cardOf(s.id) });
     },
     "GET /qr-lib.js": (req, res) => file(res, path.join(HERE, "node_modules", "qrcode-generator", "dist", "qrcode.js")),
     // Recordings and tutes: the link or PDF is given only here, only to students enrolled in that grade now.
@@ -1439,7 +1434,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const s = studentIn(req, url), grades = gradesOf.all(s.id).map((g) => g.grade);
       const mine = db.prepare("SELECT id, created, grade, text, photo IS NOT NULL AS photo, answer, picture IS NOT NULL AS picture, answered, shared IS NOT NULL AS shared FROM asks WHERE student = ? ORDER BY id DESC").all(s.id);
       const shared = db.prepare("SELECT id, grade, shared AS text, answer, picture IS NOT NULL AS picture, answered FROM asks WHERE shared IS NOT NULL AND student <> ? ORDER BY answered DESC").all(s.id).filter((q) => grades.includes(q.grade));
-      send(res, 200, { student: { id: s.id, name: s.name }, grades, mine, shared });
+      send(res, 200, { student: { id: s.id, name: shownName(s.name) }, grades, mine, shared });
     },
     "POST /api/question": async (req, res) => {
       sameSite(req);
@@ -1467,14 +1462,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const quizzes = db.prepare("SELECT 'quiz' AS kind, q.id, q.grade, q.title AS name, a.submitted, a.score AS mark, a.total FROM attempts a JOIN quizzes q ON q.id = a.quiz WHERE a.student = ? AND a.submitted IS NOT NULL AND q.status = 'published'").all(s.id).map(({ submitted, ...q }) => ({ ...q, date: dateOf(submitted) }));
       const papers = db.prepare("SELECT 'paper' AS kind, p.id, p.grade, p.name, p.date, m.mark, p.total FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ?").all(s.id);
       const homework = db.prepare("SELECT 'homework' AS kind, h.id, h.grade, h.title AS name, w.sent, w.mark, h.total FROM handins w JOIN homework h ON h.id = w.homework WHERE w.student = ? AND w.mark IS NOT NULL").all(s.id).map(({ sent, ...h }) => ({ ...h, date: dateOf(sent) }));
-      send(res, 200, { student: { id: s.id, name: s.name }, marks: [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
+      send(res, 200, { student: { id: s.id, name: shownName(s.name) }, marks: [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
     },
     // Past papers. A visitor gets only the ones for everyone. A hidden marking scheme is not sent, only the day it opens.
     // everyone: only the papers that are open to all, for the page of a grade.
     "GET /api/papers": (req, res, url) => {
       const s = url.searchParams.has("everyone") ? null : paperReader(req, url);
       send(res, 200, {
-        student: s && { id: s.id, name: s.name },
+        student: s && { id: s.id, name: shownName(s.name) },
         papers: pastPapers().filter((p) => maySeePaper(s, p)).map((p) => ({ id: p.id, title: p.title, year: p.year, term: p.term, grades: p.grades, lessons: p.lessons, pdf: Boolean(p.file), scheme: !hasScheme(p) ? null : schemeOpen(p) ? { open: true, pdf: Boolean(p.scheme_file) } : { open: false, from: p.scheme_from } }))
       });
     },
@@ -1512,7 +1507,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
           amountCents: order.cents,
           description: order.kind === "enrol" ? "Maths class enrolment fee" : `Grade ${order.grade} maths, ${order.month}`,
           reference: order.id,
-          customer: { name: order.name, phone: `+${order.phone}` },
+          customer: { name: shownName(order.name), phone: `+${order.phone}` },
           successUrl: `${site}/thanks.html?${back}`,
           cancelUrl: `${site}/thanks.html?${back}`
         }, { idempotencyKey: order.id });
@@ -1550,7 +1545,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
           log.error(`Could not check ${order.id}: ${e.code || e.name}`);
         }
       }
-      send(res, 200, { id: order.id, student: order.student, name: order.name, kind: order.kind, grade: order.grade, month: order.month, cents: order.cents, method: order.method, status: order.status, test: order.mode === "test" });
+      send(res, 200, { id: order.id, student: order.student, name: shownName(order.name), kind: order.kind, grade: order.grade, month: order.month, cents: order.cents, method: order.method, status: order.status, test: order.mode === "test" });
     },
 
     "POST /api/webhook": async (req, res) => {
@@ -1570,7 +1565,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     "GET /admin": (req, res) => file(res, path.join(HERE, "admin.html"), "no-store"),
     "GET /api/admin/orders": (req, res, url) => {
       const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month")) ? url.searchParams.get("month") : months()[0];
-      const orders = db.prepare("SELECT id, created, name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip, day, who, CASE status WHEN 'cancelled' THEN note END AS reason FROM orders WHERE month = ? ORDER BY created DESC").all(month);
+      const orders = db.prepare("SELECT id, created, shown_name(name) AS name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip, day, who, CASE status WHEN 'cancelled' THEN note END AS reason FROM orders WHERE month = ? ORDER BY created DESC").all(month);
       const all = db.prepare("SELECT DISTINCT month FROM orders").all().map((r) => r.month);
       const waiting = db.prepare("SELECT month, COUNT(*) AS count FROM orders WHERE status = 'review' GROUP BY month ORDER BY month").all();
       send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders: orders.map((o) => ({ ...o, lang: familyLang(o.phone) })), waiting });
@@ -1590,12 +1585,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // Cash that was given by hand. The students of one grade, for the form.
     "GET /api/admin/cash": (req, res, url) => {
       const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d);
-      send(res, 200, { today: dateOf(clock()), month: months()[0], months: cashMonths(), cents: cents(d.classes[grade].price), students: db.prepare("SELECT id, name, phone FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(grade) });
+      send(res, 200, { today: dateOf(clock()), month: months()[0], months: cashMonths(), cents: cents(d.classes[grade].price), students: db.prepare("SELECT id, shown_name(name) AS name, phone FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(grade) });
     },
     "POST /api/admin/cash": async (req, res) => {
       sameSite(req);
       const input = await json(req), s = person(input.student), grade = gradeOf(input.grade), today = dateOf(clock()), day = realDate(input.date), amount = cents(typed(input.amount, 20, "amount"));
-      if (!isIn(s, grade)) throw new Refuse(400, `${s.name} is not enrolled in Grade ${grade}.`);
+      if (!isIn(s, grade)) throw new Refuse(400, `${shownName(s.name)} is not enrolled in Grade ${grade}.`);
       if (!cashMonths().includes(input.month)) throw new Refuse(400, "Pick a month.");
       if (!amount || amount > 10_000_000) throw new Refuse(400, "Write the amount in rupees, from 10 to 100,000. For example 2,000.");
       if (!day || day > today || day < monthAfter(today.slice(0, 7), -13)) throw new Refuse(400, "Pick the date the cash was given. It cannot be after today.");
@@ -1762,7 +1757,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const feeOf = (s, grade, joined) => { const state = feeState(s.id, grade, month, d); return state === "none" && joined >= ends ? "" : state; };
       send(res, 200, { month, months: cashMonths(), students: students.map(({ family, ...s }) => {
         const mine = db.prepare("SELECT grade, created FROM enrolments WHERE student = ? ORDER BY grade").all(s.id);
-        return { ...s, photo: portraitName(s.id), lang: familyLang(s.phone), shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => x.name), grades: mine.map((g) => g.grade), fees: Object.fromEntries(mine.map((g) => [g.grade, feeOf(s, g.grade, g.created)])) };
+        return { ...s, name: shownName(s.name), saved: s.name, photo: portraitName(s.id), lang: familyLang(s.phone), shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => shownName(x.name)), grades: mine.map((g) => g.grade), fees: Object.fromEntries(mine.map((g) => [g.grade, feeOf(s, g.grade, g.created)])) };
       }) });
     },
     "GET /api/admin/student-photo": (req, res, url) => sendPortrait(res, person(url.searchParams.get("student")).id),
@@ -1781,6 +1776,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       db.prepare("UPDATE families SET phone = ? WHERE id = ?").run(phone, s.family);
       db.prepare("UPDATE students SET name = ?, town = ?, age = ? WHERE id = ?").run(fixed.name, fixed.town, fixed.age, s.id);
       send(res, 200, { ok: true });
+    },
+    // A brother or sister on the number and password of a student who has an account. Only sir can do this.
+    "POST /api/admin/sibling": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), added = personOf(input), { family } = person(input.id), all = familyOf.all(family);
+      if (all.length >= FAMILY_MAX) throw new Refuse(409, `One number can have ${FAMILY_MAX} students.`);
+      if (all.some((s) => s.name.toLowerCase() === added.name.toLowerCase())) throw new Refuse(409, "A student with that name is already on this number.");
+      send(res, 200, { id: addStudent(family, added) });
     },
     // For a forgotten password, one for the whole family: sir gets a new one to send, and old logins stop working.
     "POST /api/admin/password": async (req, res) => {
@@ -1905,7 +1908,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // Enrolled, but no fee paid for the month. A slip waiting for sir is counted apart, so nobody who sent one gets a reminder.
     "GET /api/admin/unpaid": (req, res, url) => {
       const d = details(), month = feeMonth(url);
-      const rows = db.prepare(`SELECT e.grade, s.id, s.name, s.phone, (SELECT MIN(o.status) FROM orders o WHERE o.student = s.id AND o.kind = 'fee' AND o.grade = e.grade
+      const rows = db.prepare(`SELECT e.grade, s.id, shown_name(s.name) AS name, s.phone, (SELECT MIN(o.status) FROM orders o WHERE o.student = s.id AND o.kind = 'fee' AND o.grade = e.grade
         AND o.month = ? AND o.status IN ('paid', 'review') AND o.mode IN ('live', ?)) AS fee FROM enrolments e JOIN people s ON s.id = e.student WHERE e.created < ? ORDER BY s.name COLLATE NOCASE`).all(month, mode, monthEnds(month));
       send(res, 200, {
         month, months: cashMonths(),
@@ -1920,9 +1923,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const dates = db.prepare("SELECT starts, COUNT(*) AS count FROM attendance WHERE grade = ? GROUP BY starts ORDER BY starts DESC").all(grade);
       const starts = (dates.find((x) => x.starts === Number(url.searchParams.get("starts"))) || dates[0])?.starts;
       if (!starts) return send(res, 200, { dates, starts: null, joined: [], missed: [] });
-      const joined = db.prepare("SELECT s.name, s.phone, a.joined FROM attendance a JOIN people s ON s.id = a.student WHERE a.grade = ? AND a.starts = ? ORDER BY s.name COLLATE NOCASE").all(grade, starts);
+      const joined = db.prepare("SELECT shown_name(s.name) AS name, s.phone, a.joined FROM attendance a JOIN people s ON s.id = a.student WHERE a.grade = ? AND a.starts = ? ORDER BY s.name COLLATE NOCASE").all(grade, starts);
       // Only students who were already in the class when it started
-      const missed = db.prepare(`SELECT s.name, s.phone FROM enrolments e JOIN people s ON s.id = e.student WHERE e.grade = ? AND e.created <= ?
+      const missed = db.prepare(`SELECT shown_name(s.name) AS name, s.phone FROM enrolments e JOIN people s ON s.id = e.student WHERE e.grade = ? AND e.created <= ?
         AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student = s.id AND a.grade = e.grade AND a.starts = ?) ORDER BY s.name COLLATE NOCASE`).all(grade, new Date(starts).toISOString(), starts);
       send(res, 200, { dates, starts, joined, missed });
     },
@@ -1930,7 +1933,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // Physical classes: everyone in the grade, with a tick for who came
     "GET /api/admin/presence": (req, res, url) => {
       const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d), today = dateOf(clock()), date = url.searchParams.get("date") ? hallDate(url.searchParams.get("date")) : today;
-      const rows = db.prepare("SELECT p.id, p.name, p.phone, a.how, a.who, a.marked FROM people p LEFT JOIN presence a ON a.student = p.id AND a.grade = ? AND a.date = ? WHERE a.date IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(grade, date, grade);
+      const rows = db.prepare("SELECT p.id, shown_name(p.name) AS name, p.phone, a.how, a.who, a.marked FROM people p LEFT JOIN presence a ON a.student = p.id AND a.grade = ? AND a.date = ? WHERE a.date IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(grade, date, grade);
       send(res, 200, { today, date, dates: db.prepare("SELECT date, COUNT(*) AS count FROM presence WHERE grade = ? GROUP BY date ORDER BY date DESC LIMIT 60").all(grade), rows: rows.map((r) => ({ ...r, photo: portraitName(r.id), fee: feeState(r.id, grade, date.slice(0, 7), d) })) });
     },
     "POST /api/admin/presence": async (req, res) => {
@@ -1938,7 +1941,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const input = await json(req), s = person(input.student), grade = gradeOf(input.grade), date = hallDate(input.date);
       if (typeof input.present !== "boolean") throw new Refuse(400, "Tick or untick the student.");
       if (input.present) {
-        if (!isIn(s, grade)) throw new Refuse(400, `${s.name} is not enrolled in Grade ${grade}.`);
+        if (!isIn(s, grade)) throw new Refuse(400, `${shownName(s.name)} is not enrolled in Grade ${grade}.`);
         markPresent(req, s, grade, date, "hand");
       } else together(() => {
         const { changes } = db.prepare("DELETE FROM presence WHERE student = ? AND grade = ? AND date = ?").run(s.id, grade, date);
@@ -1961,12 +1964,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const card = typeof code === "string" && /^[\w-]{22}$/.test(code) && db.prepare("SELECT student FROM cards WHERE code = ?").get(code);
       if (!card) throw new Refuse(404, "This card does not work. It may be an old one that was replaced.");
       const s = person(card.student), enrolled = isIn(s, now.grade), added = enrolled && markPresent(req, s, now.grade, now.date, "qr");
-      send(res, 200, { id: s.id, name: s.name, photo: portraitName(s.id), grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date) });
+      send(res, 200, { id: s.id, name: shownName(s.name), photo: portraitName(s.id), grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date) });
     },
     // QR cards to print: one student, or everyone in a grade
     "GET /api/admin/cards": (req, res, url) => {
       const students = url.searchParams.has("student") ? [person(url.searchParams.get("student"))] : db.prepare("SELECT * FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(gradeOf(Number(url.searchParams.get("grade"))));
-      send(res, 200, { site: cardSite, cards: together(() => students.map((s) => ({ id: s.id, name: s.name, grades: gradesOf.all(s.id).map((g) => g.grade), code: cardOf(s.id) }))) });
+      send(res, 200, { site: cardSite, cards: together(() => students.map((s) => ({ id: s.id, name: shownName(s.name), grades: gradesOf.all(s.id).map((g) => g.grade), code: cardOf(s.id) }))) });
     },
     // For a lost card. The old code stops working at once.
     "POST /api/admin/card-new": async (req, res) => {
@@ -2018,7 +2021,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
     "GET /api/admin/records": (req, res, url) => {
       const kind = url.searchParams.get("kind") || "";
-      send(res, 200, { records: db.prepare("SELECT r.id, r.time, r.who, r.kind, r.what, p.name FROM records r LEFT JOIN people p ON p.id = r.student WHERE ? IN ('', r.kind) ORDER BY r.id DESC LIMIT 200").all(kind) });
+      send(res, 200, { records: db.prepare("SELECT r.id, r.time, r.who, r.kind, r.what, CASE WHEN p.name IS NOT NULL THEN shown_name(p.name) END AS name FROM records r LEFT JOIN people p ON p.id = r.student WHERE ? IN ('', r.kind) ORDER BY r.id DESC LIMIT 200").all(kind) });
     },
     // Who is logged in, for the admin page to show the right parts. The server checks every address itself.
     "GET /api/admin/staff.js": (req, res) => {
@@ -2097,7 +2100,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     "GET /api/admin/mark-sheet": (req, res, url) => {
       if (url.searchParams.has("id")) return send(res, 200, testOf(url.searchParams.get("kind"), url.searchParams.get("id")));
       const grade = gradeOf(Number(url.searchParams.get("grade")));
-      send(res, 200, { test: { kind: "paper", grade, name: "", date: dateOf(clock()), total: "" }, rows: db.prepare("SELECT id, name, phone, NULL AS mark, 'none' AS state FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(grade) });
+      send(res, 200, { test: { kind: "paper", grade, name: "", date: dateOf(clock()), total: "" }, rows: db.prepare("SELECT id, shown_name(name) AS name, phone, NULL AS mark, 'none' AS state FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(grade) });
     },
     // marks is [{ student, mark }]: a number, "absent", or "" for not marked yet
     "POST /api/admin/paper": async (req, res) => {
@@ -2108,7 +2111,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       if (!decimal(total, 1, 1000)) throw new Refuse(400, "Write the total marks, from 1 to 1000.");
       if (!Array.isArray(input.marks)) throw new Refuse(400, "The marks did not arrive properly.");
       const old = input.id === undefined || input.id === null ? null : testOf("paper", input.id), grade = old ? old.test.grade : gradeOf(input.grade);
-      const allowed = new Map((old ? old.rows : db.prepare("SELECT id, name FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?)").all(grade)).map((x) => [x.id, x.name]));
+      const allowed = new Map((old ? old.rows : db.prepare("SELECT id, name FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?)").all(grade)).map((x) => [x.id, shownName(x.name)]));
       for (const m of input.marks) {
         if (!allowed.has(m?.student)) throw new Refuse(400, "One of these students is not in this class. Refresh the page.");
         if (m.mark !== "" && m.mark !== "absent" && !decimal(m.mark, 0, total)) throw new Refuse(400, `Check the mark for ${allowed.get(m.student)}. It must be from 0 to ${total}.`);
@@ -2186,7 +2189,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // Every student of the grade: who sent it and who did not. version changes when the student sends other photos.
     "GET /api/admin/handins": (req, res, url) => {
       const h = teacherHomework(url.searchParams.get("id"));
-      const rows = db.prepare("SELECT p.id, p.name, p.phone, w.sent, w.files, w.mark, w.comment FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(h.id, h.grade);
+      const rows = db.prepare("SELECT p.id, shown_name(p.name) AS name, p.phone, w.sent, w.files, w.mark, w.comment FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(h.id, h.grade);
       send(res, 200, {
         homework: { id: h.id, grade: h.grade, title: h.title, due: h.due, total: h.total },
         rows: rows.map(({ files, sent, ...w }) => { const names = JSON.parse(files || "[]"); return { ...w, sent, late: sent !== null && sent >= h.due, files: names.map((f) => (f.endsWith("pdf") ? "pdf" : "photo")), version: names[0] || "" }; })
@@ -2209,7 +2212,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
 
     "GET /api/admin/questions": (req, res) => {
-      send(res, 200, { questions: db.prepare("SELECT q.id, q.created, q.grade, q.text, q.photo IS NOT NULL AS photo, q.answer, q.picture IS NOT NULL AS picture, q.answered, q.shared, p.name, p.phone FROM asks q JOIN people p ON p.id = q.student ORDER BY q.id DESC").all() });
+      send(res, 200, { questions: db.prepare("SELECT q.id, q.created, q.grade, q.text, q.photo IS NOT NULL AS photo, q.answer, q.picture IS NOT NULL AS picture, q.answered, q.shared, shown_name(p.name) AS name, p.phone FROM asks q JOIN people p ON p.id = q.student ORDER BY q.id DESC").all() });
     },
     // Answers a question, or changes the answer. share also shows it to the grade: shared is the question as they will read it.
     "POST /api/admin/answer": async (req, res) => {
@@ -2297,12 +2300,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
 
     "GET /api/admin/students.csv": (req, res) => {
       const rows = db.prepare("SELECT * FROM people ORDER BY name COLLATE NOCASE").all();
-      csv(res, "students", [["Name", "Town", "Age", "WhatsApp", "Grades", "Joined"], ...rows.map((s) => [s.name, s.town, s.age, phoneText(s.phone), gradesOf.all(s.id).map((g) => `Grade ${g.grade}`).join(", "), timeText(s.created)])]);
+      csv(res, "students", [["Name", "Town", "Age", "WhatsApp", "Grades", "Joined"], ...rows.map((s) => [shownName(s.name), s.town, s.age, phoneText(s.phone), gradesOf.all(s.id).map((g) => `Grade ${g.grade}`).join(", "), timeText(s.created)])]);
     },
     "GET /api/admin/payments.csv": (req, res) => {
       const states = { paid: "Paid", review: "Slip to check", rejected: "Slip refused", failed: "Card failed", started: "Card not finished", cancelled: "Cancelled" };
       const rows = db.prepare("SELECT * FROM orders ORDER BY created DESC").all();
-      csv(res, "payments", [["Payment", "Date", "Name", "WhatsApp", "For", "Month", "Amount (LKR)", "Method", "Status", "Real or test", "Cash given on", "Recorded by", "Reason cancelled"], ...rows.map((o) => [o.id, timeText(o.created), o.name, phoneText(o.phone), o.kind === "enrol" ? "Enrolment fee" : `Grade ${o.grade}`, o.month, (o.cents / 100).toFixed(2), { card: "Card", cash: "Cash" }[o.method] || "Bank transfer", states[o.status] || o.status, o.mode === "live" ? "Real" : "Test", o.day, o.who, o.status === "cancelled" ? o.note : ""])]);
+      csv(res, "payments", [["Payment", "Date", "Name", "WhatsApp", "For", "Month", "Amount (LKR)", "Method", "Status", "Real or test", "Cash given on", "Recorded by", "Reason cancelled"], ...rows.map((o) => [o.id, timeText(o.created), shownName(o.name), phoneText(o.phone), o.kind === "enrol" ? "Enrolment fee" : `Grade ${o.grade}`, o.month, (o.cents / 100).toFixed(2), { card: "Card", cash: "Cash" }[o.method] || "Bank transfer", states[o.status] || o.status, o.mode === "live" ? "Real" : "Test", o.day, o.who, o.status === "cancelled" ? o.note : ""])]);
     },
     // A whole, clean copy of the database, made while the site runs. The copy on the server is removed at once.
     "GET /api/admin/backup": (req, res) => {

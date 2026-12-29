@@ -27,9 +27,10 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/pages.js` | Fills these pages, and their previews on the home page |
 | `public/site.js` | The menu, class times and contact list |
 | `public/classes.html` | A student's home page: next class, to do, classes, marks, and adding a class |
-| `public/student.js`, `public/shell.js` | The menu of the student pages, and the icons, question boxes and ⋯ menus they share with sir's page |
+| `public/student.js`, `public/shell.js` | The menu of the student pages with the profile button at the top right, and the icons, question boxes and ⋯ menus they share with sir's page |
 | `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` and `public/images/icon*` hold copies of the pi sign |
-| `public/profile.html`, `public/profile.js` | A student's profile: photo, name, number, password, QR card and family |
+| `public/profile.html`, `public/profile.js` | A student's profile: photo, name, number, and password |
+| `public/my-photo.js` | Choosing or taking a profile photo, and moving and zooming it |
 | `public/marks-graph.js` | The small progress graph |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
@@ -68,7 +69,7 @@ The menu is on the left. On a phone it is at the bottom, and **More** has every 
 | --- | --- |
 | Today | Today's classes with a **Start** button, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in |
 | Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings and tutes, Attendance, Online attendance, QR cards |
-| Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password and delete |
+| Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password, adding a brother or sister, and delete |
 | Payments | Payments and slips to check, Not paid, Cash |
 | Learning | Quizzes, Marks, Homework, Questions, Papers |
 | Messages and reports | Notices, Monthly reports |
@@ -107,7 +108,7 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 ## Physical classes and QR cards
 
 1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work.
-2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students also have it on their home page and profile.
+2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students have it in the menu of the profile button, at the top right of their pages.
 3. At the class, log in on the phone. Under **Classes > Attendance**, choose the grade and date and press **Start scanning**.
 4. Scan each card with the phone's normal camera and open the link. The page shows the name, the grade, and paid or not paid. It must open in the browser where you logged in.
 
@@ -146,14 +147,16 @@ Students press **Questions** in their menu. Each question is **New** until sir a
 
 ## Student profile
 
-**Profile** is in the student's menu, and under **More** on a phone. The photo at the top right opens it too.
+The **profile button** is at the top right of every student page: the photo, the first name and the grade. With more than one class, it is the grade of the next class. On a phone only the photo shows. It opens a menu with **My profile**, **QR card**, **Switch to** a brother or sister if there is one, and **Log out**. While there is no photo, the small camera on it opens **Add photo**. The profile opens only from this button, not from the menu at the side or the bottom.
+
+Names are shown with capital first letters, on every page, in messages and in the CSV files. The saved name stays as it was typed, and that is what the edit boxes show.
 
 - **Photo:** the family chooses one or takes one, and moves and zooms it inside a circle. Without a photo, the maths tool of the grade shows. The browser cuts it to 400 by 400 pixels. The server takes only a small square JPG or PNG (150 KB) and removes the place, time and camera from it.
 - The photo opens only for that family, sir, and assistants with **Attendance**. It shows in **Students**, on **Edit details** of a student, in **Attendance** and when a QR card is scanned. It is never on a public page.
 - To remove a photo that is not suitable: **Students**, ⋯, **Edit details**, **Remove the photo**.
 - Photos are in the database, so the backup has them. Deleting a student deletes the photo.
 - **Name, number and password:** a family can correct a name. A new number or password needs the password used now, and is for everyone on that number. A new password logs out their other phones.
-- **Family** at the bottom lists the brothers and sisters, and has **Add a brother or sister**.
+- **Brothers and sisters:** only sir can add one. Under **Students**, press ⋯ and **Add a brother or sister**, or use the same button on **Edit details**. They share the number and password. Someone who creates an account with a number that is already used is told to log in, or to ask sir on WhatsApp.
 
 ## Photos and files from students
 
@@ -240,7 +243,7 @@ Sir logs in, opens `/admin` and presses **Edit** on a grade under Classes (days,
 - A student's password has 6 letters or numbers or more, and sir's has 8 or more. Very easy ones like `123456` or `password`, and the student's own phone number, are refused. Student passwords made before this rule still work.
 - After 10 wrong tries for `sir`, that network waits 15 minutes. A browser where sir has logged in during the last year has its own count, so a stranger's wrong tries cannot lock it, even on the same Wi-Fi. A browser sir has never used, on the same network as the stranger, still has to wait. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
-- One WhatsApp number and password is one family account, for up to 5 students. **Add a brother or sister** is on the Profile page. A family with more than one student has a button for each one on the home page. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
+- One WhatsApp number and password is one family account, for up to 5 students. Only sir adds a brother or sister, on `/admin`. A family with more than one student changes between them in the menu of the profile button. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
 - On `/admin`, **Delete** removes one student only. The number and password go when the last student is deleted. **New password** is for everyone who shares the number. **Edit** corrects a name, town, age or number.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
 - Settings in `public/details.js`: `openMinutesBefore` and `feeBeforeZoom` (off).
@@ -287,6 +290,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, the profile page and who can open a student's photo, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, the profile page and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.

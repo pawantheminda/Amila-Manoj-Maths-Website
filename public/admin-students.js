@@ -11,6 +11,13 @@
     const made = await act("/api/admin/password", { id: s.id }, "New password is ready");
     if (made) box("New password", [make("p", `For ${s.name}. Write it down or send it now. It does not show again.`), make("p", made.password, "secret"), whatsapp(s.phone, Language.say(s.lang, "Hello {name}, your new password for the maths website is {password}", { name: s.name, password: made.password }), "go", "Send it on WhatsApp")]);
   };
+  // A brother or sister on the same WhatsApp number and password
+  const addSibling = (s, done) => {
+    const form = make("form", "", "edit"), sheet = box("Add a brother or sister", [make("p", `They use the same WhatsApp number and password as ${[s.name, ...s.shares].join(", ")}. The family then changes between the students in the menu at the top right of their page.`), form]);
+    form.append(group("The new student", input("name", "Name", { maxLength: 80 }), input("town", "Town", { maxLength: 60, value: s.town }), input("age", "Age", { inputMode: "numeric", maxLength: 2 })));
+    saver(form, "/api/admin/sibling", () => ({ id: s.id, ...read(form, ["name", "town", "age"]) }), () => { sheet.close(); tell("Added"); done(); }, "Add student");
+    form.elements.name.focus();
+  };
   const link = (text, href) => { const a = make("a", text); a.href = href; return a; };
   const draw = () => {
     const grade = $("#in-grade").value, state = $("#fee-state").value, one = Number(grade);
@@ -21,7 +28,7 @@
       const li = row(s.name, `Age ${s.age}, ${s.town}, ${phoneText(s.phone)}`,
         whatsapp(s.phone, ""), more(`More for ${s.name}`, [
           link("Monthly report", `#/reports/${s.id}`), ...(s.grades.length ? [link("Record cash payment", `#/payments/cash/${s.id}/${s.grades[0]}`)] : []), link("QR card", `#/attendance/cards/${s.id}`),
-          link("Edit details", `#/students/edit/${s.id}`), button("New password", () => newPassword(s)),
+          link("Edit details", `#/students/edit/${s.id}`), button("Add a brother or sister", () => addSibling(s, load)), button("New password", () => newPassword(s)),
           sure("Delete student", `Delete ${s.name}?`, "Yes, delete", "/api/admin/remove", { id: s.id }, load, { more: "Their classes, homework, marks and attendance are deleted too. This cannot be undone." })
         ])), chips = make("div", "", "chips");
       if (s.shares.length) li.firstChild.append(make("span", `Shares this number with ${s.shares.join(", ")}`));
@@ -41,11 +48,17 @@
   };
   $("#fee-month").addEventListener("change", load);
   for (const id of ["#in-grade", "#fee-state"]) $(id).addEventListener("change", draw);
+  const drawSiblings = (s) => {
+    const others = students.filter((x) => x.id !== s.id && x.phone === s.phone);
+    $("#siblings").hidden = false;
+    $("#siblings").replaceChildren(make("h2", "Brothers and sisters"), make("p", others.length ? "On the same WhatsApp number and password:" : "Nobody else uses this number."), ...others.map((x) => link(x.name, `#/students/edit/${x.id}`)),
+      button("Add a brother or sister", () => addSibling(s, async () => { if (await load()) drawSiblings(students.find((x) => x.id === s.id) || s); })));
+  };
   openers.students = async ([what, id], still) => {
     view("students", what === "edit" ? "edit" : "list");
     const form = $("#student-form");
     form.replaceChildren();
-    $("#student-photo").hidden = true;
+    $("#student-photo").hidden = $("#siblings").hidden = true;
     if (!(await load())) return void (what === "edit" && form.append(make("p", "Could not load the student. Check your internet and refresh the page.")));
     if (what !== "edit" || !still()) return;
     const s = students.find((x) => x.id === Number(id));
@@ -53,8 +66,9 @@
     $("#student-title").textContent = s.name;
     $("#student-photo").hidden = !s.photo;
     if (s.photo) $("#student-photo").replaceChildren(photoOf(s), sure("Remove the photo", `Remove the photo of ${s.name}?`, "Yes, remove it", "/api/admin/student-photo-remove", { student: s.id }, () => { $("#student-photo").hidden = true; }, { words: "Removed", more: "The family can add another one." }));
+    drawSiblings(s);
     form.append(group(s.shares.length ? `Correct the details. A new number is also for ${s.shares.join(", ")}.` : "Correct the details", input("name", "Name", { maxLength: 80 }), input("town", "Town", { maxLength: 60 }), input("age", "Age", { inputMode: "numeric", maxLength: 2 }), input("phone", "WhatsApp", { type: "tel", maxLength: 20 })));
-    fill(form, { ...s, phone: phoneText(s.phone) });
+    fill(form, { ...s, name: s.saved, phone: phoneText(s.phone) });
     saver(form, "/api/admin/student", () => ({ id: s.id, ...read(form, ["name", "town", "age", "phone"]) }), () => { tell("Saved"); open("#/students"); });
   };
 }

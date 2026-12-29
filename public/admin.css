@@ -56,6 +56,9 @@
 .rows li:last-child { border: 0; }
 .rows :is(.face, .portrait) { flex: none; width: 48px; }
 .student-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+.siblings { display: grid; justify-items: start; gap: 10px; }
+.siblings h2 { font-size: 22px; }
+.siblings a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; overflow-wrap: anywhere; }
 .student-photo[hidden] { display: none; }
 .student-photo :is(.face, .portrait) { width: 150px; }
 .rows .empty { color: var(--soft); }

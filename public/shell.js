@@ -16,6 +16,10 @@ const Shell = (() => {
     settings: "M3 7 H13 M19 7 H21 M3 17 H5 M11 17 H21 M16 10 A3 3 0 1 0 16 4 A3 3 0 0 0 16 10 Z M8 20 A3 3 0 1 0 8 14 A3 3 0 0 0 8 20 Z",
     profile: "M12 11 A4 4 0 1 0 12 3 A4 4 0 0 0 12 11 Z M4 21 C4 12.5 20 12.5 20 21",
     web: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M3 12 H21 M12 3 C7 8 7 16 12 21 M12 3 C17 8 17 16 12 21",
+    qr: "M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H16 M20 14 V16 M14 18 V20 M18 20 H20 M17 17 H17.01",
+    leave: "M14 4 H5 V20 H14 M10 12 H21 M17 8 L21 12 L17 16",
+    camera: "M3 8 H7 L9 5 H15 L17 8 H21 V19 H3 Z M12 16.500 A3.250 3.250 0 1 0 12 10 A3.250 3.250 0 0 0 12 16.500 Z",
+    down: "M6 9 L12 15 L18 9",
     more: "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01"
   };
   const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };

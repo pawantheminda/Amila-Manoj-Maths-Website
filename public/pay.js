@@ -96,7 +96,7 @@
   addEventListener("pageshow", (e) => { if (e.persisted) { $("#go").disabled = false; draw(); } });
 
   const get = (path) => fetch(path).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  Promise.all([get("api/options"), get(`api/me?student=${encodeURIComponent(new URLSearchParams(location.search).get("student") || "")}`)]).then(([o, m]) => {
+  Promise.all([get("api/options"), Student.ready]).then(([o, m]) => {
     if (m && !m.student) return location.replace("account.html");
     options = o;
     me = m;

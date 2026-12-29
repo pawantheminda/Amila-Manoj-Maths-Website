@@ -10,7 +10,7 @@ import { createHash, createHmac, scryptSync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createApp, resetLogin } from "../server.js";
+import { createApp, resetLogin, shownName } from "../server.js";
 
 const SECRET = "whsec_test", PASS = "a-long-password";
 const quiet = { error() {}, log() {} };
@@ -661,27 +661,31 @@ test("admin page: every screen in the menu is there once, and has a script that 
   // Only sir's words in the list: an assistant's menu is made from these
   for (const id of ["students", "reports", "assistants", "settings/bank", "settings/login", "settings/backup"]) assert.match(code, new RegExp(`\\["${id}", "[^"]+", "[^"]+", "sir"`), id);
 });
-// Adds a brother or sister and gives back their id
-const sibling = async (s, name, more = {}) => {
-  const res = await post("/api/student/add", { name, town: "Matara", age: 11, ...more }, s.as);
+// Sir adds a brother or sister. The family changes to the new one, and this gives back their id.
+const addTo = async (id, value, headers) => post("/api/admin/sibling", { id, name: "Bad", town: "Matara", age: 11, ...value }, headers ?? await sirNow());
+const sibling = async (s, name) => {
+  const res = await addTo((await s.me()).student.id, { name });
   assert.equal(res.status, 200);
-  return (await res.json()).id;
+  const { id } = await res.json();
+  assert.equal((await post("/api/student/switch", { id }, s.as)).status, 200);
+  return id;
 };
 const meAs = async (s, id) => (await get(`/api/me?student=${id}`, s.as)).json();
 test("family: up to 5 students on one number, and switching between them", async () => {
   const s = await join("Family First"), first = (await s.me()).student.id;
-  assert.equal((await post("/api/student/add", { name: "No Login", town: "Galle", age: 12 })).status, 401);
-  for (const bad of [{ name: "" }, { town: "" }, { age: 3 }]) assert.equal((await post("/api/student/add", { name: "Bad", town: "Galle", age: 12, ...bad }, s.as)).status, 400);
-  assert.equal((await post("/api/student/add", { name: "Evil", town: "Galle", age: 12 }, { ...s.as, Origin: "https://evil.example" })).status, 403);
-  assert.equal((await post("/api/student/add", { name: "family FIRST", town: "Galle", age: 12 }, s.as)).status, 409, "same name twice");
+  const sir = await sirNow();
+  for (const [headers, status] of [[{}, 401], [s.as, 401], [{ ...sir, Origin: "https://evil.example" }, 403]]) assert.equal((await addTo(first, { name: "Not Added" }, headers)).status, status);
+  for (const [bad, status] of [[{ name: "" }, 400], [{ town: "" }, 400], [{ age: 3 }, 400], [{ id: 99999 }, 404], [{ name: "family FIRST" }, 409]]) assert.equal((await addTo(first, bad, sir)).status, status, JSON.stringify(bad));
+  // The family cannot do it: the old address is gone
+  assert.equal((await post("/api/student/add", { name: "Not Added", town: "Galle", age: 12 }, s.as)).status, 405);
+  assert.deepEqual((await s.me()).students.map((x) => x.name), ["Family First"]);
   const second = await sibling(s, "Family Second");
   let me = await s.me();
   assert.deepEqual([me.student.id, me.student.town, me.grades, me.students.map((x) => x.name)], [second, "Matara", [], ["Family First", "Family Second"]]);
   assert.equal((await post("/api/student/switch", { id: first }, s.as)).status, 200);
   assert.deepEqual([(await s.me()).student.name, (await s.me()).grades], ["Family First", [8]]);
   for (const n of ["Third", "Fourth", "Fifth"]) await sibling(s, `Family ${n}`);
-  assert.equal((await s.me()).canAdd, false);
-  assert.equal((await post("/api/student/add", { name: "Family Sixth", town: "Galle", age: 12 }, s.as)).status, 409);
+  assert.equal((await addTo(first, { name: "Family Sixth" }, sir)).status, 409);
   const res = await post("/api/login", { user: s.phone, password: "secret-123" });
   me = await (await get("/api/me", { Cookie: res.headers.get("set-cookie").split(";")[0] })).json();
   assert.equal(me.students.length, 5, "one login for all");
@@ -1364,7 +1368,7 @@ const PARTS_OF = {
   papers: ["GET past-papers", "POST past-paper", "POST past-paper-remove", "GET past-paper-open"],
   classes: ["GET schedule", "POST change", "POST change-undo", "GET notices", "POST notice", "POST notice-remove", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
 };
-const SIR_ONLY = ["POST student-photo-remove", "POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records", "GET website", "POST website", "POST album", "POST album-remove", "POST web-photo", "POST web-photo-remove", "POST web-order"];
+const SIR_ONLY = ["POST student-photo-remove", "POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST sibling", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records", "GET website", "POST website", "POST album", "POST album-remove", "POST web-photo", "POST web-photo-remove", "POST web-order"];
 const HELPER = { user: "Helper1", password: "green-lamp-42", can: [] };
 // A site of its own with sir logged in, and a quick way to add an assistant and log in as them
 const staffSite = async (name) => {
@@ -1842,7 +1846,7 @@ test("profile photo: only the family, sir and assistants with attendance can ope
 test("profile: a name can be corrected, and a new number or password needs the password used now", async () => {
   const s = await clockSite("profile", "2027-04-20T10:00:00+05:30"), kid = await s.join("Nmal Perera", "0771234567", [8]), stranger = await s.join("Other Kid", "0771234568");
   const login = async (user, password) => (await s.send("/api/login", { user, password })), name = async (value, c = kid) => (await s.send("/api/student/name", value, c)).status, change = async (value, c = kid, more = {}) => (await s.send("/api/student/login", value, c, more)).status, me = async (c = kid) => (await s.send("/api/me", null, c)).value;
-  await s.send("/api/student/add", { name: "Amaya Perera", town: "Galle", age: 11 }, kid);
+  assert.equal((await s.send("/api/admin/sibling", { id: 1, name: "Amaya Perera", town: "Galle", age: 11 }, await s.sir())).status, 200);
   assert.deepEqual([await name({ student: 1, name: "  Nimal   Perera " }), (await me()).students.map((x) => x.name)], [200, ["Nimal Perera", "Amaya Perera"]]);
   for (const bad of ["", "x", "y".repeat(81), null]) assert.equal(await name({ student: 1, name: bad }), 400, String(bad));
   assert.deepEqual([await name({ student: 1, name: "amaya perera" }), await name({ student: 1, name: "Hacked" }, stranger), await name({ student: 1, name: "Hacked" }, "")], [409, 403, 401]);
@@ -1862,5 +1866,53 @@ test("profile: a name can be corrected, and a new number or password needs the p
   const tries = [];
   for (let i = 0; i < 11; i++) tries.push(await change({ password: "guess", next: "blue-kite-8" }));
   assert.deepEqual(tries, [...Array(10).fill(403), 429]);
+  assert.deepEqual(s.errors, []);
+});
+test("profile button: it shows the grade of the next class, for each student", async () => {
+  // A Tuesday. Grade 8 is on Friday, and Grade 6 on Wednesday
+  const s = await clockSite("button", "2027-04-20T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("Many Classes", "0771234567", [6, 8]), grade = async () => (await s.send("/api/me", null, kid)).value.students.map((x) => x.grade);
+  assert.deepEqual(await grade(), [8], "the only one with a time");
+  assert.equal((await s.send("/api/admin/class", { grade: 6, day: "Wednesday", start: "16:00", end: "18:00", hallDay: "", hallTime: "", hall: "", price: "" }, sir)).status, 200);
+  assert.deepEqual(await grade(), [6]);
+  s.now = Date.parse("2027-04-21T19:00:00+05:30");
+  assert.deepEqual(await grade(), [8], "after the Wednesday class");
+  await s.send("/api/admin/sibling", { id: 1, name: "No Class", town: "Galle", age: 11 }, await s.sir());
+  assert.deepEqual(await grade(), [8, 0]);
+  assert.deepEqual(s.errors, []);
+});
+test("student pages: no Family part, no old buttons, and a used number gets a clear message", async () => {
+  const read = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8"), pages = fs.readdirSync(new URL("../public/", import.meta.url)).filter((f) => f.endsWith(".html"));
+  const mine = pages.filter((f) => read(f).includes('src="student.js"'));
+  assert.deepEqual(mine, ["classes.html", "homework.html", "marks.html", "papers.html", "pay.html", "profile.html", "questions.html", "quiz.html", "report.html"]);
+  for (const f of mine) assert.doesNotMatch(read(f), /id="(family|qr|add)"|Add a brother|>Log out</, f);
+  for (const f of ["profile.js", "classes.js", "student.js"]) assert.doesNotMatch(read(f), /student\/add|drawFamily|canAdd/, f);
+  const s = await clockSite("used", "2027-04-20T10:00:00+05:30");
+  await s.join("First One", "0771234567");
+  const again = await s.send("/api/signup", { name: "Second One", town: "Galle", age: 12, phone: "+94 77 123 4567", password: "kite-4243" });
+  assert.deepEqual([again.status, again.value.error, again.cookie], [409, "This number already has an account. Log in with it. To add a brother or sister, ask sir on WhatsApp.", ""]);
+  assert.match(read("account.html"), /id="taken" hidden><button[^>]*>Log in<\/button><a[^>]*>Ask sir on WhatsApp</);
+});
+test("names: shown with capital first letters everywhere, and saved as typed", async () => {
+  for (const [typed, shown] of [["pawan perera", "Pawan Perera"], ["k.a.nimal de silva", "K.A.Nimal De Silva"], ["anne-marie d'silva", "Anne-Marie D'Silva"], ["McDonald PERERA", "McDonald PERERA"], ["නිමල් perera", "නිමල් Perera"], ["", ""]]) assert.equal(shownName(typed), shown);
+  const s = await clockSite("names", "2027-04-20T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("pawan perera", "0771234567", [8]), value = async (p, c = sir) => (await s.send(p, null, c)).value;
+  await s.send("/api/admin/sibling", { id: 1, name: "amaya perera", town: "Galle", age: 11 }, sir);
+  await s.send("/api/admin/class", { grade: 8, day: "Friday", start: "16:00", end: "18:00", hallDay: "", hallTime: "", hall: "", price: "2000" }, sir);
+  assert.equal((await s.send("/api/question", { grade: 8, text: "What is a prime number?" }, kid)).status, 200);
+  assert.equal((await s.send("/api/admin/cash", { grade: 8, student: 1, month: "2027-04", amount: "2000", date: "2027-04-20" }, sir)).status, 200);
+  await s.send("/api/admin/presence", { student: 1, grade: 8, date: "2027-04-20", present: true }, sir);
+  const me = await value("/api/me", kid);
+  assert.deepEqual([me.student.name, me.student.saved, me.students.map((x) => x.name)], ["Pawan Perera", "pawan perera", ["Pawan Perera", "Amaya Perera"]]);
+  const list = (await value("/api/admin/students")).students.find((x) => x.id === 1);
+  assert.deepEqual([list.name, list.saved, list.shares], ["Pawan Perera", "pawan perera", ["Amaya Perera"]]);
+  // Joins the Friday class, so the attendance list has a name too
+  await s.send("/api/admin/link", { grade: 8, url: "https://zoom.us/j/8" }, sir);
+  s.now = Date.parse("2027-04-23T16:05:00+05:30");
+  assert.equal((await s.send("/api/join?grade=8", null, kid)).status, 302);
+  const later = await s.sir();
+  const pages = [["/api/card", kid], ["/api/marks", kid], ["/api/questions", kid], ...["orders", "cash?grade=8", "unpaid", "presence?grade=8", "attendance?grade=8", "cards?grade=8", "questions", "records", "report?student=1", "mark-sheet?grade=8", "students.csv", "payments.csv"].map((p) => [`/api/admin/${p}`, later])];
+  for (const [p, c] of pages) { const { status, text } = await s.send(p, null, c); assert.equal(status, 200, p); assert.doesNotMatch(text, /pawan perera|amaya perera/, p); if (!/unpaid/.test(p)) assert.match(text, /Pawan Perera/, p); }
+  const db = new DatabaseSync(path.join(dir, "names", "site.db"));
+  assert.deepEqual([db.prepare("SELECT name FROM students ORDER BY id").all().map((x) => x.name), db.prepare("SELECT name FROM orders").get().name], [["pawan perera", "amaya perera"], "pawan perera"]);
+  db.close();
   assert.deepEqual(s.errors, []);
 });

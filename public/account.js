@@ -28,6 +28,7 @@
   };
   for (const [id, form] of Object.entries(forms)) {
     const complain = (text, field) => {
+      $("#taken").hidden = true;
       form.querySelector(".problem").textContent = text;
       for (const el of form.querySelectorAll(".bad")) { el.classList.remove("bad"); el.removeAttribute("aria-invalid"); }
       if (field) { field.classList.add("bad"); field.setAttribute("aria-invalid", "true"); field.focus(); }
@@ -45,12 +46,20 @@
       try {
         const res = await fetch(id === "#create" ? "api/signup" : "api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
         const answer = await res.json();
-        if (!res.ok) throw new Error(answer.error);
+        if (!res.ok) throw Object.assign(new Error(answer.error), { taken: id === "#create" && res.status === 409 });
         location.href = answer.teacher ? "/admin" : after();
       } catch (err) {
         complain(err instanceof SyntaxError ? t("Accounts are not switched on yet. Please contact us on WhatsApp.") : err instanceof TypeError ? t("The connection dropped. Check your internet and try again.") : err.message);
+        if (err.taken) showTaken(form.elements.phone.value.trim());
         button.disabled = false;
       }
     });
   }
+  // The number already has an account: log in with it, or ask sir to add the brother or sister
+  const showTaken = (phone) => {
+    const part = $("#taken"), login = forms["#login"];
+    part.querySelector("a").href = sirChat(t("Hello sir, please add a brother or sister to the account of {phone}.", { phone })) || "contact.html";
+    part.querySelector("button").onclick = () => { location.hash = "#login"; showForm(); login.elements.user.value = phone; login.elements.password.focus(); };
+    part.hidden = false;
+  };
 }
