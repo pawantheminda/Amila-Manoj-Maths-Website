@@ -1,4 +1,4 @@
-// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Quizzes, Marks, Students, Settings.
+// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Students, Settings.
 {
   const $ = (q) => document.querySelector(q);
   const names = { paid: "Paid", review: "Check the slip", rejected: "Slip refused", failed: "Card failed", started: "Card not finished" };
@@ -14,7 +14,7 @@
   };
   const post = (path, value) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
   const GRADES = [6, 7, 8, 9, 10, 11];
-  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade", "#quiz-grade", "#marks-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
+  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade", "#quiz-grade", "#marks-grade", "#work-grade", "#ask-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
   const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   const clockText = (t) => { const [h, m] = t.split(":"); return `${h % 12 || 12}.${m} ${h < 12 ? "AM" : "PM"}`; };
   const whenText = (ms) => { const [date, time] = new Date(ms + 330 * 60_000).toISOString().split("T"); return `${dayText(date)}, ${clockText(time.slice(0, 5))}`; }; // Sri Lanka time
@@ -41,12 +41,14 @@
   };
 
   // Menu. The address keeps the place, so Back and refresh work: #/payments, or #/classes/zoom for one part of a page.
+  // On a phone the menu is wider than the screen, so it moves to the open part
+  const showLink = (a) => { const nav = a.parentNode; nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2; };
   const showPage = () => {
     const [, wanted, part] = location.hash.split("/");
     const name = document.querySelector(`[data-page="${CSS.escape(wanted || "")}"]`) ? wanted : "home";
     for (const el of document.querySelectorAll("[data-page]")) el.hidden = el.dataset.page !== name;
     for (const a of document.querySelectorAll(".side nav a")) {
-      if (a.hash === `#/${name}`) { a.setAttribute("aria-current", "page"); document.title = `${a.textContent}, admin page`; } else a.removeAttribute("aria-current");
+      if (a.hash === `#/${name}`) { a.setAttribute("aria-current", "page"); showLink(a); document.title = `${a.textContent}, admin page`; } else a.removeAttribute("aria-current");
     }
     const target = part && document.getElementById(`at-${part}`);
     if (target) target.scrollIntoView();
@@ -54,12 +56,13 @@
   };
   addEventListener("hashchange", () => {
     showPage();
+    if (!location.hash || location.hash === "#/home") loadWaiting();
     if (location.hash.startsWith("#/classes")) loadAttendance($("#attend-date").value); // students may have joined since
     if (!location.hash.split("/")[2]) $("[data-page]:not([hidden]) h1").focus({ preventScroll: true });
   });
   showPage();
 
-  let data, unpaid, schedule, students = [], materials = [];
+  let data, unpaid, schedule, waiting, students = [], materials = [];
 
   const load = async (month = "") => {
     const res = await api(`/api/admin/orders?month=${month}`);
@@ -155,7 +158,7 @@
       remove.onclick = async () => {
         if (!remove.dataset.sure) { remove.dataset.sure = "1"; remove.textContent = `Yes, delete ${s.name}`; return; }
         const res = await post("/api/admin/remove", { id: s.id });
-        if (res.ok) { loadStudents(); loadUnpaid(); loadAttendance(); } else remove.textContent = "Did not work";
+        if (res.ok) { loadStudents(); loadUnpaid(); loadAttendance(); loadWaiting(); } else remove.textContent = "Did not work";
       };
       acts.append(chat, change, reset, remove);
       li.append(who, make("span", s.grades.length ? `Grade ${s.grades.join(", ")}` : "Not enrolled", "state"), acts);
@@ -278,9 +281,11 @@
   };
   // Home: what needs sir now, built from the other lists
   const drawHome = () => {
-    if (!data || !unpaid || !schedule) return;
+    if (!data || !unpaid || !schedule || !waiting) return;
     const go = (text, hash, first) => { const a = make("a", text); a.href = hash; if (first) a.onclick = first; return a; };
     const todo = data.waiting.map(({ month, count: n }) => row(`${count(n, "bank slip")} to check`, monthName(month), go("Check slips", "#/payments", () => { $("#grade").value = ""; $("#status").value = "review"; load(month); })));
+    if (waiting.homework) todo.push(row(`${count(waiting.homework, "piece of homework", "pieces of homework")} to mark`, "Sent by students, with no mark yet", go("Mark homework", "#/homework")));
+    if (waiting.questions) todo.push(row(`${count(waiting.questions, "new question")}`, "Waiting for your answer", go("Answer", "#/questions", () => { $("#ask-grade").value = ""; $("#ask-show").value = "new"; })));
     for (const g of unpaid.grades) if (g.cents && g.students.length) todo.push(row(`${count(g.students.length, "student has", "students have")} not paid`, `Grade ${g.grade}, ${monthName(unpaid.month)}`, go("See who", "#/payments/unpaid", () => { $("#unpaid-grade").value = g.grade; drawUnpaid(); })));
     for (const g of schedule.grades) if (g.next && !g.link) todo.push(row("Zoom link is missing", `Grade ${g.grade}, next class ${whenText(g.next.startsAt)}`, go("Add the link", "#/classes/zoom")));
     $("#todo").replaceChildren(...(todo.length ? todo : [make("li", "Nothing to do now.")]));
@@ -289,6 +294,13 @@
       const moved = g.changes.some((c) => c.day && c.date === g.next.date);
       return row(`Grade ${g.grade}`, whenText(g.next.startsAt) + (moved ? " (moved)" : ""), go("Cancel or move", "#/classes/change", () => pickChange(g.grade)));
     }) : [make("li", "No class times yet. Add them under Classes.")]));
+  };
+
+  const loadWaiting = async () => {
+    const res = await api("/api/admin/waiting").catch(() => null);
+    if (!res?.ok) { $("#todo").replaceChildren(make("li", "Could not load this list. Refresh the page.")); return; }
+    waiting = await res.json();
+    drawHome();
   };
 
   // Not paid this month
@@ -451,13 +463,14 @@
     if (res?.ok) location.replace("/account.html");
     else $("#log-out-problem").textContent = "Could not log out. Try again.";
   };
-  // For admin-tests.js, which has Quizzes and Marks
-  window.adminTools = { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64 };
+  // For admin-tests.js, which has Quizzes and Marks, and admin-work.js, which has Homework and Questions
+  window.adminTools = { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64, saver, loadWaiting };
   load();
   loadStudents();
   loadDetails();
   loadLinks();
   loadUnpaid();
+  loadWaiting();
   loadSchedule();
   loadNotices();
   loadMaterials();

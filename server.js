@@ -1,4 +1,4 @@
-// Serves the website: student accounts, enrolling, class fees by card (payments.lk) or bank slip, and sir's page.
+// Serves the website: student accounts, enrolling, class fees by card (payments.lk) or bank slip, homework, questions, and sir's page.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +15,9 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 const SLIP_LIMIT = 5 * 1024 * 1024;
 const PDF_LIMIT = 10 * 1024 * 1024;
 const PICTURE_LIMIT = 2 * 1024 * 1024;
+const HOMEWORK_PHOTOS = 6;
+const STUDENT_SPACE = 300 * 1024 * 1024; // photos and PDFs kept for one student, homework and questions together
+const QUESTIONS_A_DAY = 10;
 
 const stretch = promisify(scrypt);
 const SESSION_DAYS = 30;
@@ -72,7 +75,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const slipDir = path.join(dataDir, "slips");
   const fileDir = path.join(dataDir, "files"); // sir's PDFs, never inside public
   const pictureDir = path.join(dataDir, "pictures"); // pictures in quiz questions
-  for (const dir of [slipDir, fileDir, pictureDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const workDir = path.join(dataDir, "work"); // homework, and photos in questions and answers
+  for (const dir of [slipDir, fileDir, pictureDir, workDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const db = new DatabaseSync(path.join(dataDir, "site.db"));
   // A family is one WhatsApp number and password. A session is a family's login, and which of its students is chosen.
@@ -169,6 +173,22 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     CREATE TABLE IF NOT EXISTS marks (
       paper INTEGER NOT NULL REFERENCES papers (id) ON DELETE CASCADE, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, mark REAL, PRIMARY KEY (paper, student)
     );
+    -- file is sir's PDF or picture. due is in milliseconds. late is 1 when work may still come after that.
+    CREATE TABLE IF NOT EXISTS homework (
+      id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, file TEXT, due INTEGER NOT NULL, total REAL NOT NULL, late INTEGER NOT NULL
+    );
+    -- What one student sent. files is a JSON list of names in data/work. An empty mark is not marked yet.
+    CREATE TABLE IF NOT EXISTS handins (
+      homework INTEGER NOT NULL REFERENCES homework (id) ON DELETE CASCADE, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE,
+      sent INTEGER NOT NULL, files TEXT NOT NULL, bytes INTEGER NOT NULL, mark REAL, comment TEXT NOT NULL DEFAULT '', PRIMARY KEY (homework, student)
+    );
+    CREATE INDEX IF NOT EXISTS by_sender ON handins (student);
+    -- A student's question to sir. shared is the question as the whole grade sees it, or empty when it is not shared.
+    CREATE TABLE IF NOT EXISTS asks (
+      id INTEGER PRIMARY KEY, created INTEGER NOT NULL, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL,
+      text TEXT NOT NULL, photo TEXT, bytes INTEGER NOT NULL, answer TEXT, picture TEXT, answered INTEGER, shared TEXT
+    );
+    CREATE INDEX IF NOT EXISTS by_asker ON asks (student);
     CREATE INDEX IF NOT EXISTS by_marked ON marks (student);
     CREATE INDEX IF NOT EXISTS by_class ON attendance (grade, starts);
     CREATE INDEX IF NOT EXISTS by_month ON orders (month, grade);
@@ -626,26 +646,155 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     privateFile(res, path.join(pictureDir, name), name.endsWith("png") ? "image/png" : "image/jpeg", `picture${path.extname(name)}`);
   };
 
+  // Homework and questions. Photos are checked and rebuilt here from only the parts that make the picture,
+  // so the place, camera and time a phone writes inside a photo are never kept, whatever the browser sent.
+  const notPhoto = () => new Refuse(400, "One of the photos did not arrive properly. Add it again as a JPG or PNG.");
+  const cleanJpg = (b) => {
+    const out = [b.subarray(0, 2)];
+    let i = 2, frames = 0, scans = 0;
+    while (i + 2 <= b.length) {
+      if (b[i] !== 0xff) throw notPhoto();
+      const mark = b[i + 1];
+      if (mark === 0xff) { i++; continue; }
+      if (mark === 0xd9) { // the end. Some phones put a second photo or a video after it.
+        if (frames !== 1 || !scans) throw notPhoto();
+        return Buffer.concat([...out, b.subarray(i, i + 2)]);
+      }
+      if (i + 4 > b.length) throw notPhoto();
+      const size = b.readUInt16BE(i + 2), end = i + 2 + size, frame = mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark);
+      if (size < 2 || end > b.length) throw notPhoto();
+      if (frame) frames++;
+      // 0xee from Adobe says how the colours are written. It has a fixed size, so nothing else fits in it.
+      const colours = mark === 0xee && size === 14 && b.toString("latin1", i + 4, i + 9) === "Adobe";
+      if (frame || colours || [0xc4, 0xcc, 0xda, 0xdb, 0xdd].includes(mark)) out.push(b.subarray(i, end));
+      i = end;
+      if (mark !== 0xda) continue;
+      scans++;
+      // The picture itself, up to the next mark
+      for (i = b.indexOf(0xff, end); i >= 0 && (b[i + 1] === 0 || (b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)); i = b.indexOf(0xff, i + 2));
+      if (i < 0) throw notPhoto();
+      out.push(b.subarray(end, i));
+    }
+    throw notPhoto();
+  };
+  const cleanPng = (b) => {
+    const out = [b.subarray(0, 8)];
+    let data = false;
+    for (let i = 8; i + 12 <= b.length;) {
+      const end = i + 12 + b.readUInt32BE(i), name = b.toString("latin1", i + 4, i + 8);
+      if (end > b.length) break;
+      if (["IHDR", "PLTE", "tRNS", "gAMA", "cHRM", "sRGB", "IDAT", "IEND"].includes(name)) out.push(b.subarray(i, end));
+      if (name === "IDAT") data = true;
+      if (name === "IEND" && data) return Buffer.concat(out);
+      i = end;
+    }
+    throw notPhoto();
+  };
+  const bytesOf = (value) => Buffer.from(typeof value === "string" ? value : "", "base64");
+  const photoFrom = (value) => {
+    const b = bytesOf(value);
+    if (b.length > PICTURE_LIMIT) throw new Refuse(413, "One of the photos is too big. Use one under 2 MB.");
+    const type = pictureType(b);
+    return { type, data: type === "png" ? cleanPng(b) : cleanJpg(b) };
+  };
+  const pdfFrom = (value) => {
+    const data = bytesOf(value);
+    if (data.length > PDF_LIMIT) throw new Refuse(413, "That file is too big. Use one under 10 MB.");
+    if (data.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Refuse(400, "That file is not a PDF.");
+    return { type: "pdf", data };
+  };
+  // photos is a list and pdf is one file: one of the two, or neither
+  const filesFrom = (input, most) => {
+    const photos = input.photos ?? [];
+    if (!Array.isArray(photos) || photos.length > most) throw new Refuse(400, most === 1 ? "Add one photo only." : `Add up to ${most} photos.`);
+    if (photos.length && input.pdf) throw new Refuse(400, "Add photos or a PDF, not both.");
+    return input.pdf ? [pdfFrom(input.pdf)] : photos.map(photoFrom);
+  };
+  const dropFiles = (names) => {
+    for (const name of names) {
+      if (!name) continue;
+      try { fs.rmSync(path.join(workDir, name), { force: true }); } catch (e) { log.error(`Could not delete data/work/${name}: ${e.code}`); }
+    }
+  };
+  // Writes the files, then runs save(names). If anything fails, no file is left behind.
+  const keepFiles = (files, save) => {
+    const names = files.map((f) => `${randomBytes(16).toString("hex")}.${f.type}`);
+    try {
+      files.forEach((f, i) => fs.writeFileSync(path.join(workDir, names[i]), f.data, { mode: 0o600 }));
+      return save(names);
+    } catch (e) { dropFiles(names); throw e; }
+  };
+  const sendWork = (res, name, title) => {
+    const type = /^[0-9a-f]{32}\.(jpg|png|pdf)$/.exec(name || "")?.[1];
+    if (!type) throw new Refuse(404, "There is no file.");
+    privateFile(res, path.join(workDir, name), { jpg: "image/jpeg", png: "image/png", pdf: "application/pdf" }[type], `${title}.${type}`);
+  };
+  const sizeOf = (files) => files.reduce((n, f) => n + f.data.length, 0);
+  const spaceUsed = db.prepare("SELECT (SELECT COALESCE(SUM(bytes), 0) FROM handins WHERE student = ?) + (SELECT COALESCE(SUM(bytes), 0) FROM asks WHERE student = ?) AS n");
+  const checkSpace = (s, files, replaced = 0) => {
+    if (sizeOf(files) && spaceUsed.get(s.id, s.id).n - replaced + sizeOf(files) > STUDENT_SPACE) throw new Refuse(413, "This student has no space left for photos and files. Ask sir on WhatsApp.");
+  };
+  // Runs before a big upload is read, so a stranger or a very busy account cannot fill the memory
+  const uploadLimit = (req) => limit(`upload ${student(req).family}`, 60, 60);
+
+  const isIn = (s, grade) => gradesOf.all(s.id).some((g) => g.grade === grade);
+  const homeworkOf = db.prepare("SELECT * FROM homework WHERE id = ?");
+  const handinRow = db.prepare("SELECT * FROM handins WHERE homework = ? AND student = ?");
+  const handinOf = (homework, id) => { const w = handinRow.get(homework, id); return w && { ...w, files: JSON.parse(w.files) }; };
+  const teacherHomework = (id) => {
+    const h = homeworkOf.get(Number(id) || 0);
+    if (!h) throw new Refuse(404, "We could not find that homework.");
+    return h;
+  };
+  // A student may open homework of their own grade, or homework they have already sent
+  const homeworkFor = (s, id) => {
+    const h = teacherHomework(id), w = handinOf(h.id, s.id);
+    if (!w && !isIn(s, h.grade)) throw new Refuse(403, "Enrol in that class first.");
+    return { h, w };
+  };
+  // Until the due time work can be sent and replaced. After it, only work that never came, once, and only if sir allows late work.
+  const maySend = (s, h, w, t) => isIn(s, h.grade) && (t < h.due || (Boolean(h.late) && !w));
+  const homeworkFacts = (s, h, w) => ({
+    id: h.id, grade: h.grade, title: h.title, due: h.due, total: h.total, over: clock() >= h.due, canSend: maySend(s, h, w, clock()),
+    state: !w ? "none" : w.mark === null ? "sent" : "marked", ...(w ? { sent: w.sent, late: w.sent >= h.due, mark: w.mark } : {})
+  });
+  const homeworkPage = (s, { h, w }) => ({
+    now: clock(), student: { id: s.id, name: s.name },
+    homework: { ...homeworkFacts(s, h, w), text: h.text, file: h.file && (h.file.endsWith("pdf") ? "pdf" : "picture"), lateAllowed: Boolean(h.late), files: w ? w.files.map((f) => (f.endsWith("pdf") ? "pdf" : "photo")) : [], comment: w?.mark == null ? "" : w.comment }
+  });
+  // On a student's page: due in the last two weeks or later, and older work that can still be sent late
+  const homeworkList = (s, grade) => db.prepare("SELECT * FROM homework WHERE grade = ? AND (due > ? OR late = 1) ORDER BY due DESC").all(grade, clock() - 14 * DAY)
+    .map((h) => homeworkFacts(s, h, handinOf(h.id, s.id))).filter((h) => h.canSend || h.due > clock() - 14 * DAY);
+  const decimal = (v, min, max) => typeof v === "number" && v >= min && v <= max && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  const askOf = (id) => {
+    const q = db.prepare("SELECT * FROM asks WHERE id = ?").get(Number(id) || 0);
+    if (!q) throw new Refuse(404, "We could not find that question.");
+    return q;
+  };
+
   // Marks. A test is a quiz or a paper. Each gives rows of { id, name, phone, mark, state }: mark, absent or none.
   const testOf = (kind, id) => {
     finishLate();
-    const t = (kind === "quiz" ? quizOf : kind === "paper" ? db.prepare("SELECT * FROM papers WHERE id = ?") : { get() {} }).get(Number(id) || 0);
+    const t = (kind === "quiz" ? quizOf : kind === "homework" ? homeworkOf : kind === "paper" ? db.prepare("SELECT * FROM papers WHERE id = ?") : { get() {} }).get(Number(id) || 0);
     if (!t || (kind === "quiz" && t.status !== "published")) throw new Refuse(404, "We could not find that test.");
     const list = kind === "quiz"
       ? db.prepare("SELECT p.id, p.name, p.phone, a.score AS mark, a.submitted, a.total FROM people p LEFT JOIN attempts a ON a.student = p.id AND a.quiz = ? WHERE a.quiz IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade)
+      : kind === "homework"
+      ? db.prepare("SELECT p.id, p.name, p.phone, w.mark, w.sent AS submitted FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade)
       : db.prepare("SELECT p.id, p.name, p.phone, m.mark, m.paper FROM people p LEFT JOIN marks m ON m.student = p.id AND m.paper = ? WHERE m.paper IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade);
-    const closed = kind === "quiz" && isClosed(t);
-    const rows = list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : (kind === "quiz" ? closed && x.submitted === null : x.paper !== null) ? "absent" : "none" }));
+    const closed = kind === "homework" ? clock() >= t.due : kind === "quiz" && isClosed(t);
+    const rows = list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : (kind === "paper" ? x.paper !== null : closed && x.submitted === null) ? "absent" : "none" }));
     const got = rows.filter((x) => x.state === "mark").map((x) => x.mark);
     const total = kind === "quiz" ? db.prepare("SELECT SUM(marks) AS n FROM questions WHERE quiz = ?").get(t.id).n : t.total;
     return {
-      test: { kind, id: t.id, grade: t.grade, name: kind === "quiz" ? t.title : t.name, date: kind === "quiz" ? dateOf(t.opens) : t.date, total, count: got.length, absent: rows.filter((x) => x.state === "absent").length, average: got.length ? Math.round((got.reduce((a, b) => a + b, 0) / got.length) * 100) / 100 : null, highest: got.length ? Math.max(...got) : null, lowest: got.length ? Math.min(...got) : null },
+      test: { kind, id: t.id, grade: t.grade, name: kind === "paper" ? t.name : t.title, date: kind === "paper" ? t.date : dateOf(kind === "quiz" ? t.opens : t.due), total, count: got.length, absent: rows.filter((x) => x.state === "absent").length, average: got.length ? Math.round((got.reduce((a, b) => a + b, 0) / got.length) * 100) / 100 : null, highest: got.length ? Math.max(...got) : null, lowest: got.length ? Math.min(...got) : null },
       rows
     };
   };
   const testsOf = (grade) => [
     ...db.prepare("SELECT id FROM quizzes WHERE grade = ? AND status = 'published' AND opens <= ?").all(grade, clock()).map((q) => testOf("quiz", q.id)),
-    ...db.prepare("SELECT id FROM papers WHERE grade = ?").all(grade).map((p) => testOf("paper", p.id))
+    ...db.prepare("SELECT id FROM papers WHERE grade = ?").all(grade).map((p) => testOf("paper", p.id)),
+    ...db.prepare("SELECT id FROM homework h WHERE grade = ? AND EXISTS (SELECT 1 FROM handins WHERE homework = h.id AND mark IS NOT NULL)").all(grade).map((h) => testOf("homework", h.id))
   ].sort((a, b) => b.test.date.localeCompare(a.test.date) || b.test.id - a.test.id);
 
   // The price is always ours, never the browser's.
@@ -728,6 +877,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
         changes: each((g) => coming(d, g).changes),
         materials: each((g) => materialsOf.all(g)),
         quizzes: each((g) => quizzesFor(s, g)),
+        homework: each((g) => homeworkList(s, g)),
         notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
         students: all.map(({ id, name }) => ({ id, name })),
         canAdd: all.length < FAMILY_MAX,
@@ -860,13 +1010,69 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (!attempt && !isClosed(quiz)) throw new Refuse(403, "Start the quiz first.");
       sendPicture(res, q.picture);
     },
+    // Homework. The due time is checked here, by when the student pressed Send, so a slow connection does not make it late.
+    "GET /api/homework": (req, res, url) => {
+      const s = studentIn(req, url);
+      send(res, 200, homeworkPage(s, homeworkFor(s, url.searchParams.get("id"))));
+    },
+    "GET /api/homework/file": (req, res, url) => {
+      const { h } = homeworkFor(studentIn(req, url), url.searchParams.get("id"));
+      sendWork(res, h.file, h.title);
+    },
+    "GET /api/homework/work": (req, res, url) => {
+      const { h, w } = homeworkFor(studentIn(req, url), url.searchParams.get("id")), n = Number(url.searchParams.get("n"));
+      sendWork(res, w?.files[n], `${h.title} ${n + 1}`);
+    },
+    "POST /api/homework/send": async (req, res) => {
+      const t = clock();
+      sameSite(req);
+      uploadLimit(req);
+      const input = await json(req, HOMEWORK_PHOTOS * PICTURE_LIMIT * 1.4 + 5000, "12 MB"), s = student(req, input.student), { h, w } = homeworkFor(s, input.homework);
+      if (!isIn(s, h.grade)) throw new Refuse(403, "Enrol in that class first.");
+      if (!maySend(s, h, w, t)) throw new Refuse(403, w ? "The due time has passed, so your work cannot be changed." : "The due time has passed. Sir does not take late work for this one.");
+      const files = filesFrom(input, HOMEWORK_PHOTOS);
+      if (!files.length) throw new Refuse(400, "Add a photo of your work, or a PDF.");
+      checkSpace(s, files, w?.bytes);
+      // New work has not been looked at, so an older mark and comment go
+      keepFiles(files, (names) => db.prepare("INSERT INTO handins (homework, student, sent, files, bytes) VALUES (?, ?, ?, ?, ?) ON CONFLICT (homework, student) DO UPDATE SET sent = excluded.sent, files = excluded.files, bytes = excluded.bytes, mark = NULL, comment = ''").run(h.id, s.id, t, JSON.stringify(names), sizeOf(files)));
+      dropFiles(w?.files || []);
+      send(res, 200, homeworkPage(s, homeworkFor(s, h.id)));
+    },
+
+    // Questions. A student gets their own, and the shared ones of their grades with no sign of who asked.
+    "GET /api/questions": (req, res, url) => {
+      const s = studentIn(req, url), grades = gradesOf.all(s.id).map((g) => g.grade);
+      const mine = db.prepare("SELECT id, created, grade, text, photo IS NOT NULL AS photo, answer, picture IS NOT NULL AS picture, answered, shared IS NOT NULL AS shared FROM asks WHERE student = ? ORDER BY id DESC").all(s.id);
+      const shared = db.prepare("SELECT id, grade, shared AS text, answer, picture IS NOT NULL AS picture, answered FROM asks WHERE shared IS NOT NULL AND student <> ? ORDER BY answered DESC").all(s.id).filter((q) => grades.includes(q.grade));
+      send(res, 200, { student: { id: s.id, name: s.name }, grades, mine, shared });
+    },
+    "POST /api/question": async (req, res) => {
+      sameSite(req);
+      uploadLimit(req);
+      const input = await json(req, PICTURE_LIMIT * 1.4 + 20_000, "2 MB"), s = student(req, input.student), grade = gradeOf(input.grade);
+      if (!isIn(s, grade)) throw new Refuse(403, "Enrol in that class first.");
+      const words = lines(input.text, 1000, "question");
+      if (!words) throw new Refuse(400, "Write your question.");
+      if (db.prepare("SELECT COUNT(*) AS n FROM asks WHERE student = ? AND created > ?").get(s.id, clock() - DAY).n >= QUESTIONS_A_DAY) throw new Refuse(429, `You can ask ${QUESTIONS_A_DAY} questions a day. Ask this one tomorrow.`);
+      const files = filesFrom({ photos: input.photos }, 1);
+      checkSpace(s, files);
+      keepFiles(files, ([photo = null]) => db.prepare("INSERT INTO asks (created, student, grade, text, photo, bytes) VALUES (?, ?, ?, ?, ?, ?)").run(clock(), s.id, grade, words, photo, sizeOf(files)));
+      send(res, 200, { ok: true });
+    },
+    // The student's own photo is only for that student. Sir's picture is also for the grade it is shared with.
+    "GET /api/question/photo": (req, res, url) => {
+      const s = studentIn(req, url), q = askOf(url.searchParams.get("id")), mine = q.student === s.id, answer = url.searchParams.get("of") === "answer";
+      if (!mine && !(answer && q.shared !== null && isIn(s, q.grade))) throw new Refuse(404, "We could not find that question.");
+      sendWork(res, answer ? q.picture : q.photo, answer ? "Answer" : "Question");
+    },
     // One student's own marks, and nothing about anyone else
     "GET /api/marks": (req, res, url) => {
       const s = studentIn(req, url);
       finishLate();
       const quizzes = db.prepare("SELECT 'quiz' AS kind, q.id, q.grade, q.title AS name, a.submitted, a.score AS mark, a.total FROM attempts a JOIN quizzes q ON q.id = a.quiz WHERE a.student = ? AND a.submitted IS NOT NULL AND q.status = 'published'").all(s.id).map(({ submitted, ...q }) => ({ ...q, date: dateOf(submitted) }));
       const papers = db.prepare("SELECT 'paper' AS kind, p.id, p.grade, p.name, p.date, m.mark, p.total FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ?").all(s.id);
-      send(res, 200, { student: { id: s.id, name: s.name }, marks: [...quizzes, ...papers].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
+      const homework = db.prepare("SELECT 'homework' AS kind, h.id, h.grade, h.title AS name, w.sent, w.mark, h.total FROM handins w JOIN homework h ON h.id = w.homework WHERE w.student = ? AND w.mark IS NOT NULL").all(s.id).map(({ sent, ...h }) => ({ ...h, date: dateOf(sent) }));
+      send(res, 200, { student: { id: s.id, name: s.name }, marks: [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
     },
     "POST /api/leave": async (req, res) => {
       sameSite(req);
@@ -1058,8 +1264,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     // Removes one student and their details. The number and password go with the last student. Payment records stay, for sir's accounts.
     "POST /api/admin/remove": async (req, res) => {
       sameSite(req);
-      const gone = db.prepare("DELETE FROM students WHERE id = ? RETURNING family").get(Number((await json(req)).id) || 0);
+      const id = Number((await json(req)).id) || 0;
+      const files = [...db.prepare("SELECT files FROM handins WHERE student = ?").all(id).flatMap((w) => JSON.parse(w.files)), ...db.prepare("SELECT photo, picture FROM asks WHERE student = ?").all(id).flatMap((q) => [q.photo, q.picture])];
+      const gone = db.prepare("DELETE FROM students WHERE id = ? RETURNING family").get(id);
       if (!gone) throw new Refuse(404, "We could not find that student.");
+      dropFiles(files);
       if (!familyOf.all(gone.family).length) db.prepare("DELETE FROM families WHERE id = ?").run(gone.family);
       send(res, 200, { ok: true });
     },
@@ -1261,16 +1470,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/admin/paper": async (req, res) => {
       sameSite(req);
       const input = await json(req, 500_000, "500 KB"), name = typed(input.name, 100, "name of the test").toWellFormed(), date = realDate(input.date), total = input.total;
-      const number = (v, min, max) => typeof v === "number" && v >= min && v <= max && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
       if (!name) throw new Refuse(400, "Write the name of the test.");
       if (!date) throw new Refuse(400, "Pick the date of the test.");
-      if (!number(total, 1, 1000)) throw new Refuse(400, "Write the total marks, from 1 to 1000.");
+      if (!decimal(total, 1, 1000)) throw new Refuse(400, "Write the total marks, from 1 to 1000.");
       if (!Array.isArray(input.marks)) throw new Refuse(400, "The marks did not arrive properly.");
       const old = input.id === undefined || input.id === null ? null : testOf("paper", input.id), grade = old ? old.test.grade : gradeOf(input.grade);
       const allowed = new Map((old ? old.rows : db.prepare("SELECT id, name FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?)").all(grade)).map((x) => [x.id, x.name]));
       for (const m of input.marks) {
         if (!allowed.has(m?.student)) throw new Refuse(400, "One of these students is not in this class. Refresh the page.");
-        if (m.mark !== "" && m.mark !== "absent" && !number(m.mark, 0, total)) throw new Refuse(400, `Check the mark for ${allowed.get(m.student)}. It must be from 0 to ${total}.`);
+        if (m.mark !== "" && m.mark !== "absent" && !decimal(m.mark, 0, total)) throw new Refuse(400, `Check the mark for ${allowed.get(m.student)}. It must be from 0 to ${total}.`);
       }
       const id = together(() => {
         if (old) db.prepare("UPDATE papers SET name = ?, date = ?, total = ? WHERE id = ?").run(name, date, total, old.test.id);
@@ -1291,8 +1499,100 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
     "GET /api/admin/marks.csv": (req, res, url) => {
-      const grade = gradeOf(Number(url.searchParams.get("grade"))), rows = testsOf(grade).flatMap(({ test, rows }) => rows.filter((x) => x.state !== "none").map((x) => [test.date, test.name, test.kind === "quiz" ? "Quiz" : "Paper", x.name, phoneText(x.phone), x.state === "absent" ? (test.kind === "quiz" ? "Did not try" : "Absent") : x.mark, test.total, x.state === "absent" ? "" : Math.round((x.mark / test.total) * 1000) / 10]));
+      const grade = gradeOf(Number(url.searchParams.get("grade"))), rows = testsOf(grade).flatMap(({ test, rows }) => rows.filter((x) => x.state !== "none").map((x) => [test.date, test.name, { quiz: "Quiz", paper: "Paper", homework: "Homework" }[test.kind], x.name, phoneText(x.phone), x.state === "absent" ? { quiz: "Did not try", paper: "Absent", homework: "Did not send" }[test.kind] : x.mark, test.total, x.state === "absent" ? "" : Math.round((x.mark / test.total) * 1000) / 10]));
       csv(res, `marks-grade-${grade}`, [["Date", "Test", "Type", "Name", "WhatsApp", "Mark", "Out of", "Percent"], ...rows]);
+    },
+
+    // What waits for sir, for his Home page
+    "GET /api/admin/waiting": (req, res) => send(res, 200, db.prepare("SELECT (SELECT COUNT(*) FROM handins WHERE mark IS NULL) AS homework, (SELECT COUNT(*) FROM asks WHERE answered IS NULL) AS questions").get()),
+    "GET /api/admin/homework": (req, res) => {
+      const homework = db.prepare(`SELECT id, grade, title, text, file, due, total, late, (SELECT COUNT(*) FROM handins WHERE homework = h.id) AS sent, (SELECT COUNT(*) FROM handins WHERE homework = h.id AND mark IS NULL) AS waiting,
+        (SELECT COUNT(*) FROM enrolments e WHERE e.grade = h.grade AND NOT EXISTS (SELECT 1 FROM handins WHERE homework = h.id AND student = e.student)) AS missing FROM homework h ORDER BY id DESC`).all();
+      send(res, 200, { now: clock(), homework: homework.map((h) => ({ ...h, late: Boolean(h.late), file: h.file && (h.file.endsWith("pdf") ? "pdf" : "picture"), dueField: timeField(h.due) })) });
+    },
+    // Makes or changes homework. files replaces the PDF or picture, dropFile takes it away.
+    "POST /api/admin/homework": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, PDF_LIMIT * 1.4 + 20_000, "10 MB"), old = input.id === undefined || input.id === null ? null : teacherHomework(input.id);
+      const grade = gradeOf(input.grade), title = typed(input.title, 100, "title").toWellFormed(), words = lines(input.text, 2000, "instructions"), due = timeOf(input.due, "due");
+      if (!title) throw new Refuse(400, "Write a title.");
+      if (due === null) throw new Refuse(400, "Choose the due date and time.");
+      if (!decimal(input.total, 1, 1000)) throw new Refuse(400, "Write the total marks, from 1 to 1000.");
+      if (typeof input.late !== "boolean") throw new Refuse(400, "Choose if late work is allowed.");
+      if (due !== old?.due && due <= clock()) throw new Refuse(400, "The due time has already passed. Pick a later one.");
+      if (old && db.prepare("SELECT 1 FROM handins WHERE homework = ?").get(old.id)) {
+        if (grade !== old.grade) throw new Refuse(409, "A student has sent work for this, so the grade cannot be changed.");
+        if (due < old.due) throw new Refuse(409, "A student has sent work for this, so the due time can only be later, not earlier.");
+        if (db.prepare("SELECT 1 FROM handins WHERE homework = ? AND mark > ?").get(old.id, input.total)) throw new Refuse(409, "A mark you gave is more than the new total.");
+      }
+      const files = filesFrom(input, 1), kept = files.length || input.dropFile === true ? null : old?.file ?? null;
+      if (!words && !files.length && !kept) throw new Refuse(400, "Write the instructions, or add a PDF or picture.");
+      const id = keepFiles(files, ([name = kept]) => {
+        const values = [grade, title, words, name, due, input.total, Number(input.late)];
+        if (!old) return Number(db.prepare("INSERT INTO homework (grade, title, text, file, due, total, late, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(...values, now()).lastInsertRowid);
+        db.prepare("UPDATE homework SET grade = ?, title = ?, text = ?, file = ?, due = ?, total = ?, late = ? WHERE id = ?").run(...values, old.id);
+        return old.id;
+      });
+      if (old && !kept) dropFiles([old.file]);
+      send(res, 200, { id });
+    },
+    "POST /api/admin/homework-remove": async (req, res) => {
+      sameSite(req);
+      const h = teacherHomework((await json(req)).id), files = db.prepare("SELECT files FROM handins WHERE homework = ?").all(h.id).flatMap((w) => JSON.parse(w.files));
+      db.prepare("DELETE FROM homework WHERE id = ?").run(h.id);
+      dropFiles([h.file, ...files]);
+      send(res, 200, { ok: true });
+    },
+    "GET /api/admin/homework-file": (req, res, url) => { const h = teacherHomework(url.searchParams.get("id")); sendWork(res, h.file, h.title); },
+    // Every student of the grade: who sent it and who did not. version changes when the student sends other photos.
+    "GET /api/admin/handins": (req, res, url) => {
+      const h = teacherHomework(url.searchParams.get("id"));
+      const rows = db.prepare("SELECT p.id, p.name, p.phone, w.sent, w.files, w.mark, w.comment FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(h.id, h.grade);
+      send(res, 200, {
+        homework: { id: h.id, grade: h.grade, title: h.title, due: h.due, total: h.total },
+        rows: rows.map(({ files, sent, ...w }) => { const names = JSON.parse(files || "[]"); return { ...w, sent, late: sent !== null && sent >= h.due, files: names.map((f) => (f.endsWith("pdf") ? "pdf" : "photo")), version: names[0] || "" }; })
+      });
+    },
+    "GET /api/admin/handin-file": (req, res, url) => {
+      const h = teacherHomework(url.searchParams.get("homework")), w = handinOf(h.id, Number(url.searchParams.get("student")) || 0), n = Number(url.searchParams.get("n"));
+      sendWork(res, w?.files[n], `${h.title} ${n + 1}`);
+    },
+    "POST /api/admin/handin-mark": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), h = teacherHomework(input.homework), w = handinOf(h.id, Number(input.student) || 0);
+      if (!w) throw new Refuse(404, "That student has not sent this homework.");
+      if (input.version !== w.files[0]) throw new Refuse(409, "The student has sent new work since you opened this. Close it and open it again.");
+      if (!decimal(input.mark, 0, h.total)) throw new Refuse(400, `Write the mark, from 0 to ${h.total}.`);
+      db.prepare("UPDATE handins SET mark = ?, comment = ? WHERE homework = ? AND student = ?").run(input.mark, lines(input.comment, 1000, "comment"), h.id, w.student);
+      send(res, 200, { ok: true });
+    },
+
+    "GET /api/admin/questions": (req, res) => {
+      send(res, 200, { questions: db.prepare("SELECT q.id, q.created, q.grade, q.text, q.photo IS NOT NULL AS photo, q.answer, q.picture IS NOT NULL AS picture, q.answered, q.shared, p.name, p.phone FROM asks q JOIN people p ON p.id = q.student ORDER BY q.id DESC").all() });
+    },
+    // Answers a question, or changes the answer. share also shows it to the grade: shared is the question as they will read it.
+    "POST /api/admin/answer": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, PICTURE_LIMIT * 1.4 + 20_000, "2 MB"), q = askOf(input.id), answer = lines(input.answer, 2000, "answer");
+      if (!answer) throw new Refuse(400, "Write the answer.");
+      if (typeof input.share !== "boolean") throw new Refuse(400, "Choose to share it or not.");
+      const shared = input.share ? lines(input.shared, 1000, "question for the grade") : null;
+      if (shared === "") throw new Refuse(400, "Write the question as the grade will see it.");
+      const files = filesFrom({ photos: input.photos }, 1), kept = files.length || input.dropPicture === true ? null : q.picture;
+      keepFiles(files, ([picture = kept]) => db.prepare("UPDATE asks SET answer = ?, picture = ?, answered = COALESCE(answered, ?), shared = ? WHERE id = ?").run(answer, picture, clock(), shared, q.id));
+      if (!kept) dropFiles([q.picture]);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/question-remove": async (req, res) => {
+      sameSite(req);
+      const q = askOf((await json(req)).id);
+      db.prepare("DELETE FROM asks WHERE id = ?").run(q.id);
+      dropFiles([q.photo, q.picture]);
+      send(res, 200, { ok: true });
+    },
+    "GET /api/admin/question-photo": (req, res, url) => {
+      const q = askOf(url.searchParams.get("id")), answer = url.searchParams.get("of") === "answer";
+      sendWork(res, answer ? q.picture : q.photo, answer ? "Answer" : "Question");
     },
 
     "GET /api/admin/students.csv": (req, res) => {

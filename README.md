@@ -25,12 +25,15 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
-| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Quizzes, Marks, Students, Settings |
+| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Students, Settings |
 | `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
+| `public/admin-work.js` | The Homework and Questions parts of sir's page |
+| `public/homework.html`, `public/questions.html` | A student's homework, and their questions to sir |
+| `public/photo-tools.js` | Makes photos smaller before sending, for students and sir |
 | `public/quiz.html`, `public/marks.html` | A student's quiz, and their marks with a graph |
 | `public/quiz-tools.js` | Draws questions and simple maths, for students and sir |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
-| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs (`data/files`), quiz pictures (`data/pictures`) and what sir saved on `/admin` |
+| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs (`data/files`), quiz pictures (`data/pictures`), homework and question photos (`data/work`) and what sir saved on `/admin` |
 
 ## Sir's page
 
@@ -38,11 +41,13 @@ The menu is on the left, or at the bottom on a phone.
 
 | Menu | What sir does there |
 | --- | --- |
-| Home | Sees what needs doing and the next classes. Adds notices |
+| Home | Sees what needs doing, with the number of homework and questions waiting, and the next classes. Adds notices |
 | Payments | Checks slips, sees who has not paid this month, downloads payments |
 | Classes | Cancels or moves one class, changes class details and Zoom links, adds recordings and tutes, sees attendance |
+| Homework | Sets homework, sees who sent it, marks it |
+| Questions | Answers students' questions, shares an answer with the grade |
 | Quizzes | Makes, previews, publishes and copies quizzes |
-| Marks | Sees quiz marks, adds marks of paper tests, downloads marks |
+| Marks | Sees quiz and homework marks, adds marks of paper tests, downloads marks |
 | Students | Finds students, gives new passwords, downloads the list |
 | Settings | Contact and bank, enrolment fee, login details, backup |
 
@@ -51,6 +56,29 @@ The menu is on the left, or at the bottom on a phone.
 - **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
 - **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Money paid by hand is not known to the site. The WhatsApp button only writes the reminder; sir presses send.
 - **Attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
+
+## Homework
+
+1. Under **Homework**, press **New homework**. Choose the grade, the due date and time (Sri Lanka time) and the total marks. Add instructions, a PDF or picture, or both.
+2. Students open it on the My classes page and send up to 6 photos or one PDF (10 MB). They can replace their work until the due time.
+3. Press **See work** to see who sent it and who did not, then **Start marking**. Zoom, rotate or drag the photo, write the mark and a comment, and press **Save and next**.
+
+- With **Allow late work** on, a student who sent nothing can still send once after the due time. It is marked **Late**. If sir moves the due time later, work sent before the new time is not late any more.
+- If a student replaces work that already has a mark, the mark and comment go and it waits for sir again.
+- After a student has sent work, the grade cannot change and the due time can only be later.
+- Marks go to the **Marks** page by themselves once the first one is given. A student who sent nothing by the due time shows as **Did not send** and is not in the average.
+
+## Questions
+
+Students press **Questions** on the My classes page. Each question is **New** until sir answers it. Only that family and sir can see it.
+
+**Share with all of Grade ...** shows the question and answer to the students of that grade, without the student's name or photo. Sir can change the question's words for the grade first. Take out any name written in the question or answer. A photo sir adds to the answer is shared.
+
+## Photos and files from students
+
+- The browser makes photos smaller before sending. The server checks what is inside each file, allows 2 MB for a photo, and removes the place, time and camera details from it. A PDF is kept as it was sent.
+- One student can keep 300 MB of photos and files, and ask 10 questions a day. One family can send 60 times an hour. Deleting old homework frees space.
+- The files are in `data/work`, never in `public`. Each one opens only for sir and that family.
 
 ## Quizzes and marks
 
@@ -88,7 +116,7 @@ Sir logs in, opens `/admin` and uses **Class details** under Classes (days, time
 - A student's password has 6 letters or numbers or more, and sir's has 8 or more. Very easy ones like `123456` or `password`, and the student's own phone number, are refused. Student passwords made before this rule still work.
 - After 10 wrong tries for `sir`, that network waits 15 minutes. A browser where sir has logged in during the last year has its own count, so a stranger's wrong tries cannot lock it, even on the same Wi-Fi. A browser sir has never used, on the same network as the stranger, still has to wait. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
-- One WhatsApp number and password is one family account, for up to 5 students. **Add another student** is on the My classes page, with a button for each student to switch. Classes, countdowns, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
+- One WhatsApp number and password is one family account, for up to 5 students. **Add another student** is on the My classes page, with a button for each student to switch. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
 - On `/admin`, **Delete** removes one student only. The number and password go when the last student is deleted. **New password** is for everyone who shares the number. **Edit** corrects a name, town, age or number.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
 - Settings in `public/details.js`: `openMinutesBefore` and `feeBeforeZoom` (off).
@@ -127,7 +155,7 @@ Putting back an old backup also puts back the login from that day.
 
 ## Backup
 
-**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. Slip photos, PDFs and quiz pictures are not in it: copy `data/slips`, `data/files` and `data/pictures` too.
+**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. Slip photos, PDFs, quiz pictures, homework and question photos are not in it: copy `data/slips`, `data/files`, `data/pictures` and `data/work` too.
 
 To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
 
@@ -135,6 +163,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), marks, the not paid list, downloads and payments against a stand-in for payments.lk.
+`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.

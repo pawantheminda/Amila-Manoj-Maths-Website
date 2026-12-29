@@ -46,14 +46,14 @@
       if (!res.ok) { $("#say").textContent = value.error; return; }
       $("#hello").textContent = `Marks of ${value.student.name}`;
       const grades = [...new Set(value.marks.map((m) => m.grade))].sort((a, b) => a - b);
-      if (!grades.length) $("#say").textContent = "No marks yet. They show here after a quiz, or when sir adds the marks of a test.";
+      if (!grades.length) $("#say").textContent = "No marks yet. They show here after a quiz, when sir marks your homework, or when sir adds the marks of a test.";
       $("#marks").replaceChildren(...grades.map((g) => {
         const mine = value.marks.filter((m) => m.grade === g), part = el("section", "panel"), list = el("ul");
         list.append(...[...mine].reverse().map((m) => {
           const li = el("li"), name = el("div");
-          name.append(el("b", "", m.name), el("span", "", `${m.kind === "quiz" ? "Quiz" : "Paper"}, ${day(m.date, { year: "numeric" })}`));
+          name.append(el("b", "", m.name), el("span", "", `${{ quiz: "Quiz", paper: "Paper", homework: "Homework" }[m.kind]}, ${day(m.date, { year: "numeric" })}`));
           li.append(name, el("strong", "", m.mark === null ? "Absent" : `${m.mark} out of ${m.total}`));
-          if (m.kind === "quiz") { const a = el("a", "", "Open quiz"); a.href = `quiz.html?id=${m.id}&student=${value.student.id}`; li.append(a); }
+          if (m.kind !== "paper") { const a = el("a", "", `Open ${m.kind}`); a.href = `${m.kind}.html?id=${m.id}&student=${value.student.id}`; li.append(a); }
           return li;
         }));
         part.append(el("h2", "", `Grade ${g}`), graph(mine), list);

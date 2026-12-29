@@ -97,21 +97,6 @@
   }
   form.addEventListener("focusin", (e) => { if (e.target.matches("[data-maths]")) lastField = e.target; });
 
-  // A picture is made smaller here first, so it opens fast on a phone. This also drops the place and camera a photo has in it.
-  const shrink = async (file) => {
-    const bitmap = await createImageBitmap(file).catch(() => { throw new Error("That file is not a picture. Use a JPG or PNG."); });
-    const size = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height)), canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * size));
-    canvas.height = Math.max(1, Math.round(bitmap.height * size));
-    const pen = canvas.getContext("2d");
-    pen.fillStyle = "#fff";
-    pen.fillRect(0, 0, canvas.width, canvas.height);
-    pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const save = (type) => new Promise((done) => canvas.toBlob(done, type, 0.88));
-    const png = file.type === "image/png" ? await save("image/png") : null;
-    return png && png.size < 1_000_000 ? png : save("image/jpeg");
-  };
-
   const block = (q) => {
     const id = ++uid, box = make("div", "", "one edit box"), top = make("div", "", "top"), title = make("h3"), replies = make("div");
     const text = make("label", "Question"), words = document.createElement("textarea"), more = make("label", "Explanation, shown after the quiz closes (you can leave it empty)"), why = document.createElement("textarea");
@@ -158,7 +143,7 @@
       if (!chosen) return;
       problem.textContent = "Adding the picture";
       try {
-        const res = await post("/api/admin/picture", { picture: await base64(await shrink(chosen)) }), answer = await res.json();
+        const res = await post("/api/admin/picture", { picture: await base64(await PhotoTools.shrink(chosen, 1200, true)) }), answer = await res.json();
         if (!res.ok) throw new Error(answer.error);
         me.picture = answer.name;
         problem.textContent = "";
@@ -259,7 +244,7 @@
   };
 
   // Marks
-  const facts = (t) => (t.count ? `Average ${t.average} out of ${t.total} (${Math.round((t.average / t.total) * 100)}%), highest ${t.highest}, lowest ${t.lowest}. ` : "") + `${count(t.count, "mark")}${t.absent ? `, ${t.absent} ${t.kind === "quiz" ? "did not try" : "absent"}` : ""}`;
+  const facts = (t) => (t.count ? `Average ${t.average} out of ${t.total} (${Math.round((t.average / t.total) * 100)}%), highest ${t.highest}, lowest ${t.lowest}. ` : "") + `${count(t.count, "mark")}${t.absent ? `, ${t.absent} ${{ quiz: "did not try", paper: "absent", homework: "did not send" }[t.kind]}` : ""}`;
   const loadTests = async () => {
     const grade = $("#marks-grade").value, res = await api(`/api/admin/marks?grade=${grade}`).catch(() => null);
     if (grade !== $("#marks-grade").value) return; // another grade was picked meanwhile
@@ -267,7 +252,7 @@
     if (!res?.ok) { $("#tests").replaceChildren(make("li", "Could not load the marks. Refresh the page.")); return; }
     const { tests } = await res.json();
     $("#tests").replaceChildren(...tests.map((t) => {
-      const li = row(t.name, `${t.kind === "quiz" ? "Quiz" : "Paper"}, ${dayText(t.date)}`, button(t.kind === "quiz" ? "See marks" : "See or edit marks", () => openSheet(`kind=${t.kind}&id=${t.id}`)), ...(t.kind === "paper" ? [sure("Delete", "Yes, delete it and its marks", "/api/admin/paper-remove", { id: t.id }, () => { closeSheet(); loadTests(); })] : []));
+      const li = row(t.name, `${{ quiz: "Quiz", paper: "Paper", homework: "Homework, due" }[t.kind]}${t.kind === "homework" ? "" : ","} ${dayText(t.date)}`, button(t.kind === "paper" ? "See or edit marks" : "See marks", () => openSheet(`kind=${t.kind}&id=${t.id}`)), ...(t.kind === "paper" ? [sure("Delete", "Yes, delete it and its marks", "/api/admin/paper-remove", { id: t.id }, () => { closeSheet(); loadTests(); })] : []));
       li.firstChild.append(make("span", facts(t)));
       return li;
     }));
@@ -282,8 +267,8 @@
     top.append(title, button("Close", closeSheet));
     box.replaceChildren(top);
     if (test.count) box.append(make("p", facts(test)));
-    if (test.kind === "quiz") {
-      list.append(...rows.map((s) => { const li = row(s.name, phoneText(s.phone)); li.append(make("span", s.state === "mark" ? `${s.mark} out of ${test.total}` : s.state === "absent" ? "Did not try" : "Not finished yet", `state ${s.state === "mark" ? "paid" : "review"}`)); return li; }));
+    if (test.kind !== "paper") {
+      list.append(...rows.map((s) => { const li = row(s.name, phoneText(s.phone)); li.append(make("span", s.state === "mark" ? `${s.mark} out of ${test.total}` : s.state === "absent" ? (test.kind === "quiz" ? "Did not try" : "Did not send") : test.kind === "quiz" ? "Not finished yet" : "No mark yet", `state ${s.state === "mark" ? "paid" : "review"}`)); return li; }));
       box.append(list);
     } else {
       const sheet = make("form"), about = make("div", "", "edit box");

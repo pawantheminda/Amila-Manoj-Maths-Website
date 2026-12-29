@@ -273,6 +273,33 @@ sup { position: relative; font-size: 0.7em; line-height: 0; vertical-align: 0.55
 .graph .hit { fill: transparent; }
 .tip { min-height: 28px; font-size: 15px; color: var(--soft); }
 
+/* Homework and questions */
+.text { max-width: none; margin-top: 12px; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.8; }
+.panel .open, .thumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+.whole { display: block; width: fit-content; max-width: 100%; margin-top: 12px; }
+.whole img { display: block; max-width: 100%; max-height: 340px; border-radius: 8px; }
+.tag { display: inline-block; padding: 2px 12px; border-radius: 14px; background: #E4E0FF; color: var(--blue); font-size: 15px; font-weight: 600; }
+.tag.late { background: #FFF0C7; color: #7A3A00; }
+.tag.done { background: #E9F7EF; color: #0B7A3E; }
+.test .part { margin-top: 44px; font-size: 27px; }
+.chooser { display: grid; gap: 12px; margin: 14px 0; min-width: 0; }
+.picks { display: flex; flex-wrap: wrap; gap: 10px; }
+.chooser label.filepick { position: relative; display: inline-flex; align-items: center; min-height: 46px; padding: 0 20px; border: 2px solid var(--blue); border-radius: 24px; background: #fff; color: var(--blue); font-size: 17px; font-weight: 600; cursor: pointer; }
+.chooser label.filepick:hover { background: #F1EFFF; }
+.chooser label.filepick:focus-within { outline: 3px solid #E08A00; outline-offset: 3px; }
+.chooser .filepick input[type="file"] { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; }
+ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin: 0; padding: 0; }
+.panel ul.thumbs { margin-top: 12px; }
+.thumbs li, .panel .thumbs li { display: grid; justify-items: center; gap: 4px; max-width: 100%; padding: 8px; border: 0; border-radius: 12px; background: #F6F5FD; overflow-wrap: anywhere; }
+.thumbs img { display: block; width: 116px; height: 116px; object-fit: cover; border-radius: 8px; }
+.panel .thumbs button { min-height: 44px; padding: 0 12px; background: none; border: 0; color: var(--blue); text-decoration: underline; }
+.ask-form { display: grid; gap: 14px; }
+.ask-form .chooser { margin: 0; }
+.ask-form .btn { justify-self: start; }
+.field { display: grid; gap: 6px; font-weight: 500; }
+.field select, .field textarea { width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px; font: inherit; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid #8E8AB5; border-radius: 10px; }
+.field textarea { min-height: 120px; resize: vertical; }
+
 /* Privacy, and the link to it at the bottom of every page */
 .foot { padding: 12px 24px; text-align: center; }
 #ask, .foot a, .sheet .row a { display: inline-flex; align-items: center; min-height: 44px; }

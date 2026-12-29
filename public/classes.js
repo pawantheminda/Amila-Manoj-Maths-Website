@@ -79,6 +79,15 @@
     return box;
   });
 
+  const homework = (grade) => me.homework[grade].map((h) => {
+    const box = make("div", "", "quiz"), words = make("div"), todo = h.state === "none" && h.canSend, a = make("a", todo ? "Open homework" : "See homework", todo ? "go" : "");
+    const due = QuizTools.when(h.due);
+    words.append(make("b", h.title), make("span", h.state === "marked" ? `Homework. Your mark: ${h.mark} out of ${h.total}` : h.state === "sent" ? `Homework sent${h.late ? ", late" : ""}. Not marked yet` : !h.over ? `Homework, due ${due}` : h.canSend ? `Homework was due ${due}. You can still send it late.` : "Homework was not sent. The due time has passed."));
+    a.href = `homework.html?id=${h.id}&student=${me.student.id}`;
+    box.append(words, a);
+    return box;
+  });
+
   const send = async (path, grade) => {
     $("#say").textContent = "";
     try {
@@ -107,7 +116,7 @@
     const acts = make("div", "", "acts");
     li.append(h, times);
     if (mine) {
-      li.append(...changed(grade), countdown(grade), ...quizzes(grade), ...files(grade));
+      li.append(...changed(grade), countdown(grade), ...homework(grade), ...quizzes(grade), ...files(grade));
       const month = options.months[0];
       const paid = me.payments.find((p) => p.kind === "fee" && p.grade === grade && p.month === month)?.status;
       if (paid) li.append(make("p", paid === "paid" ? `${monthName(month)} fee paid` : `${monthName(month)} slip is being checked`, paid === "paid" ? "ok" : ""));
@@ -150,7 +159,8 @@
     try { sessionStorage.removeItem("grade"); } catch { /* storage is off */ }
     ahead = me.now - Date.now();
     $("#hello").textContent = `Hello, ${me.student.name}`;
-    $("#logout").hidden = $("#marks-link").hidden = false;
+    $("#logout").hidden = $("#marks-link").hidden = $("#questions-link").hidden = false;
+    $("#questions-link").href = `questions.html?student=${me.student.id}`;
     $("#marks-link").href = `marks.html?student=${me.student.id}`;
     drawFamily();
 
