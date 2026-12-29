@@ -1,10 +1,18 @@
-// Draws a QR card as one picture, the same on the screen, in the downloaded PNG and on paper. It is made in the browser and is not kept on the server.
+// Draws the QR card as one picture, the same in the downloaded PNG and on paper, and the QR code alone, large, for the screen. Made in the browser and not kept on the server.
 // The code in it is random. qr-lib.js, from our own server, works out the pattern. Needs tools.js.
 const QrTools = (() => {
   // A bank card, 54 by 85.6 mm, standing up. This many dots are sharp in print (about 500 for each inch).
   const WIDE = 1080, HIGH = 1712, BAND = 214, EDGE = 48, FACE = 290, FONT = 'Lexend, "Noto Sans Sinhala", sans-serif';
   const font = (size, weight = 700) => `${weight} ${size}px ${FONT}`;
   const address = (code, site) => `${site || location.origin}/checkin.html#${code}`;
+  const pattern = (code, site) => { const qr = qrcode(0, "M"); qr.addData(address(code, site)); qr.make(); return qr; };
+  // Only the code, black on white, for the screen. Four empty squares on each side, so a camera finds the edge.
+  const codeSvg = (code, site) => {
+    const qr = pattern(code, site), n = qr.getModuleCount();
+    let d = "";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path fill="#000" d="${d}"/></svg>`;
+  };
   const fileName = (name) => `${name.replace(/[^\p{L}\p{M}\p{N}\u200d]+/gu, "-").replace(/^-+|-+$/g, "") || "Student"}-QR-card.png`;
 
   // The full name, as large as it fits in the space
@@ -22,9 +30,7 @@ const QrTools = (() => {
   };
   // Draws everything. picture is the photo, or the maths tool of the grade.
   const paint = (pen, { name, grades = [], code }, site, picture, isPhoto) => {
-    const qr = qrcode(0, "M");
-    qr.addData(address(code, site));
-    qr.make();
+    const qr = pattern(code, site);
     pen.fillStyle = "#fff";
     pen.fillRect(0, 0, WIDE, HIGH);
     pen.fillStyle = Tools.colour(grades[0]);
@@ -105,5 +111,5 @@ const QrTools = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return true;
   };
-  return { card, file, save, paint, fileName, WIDE, HIGH };
+  return { card, codeSvg, file, save, paint, fileName, WIDE, HIGH };
 })();

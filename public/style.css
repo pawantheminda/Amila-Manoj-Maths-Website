@@ -523,11 +523,23 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
 .box-acts button { flex: 1 1 160px; min-height: 48px; padding: 6px 18px; border-radius: 24px; border: 2px solid var(--blue); background: #fff; color: var(--blue); font-weight: 600; }
 .box-acts .go { background: var(--blue); color: #fff; }
 .box-acts .danger { background: #B01F39; border-color: #B01F39; color: #fff; }
-.qr-box .qr-card { width: min(300px, 100%, calc((100dvh - 330px) * 0.63)); min-width: 200px; margin: 0 auto; box-shadow: 0 6px 24px rgba(46, 36, 110, 0.18); }
-.qr-box .go { display: flex; min-height: 50px; margin: 18px auto 0; }
-@media (max-width: 620px) { .qr-box .go { width: 100%; } }
-.qr-large .qr-card { width: 100%; margin-top: 14px; border-radius: 0; }
-.qr-box p { margin-top: 14px; color: var(--soft); }
+/* The QR code is about 340px wide with its white edge around it. On a low screen it gets smaller, so nothing has to scroll. */
+.qr-box { width: min(700px, calc(100vw - 32px)); }
+.qr-box .box-top { margin-bottom: 0; }
+.qr-show { display: grid; justify-items: center; text-align: center; }
+.qr-code { display: block; width: min(420px, 100%, max(220px, calc(100dvh - 300px))); height: auto; }
+.qr-show b { font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; max-width: 100%; }
+.qr-show .line { min-height: 44px; margin-top: 12px; padding: 2px 18px; gap: 8px; background: #fff; color: var(--blue); font-size: 15px; }
+.qr-show .line svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.qr-show p { margin-top: 10px; color: var(--soft); font-size: 13px; line-height: 1.4; text-wrap: balance; }
+@media (max-width: 620px) {
+  .qr-box { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 16px); padding: 16px 0; }
+  .qr-box .box-top, .qr-show > :not(.qr-code) { margin-inline: 16px; }
+  .qr-box h2 { font-size: 20px; }
+  .qr-code { width: min(100%, max(220px, calc(100dvh - 306px))); }
+}
+.qr-large p { color: var(--soft); }
+.qr-large .qr-card { margin-top: 14px; border-radius: 0; }
 .dots { position: relative; }
 .dots summary { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; list-style: none; cursor: pointer; }
 .dots summary::-webkit-details-marker { display: none; }

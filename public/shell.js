@@ -23,6 +23,7 @@ const Shell = (() => {
     bell: "M6 17 V11 A6 6 0 0 1 18 11 V17 M4 17 H20 M10 20.500 H14 M12 5 V3",
     phone: "M7 3 H17 V21 H7 Z M11 18 H13",
     lock: "M5 11 H19 V21 H5 Z M8 11 V8 A4 4 0 0 1 16 8 V11 M12 15 V17",
+    download: "M12 4 V15 M7 10 L12 15 L17 10 M5 20 H19",
     down: "M6 9 L12 15 L18 9",
     more: "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01"
   };

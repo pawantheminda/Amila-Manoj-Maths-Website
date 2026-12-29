@@ -53,7 +53,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/admin-scan.js` | The QR scanner on the Attendance page. Where the browser cannot read QR codes itself (iPhone), it uses the `jsqr` library from our own server |
 | `public/checkin.html` | Opens when a QR card is scanned with the phone's own camera app |
 | `public/problem.html` | Shown with the reason when an address does not open, for example a class that has not started |
-| `public/qr-tools.js` | Draws the QR cards as pictures, with the `qrcode-generator` library from our own server |
+| `public/qr-tools.js` | Draws the QR cards as pictures, and the large QR code on the student's screen, with the `qrcode-generator` library from our own server |
 | `public/papers.html` | Past papers with search and filters. Anyone can open it |
 | `public/report.html` | A student's monthly reports, for the family |
 | `public/report-tools.js` | Draws the report and writes the WhatsApp summary, for the family and sir |
@@ -125,7 +125,7 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 - **With the phone's own camera app:** on the same page, open **Scan with the phone's own camera app instead** and press the button. Then scan each card and open the link, in the browser where you logged in. The chosen class ends after 12 hours, or when the site restarts. Press the button again.
 - Names can also be ticked by hand, and a tick can be taken away.
 - **Download card** in the QR card window saves the card as a PNG picture. It is made in the browser and not kept on the server. For a card in the size of a bank card, print it 54 mm wide. On an iPhone the Share list opens, with **Save Image**. If that does not work, the picture opens large, to hold and save.
-- The screen, the picture and the printed cards have the same design, from `public/qr-tools.js`. The band has the colour of the first grade. The phone number is not on the card.
+- The student's screen shows the QR code large, with the name and grade under it. The picture and the printed cards have the card design with the photo. All are drawn by `public/qr-tools.js`. The band has the colour of the first grade. The phone number is not on the card.
 - **Lost? Make a new card** stops the old card and its downloaded picture at once. The scanner then says **Old card**, and nobody is marked.
 - Physical and online classes are separate, on this page and in the monthly report. A physical class counts only if at least one student was marked.
 

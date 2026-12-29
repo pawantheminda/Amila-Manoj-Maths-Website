@@ -1705,6 +1705,14 @@ test("QR card picture: the code scans, the full name is on it, and the file name
     if (grades.length) assert.equal(texts.at(-1), `Grade ${grades.join(", ")}`);
     assert.ok(student.every((w) => w.y > bottom + dot * 4 && w.y < HIGH - 30 && w.x + w.wide <= WIDE), JSON.stringify(student));
   }
+  // The code alone, large on the student's screen: the same code, black on white, with four empty squares around it
+  for (const site of ["https://maths.example", ""]) {
+    const svg = QrTools.codeSvg(code, site), n = Number(/viewBox="0 0 (\d+) \1"/.exec(svg)[1]), size = n * 8, dots = new Uint8ClampedArray(size * size * 4).fill(255);
+    const squares = [...svg.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    for (const [x, y] of squares) for (let j = y * 8; j < y * 8 + 8; j++) for (let i = x * 8; i < x * 8 + 8; i++) dots.set([0, 0, 0], (j * size + i) * 4);
+    assert.equal(need("jsqr")(dots, size, size)?.data, `${site || "http://localhost:3000"}/checkin.html#${code}`);
+    assert.deepEqual([Math.min(...squares.flat()), Math.max(...squares.flat())], [4, n - 5]);
+  }
   for (const [name, file] of [["Pawan Perera", "Pawan-Perera"], ["K. A. O'Neil / ..\\x", "K-A-O-Neil-x"], ["නිමල් පෙරේරා", "නිමල්-පෙරේරා"], ["...", "Student"]]) assert.equal(QrTools.fileName(name), `${file}-QR-card.png`);
 });
 test("who recorded what: the assistant's name is on payments, marks and attendance", async () => {
