@@ -210,9 +210,11 @@
     const buttons = [$("#quiz-save"), $("#quiz-publish")];
     for (const b of buttons) b.disabled = true;
     said("Saving");
+    const at = location.hash;
     try {
       const res = await post("/api/admin/quiz", { ...readQuiz(), ...(publish ? { publish } : {}) }), answer = await res.json();
-      if (res.ok) {
+      if (res.ok && at !== location.hash) tell("Saved"); // another screen is open by now
+      else if (res.ok) {
         current.id = answer.id;
         touch(false);
         said("Saved");
@@ -250,8 +252,8 @@
     if (test.count) box.append(make("p", facts(test)));
     if (test.kind !== "paper") {
       box.append(list);
-      const words = { mark: (s) => `${s.mark} out of ${test.total}`, absent: () => (test.kind === "quiz" ? "Did not try" : "Did not send") };
-      fillList(list, rows.map((s) => { const li = row(s.name, phoneText(s.phone)); li.append(chip((words[s.state] || (() => (test.kind === "quiz" ? "Not finished yet" : "No mark yet")))(s), s.state === "mark" ? "done" : s.state === "absent" ? "bad" : "late")); return li; }), "No students are enrolled in this grade yet.", { hint: "Search by name or number" });
+      const words = { mark: (s) => `${s.mark} out of ${test.total}`, absent: () => (test.kind === "quiz" ? "Did not try" : "Did not send"), later: () => "Joined the class later" };
+      fillList(list, rows.map((s) => { const li = row(s.name, phoneText(s.phone)); li.append(chip((words[s.state] || (() => (test.kind === "quiz" ? "Not finished yet" : "No mark yet")))(s), s.state === "mark" ? "done" : s.state === "absent" ? "bad" : s.state === "later" ? "" : "late")); return li; }), "No students are enrolled in this grade yet.", { hint: "Search by name or number" });
     } else {
       const sheet = make("form"), about = make("div", "", "edit plate");
       sheet.noValidate = true;
@@ -280,8 +282,9 @@
         save.disabled = true;
         told.textContent = "Saving";
         try {
-          const f = sheet.elements, r = await post("/api/admin/paper", { id: test.id, grade: test.grade, name: f.name.value, date: f.date.value, total: Number(f.total.value), marks: marks.map((read) => read()) }), answer = await r.json();
-          if (r.ok) { test.id = answer.id; title.textContent = f.name.value; touch(false); rename(`#/marks/paper/${answer.id}`); tell("Saved"); }
+          const at = location.hash, f = sheet.elements, r = await post("/api/admin/paper", { id: test.id, grade: test.grade, name: f.name.value, date: f.date.value, total: Number(f.total.value), marks: marks.map((read) => read()) }), answer = await r.json();
+          if (r.ok && at !== location.hash) tell("Saved"); // another screen is open by now
+          else if (r.ok) { test.id = answer.id; title.textContent = f.name.value; touch(false); rename(`#/marks/paper/${answer.id}`); tell("Saved"); }
           told.textContent = r.ok ? "Saved" : answer.error;
         } catch { told.textContent = offline; }
         save.disabled = false;

@@ -70,7 +70,7 @@
       const name = t("Grade {n}", { n: g });
       for (const q of me.quizzes[g].filter(Student.todo.quiz)) add(g, q.title, `${name}. ${q.state === "going" ? t("You have started. The time is running.") : t("Quiz, {n} minutes. Closes {when}", { n: q.minutes, when: QuizTools.when(q.closes) })}`, goTo(q.state === "going" ? t("Continue quiz") : t("Open quiz"), `quiz.html?id=${q.id}&student=${id}`));
       for (const h of me.homework[g].filter(Student.todo.homework)) add(g, h.title, `${name}. ${h.over ? t("Homework was due {when}. You can still send it late.", { when: QuizTools.when(h.due) }) : t("Homework, due {when}", { when: QuizTools.when(h.due) })}`, goTo(t("Open homework"), `homework.html?id=${h.id}&student=${id}`));
-      if (feeOf(g) === "none" && canPay(g)) add(g, t("Pay {month} fee", { month }), `${name}. ${t("LKR {amount}", { amount: (options.grades.find((x) => x.grade === g).cents / 100).toLocaleString("en-LK") })}`, payLink(t("Pay now"), g));
+      if (feeOf(g) === "none" && canPay(g)) add(g, t("Pay {month} fee", { month }), `${name}. ${t("LKR {amount}", { amount: Language.amount(options.grades.find((x) => x.grade === g).cents) })}`, payLink(t("Pay now"), g));
     }
     if (rows.length) $("#todo").replaceChildren(...rows);
     else { const li = make("li", "", "well-done"); li.append(face(me.grades[0]), make("p", t("Well done! There is nothing to do now."))); $("#todo").replaceChildren(li); }
@@ -92,7 +92,7 @@
 
   // Day, time and place, or a friendly line while sir has not written them
   const times = (grade) => {
-    const c = D.classes[grade], online = [t(c.day), classTime(c)], hall = [t(c.hallDay), c.hallTime, c.hall];
+    const c = D.classes[grade], online = [t(c.day), classTime(c)], hall = [t(c.hallDay), hallTime(c), c.hall];
     const lines = [...(online.every(Boolean) ? [t("Online: {when}", { when: online.join(", ") })] : []), ...(c.hall !== "none" && hall.every(Boolean) ? [t("Physical: {where}", { where: hall.join(", ") })] : [])];
     return (lines.length ? lines : [t("Class time will be added soon")]).map((line) => make("p", line));
   };
@@ -181,7 +181,7 @@
     $("#fee").hidden = !me.feeDue;
     if (me.feeDue) {
       const waiting = me.payments.some((p) => p.kind === "enrol");
-      $("#fee").replaceChildren(make("span", waiting ? t("Sir is checking your enrolment fee slip. You can enrol after that.") : t("Pay the enrolment fee of LKR {amount} once, then pick your classes.", { amount: (me.feeDue / 100).toLocaleString("en-LK") })), ...(waiting ? [] : [goTo(t("Pay now"), `pay.html?student=${me.student.id}#enrol`)]));
+      $("#fee").replaceChildren(make("span", waiting ? t("Sir is checking your enrolment fee slip. You can enrol after that.") : t("Pay the enrolment fee of LKR {amount} once, then pick your classes.", { amount: Language.amount(me.feeDue) })), ...(waiting ? [] : [goTo(t("Pay now"), `pay.html?student=${me.student.id}#enrol`)]));
     }
     const others = Object.keys(D.classes).map(Number).filter((g) => !me.grades.includes(g)).sort((a, b) => (b === wanted) - (a === wanted) || a - b);
     $("#add-class").hidden = !others.length;

@@ -28,7 +28,9 @@ const Language = (() => {
     const h = Math.floor(minutes / 60);
     return say(lang, h < 12 ? "{time} AM" : "{time} PM", { time: `${h % 12 || 12}.${String(minutes % 60).padStart(2, "0")}` });
   };
-  return { say, date, time, find };
+  // Money without the LKR: 2,000 or 2,500.50
+  const amount = (cents) => (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  return { say, date, time, find, amount };
 })();
 // For the scripts of a page. The server writes the language in <html lang>. Sir's page is always English.
 const t = (text, values) => Language.say(document.documentElement.lang, text, values);

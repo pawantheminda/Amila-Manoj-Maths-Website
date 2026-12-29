@@ -40,6 +40,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly reports |
 | `public/admin-attendance.js`, `public/admin-staff.js` | Attendance and QR cards, and assistants on sir's page |
 | `public/checkin.html` | Opens when a QR card is scanned |
+| `public/problem.html` | Shown with the reason when an address does not open, for example a class that has not started |
 | `public/qr-tools.js` | Draws the QR cards, with the `qrcode-generator` library from our own server |
 | `public/papers.html` | Past papers with search and filters. Anyone can open it |
 | `public/report.html` | A student's monthly reports, for the family |
@@ -111,7 +112,7 @@ Under **Assistants**, press **Add assistant**. There can be up to 5 people, each
 - With **Allow late work** on, a student who sent nothing can still send once after the due time. It is marked **Late**. If sir moves the due time later, work sent before the new time is not late any more.
 - If a student replaces work that already has a mark, the mark and comment go and it waits for sir again.
 - After a student has sent work, the grade cannot change and the due time can only be later.
-- Marks go to the **Marks** page by themselves once the first one is given. A student who sent nothing by the due time shows as **Did not send** and is not in the average.
+- Marks go to the **Marks** page by themselves once the first one is given. A student who sent nothing by the due time shows as **Did not send** and is not in the average. One who joined the class after that shows as **Joined the class later**.
 
 ## Questions
 
@@ -217,7 +218,7 @@ Sir logs in, opens `/admin` and presses **Edit** on a grade under Classes (days,
 
 ## Bank transfer
 
-payments.lk does not document bank transfer, so the site does it. The student sends the money, then adds a photo of the slip. Sir looks at it on `/admin` and presses **Mark as paid**. Check that the money is in the account first, because a slip can be faked.
+payments.lk does not document bank transfer, so the site does it. The student sends the money, then adds a photo of the slip. The browser makes a large photo smaller first. Sir looks at it on `/admin` and presses **Mark as paid**. Check that the money is in the account first, because a slip can be faked.
 
 ## Put it online
 

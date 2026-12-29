@@ -6,12 +6,12 @@
   const show = (title, text, next) => {
     $("#title").textContent = title;
     $("#text").textContent = text;
-    $("#next").hidden = false;
-    if (next) { $("#next").textContent = next[0]; $("#next").href = next[1]; }
+    $("#onward").hidden = false;
+    if (next) { $("#onward").textContent = next[0]; $("#onward").href = next[1]; }
   };
   const facts = (o) => {
     $("#facts").textContent = "";
-    for (const [label, value] of [[t("Student"), o.name], ...(o.kind === "enrol" ? [[t("For"), t("Enrolment")]] : [[t("Class"), t("Grade {n} maths", { n: o.grade })], [t("Month"), monthName(o.month)]]), [t("Fee"), t("LKR {amount}", { amount: (o.cents / 100).toLocaleString("en-LK") })], [t("Reference"), o.id]]) {
+    for (const [label, value] of [[t("Student"), o.name], ...(o.kind === "enrol" ? [[t("For"), t("Enrolment")]] : [[t("Class"), t("Grade {n} maths", { n: o.grade })], [t("Month"), monthName(o.month)]]), [t("Fee"), t("LKR {amount}", { amount: Language.amount(o.cents) })], [t("Reference"), o.id]]) {
       const dt = document.createElement("dt"), dd = document.createElement("dd");
       dt.textContent = label;
       dd.textContent = value;

@@ -200,3 +200,10 @@ test("phone app: only the no-internet page is kept, and a new version is noticed
   assert.match(page, /<h1>No internet<\/h1>[\s\S]*<section lang="si">[\s\S]*<h1>Internet නැහැ<\/h1>/);
   assert.doesNotMatch(page, /<script|<link|src=/, "it needs no other file");
 });
+
+test("language: money with cents, and the time of the physical class", () => {
+  const code = read("site.js"), hall = vm.runInNewContext(`${read("words.js")}\n${read("language.js")}\n${code.slice(code.indexOf("const hallTime"), code.indexOf("\n{"))}\n;({ Language, hallTime })`, { document: { documentElement: { lang: "si" } } });
+  assert.deepEqual([200000, 250050, 12345678].map(hall.Language.amount), ["2,000", "2,500.50", "123,456.78"]);
+  assert.equal(hall.hallTime({ hallTime: "8.00 AM to 1.30 PM" }), "පෙ.ව. 8.00 සිට ප.ව. 1.30 දක්වා");
+  for (const other of ["", "8 to 10 in the morning"]) assert.equal(hall.hallTime({ hallTime: other }), other);
+});

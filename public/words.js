@@ -567,6 +567,7 @@ const WORDS = {
   "Something went wrong. Please try again.": "මොකක්හරි වැරදුණා. ආයෙත් උත්සාහ කරන්න.",
   "That is no longer here.": "ඒක දැන් මෙතන නැහැ.",
   "Page not found.": "ඒ පිටුව නැහැ.",
+  "This did not open": "මේක open වුණේ නැහැ",
   "Not allowed.": "මේකට අවසර නැහැ.",
   "Send JSON.": "JSON විදිහට එවන්න.",
   "Pick English or Sinhala.": "English හෝ සිංහල තෝරන්න.",

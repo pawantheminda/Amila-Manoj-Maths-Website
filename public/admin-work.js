@@ -190,23 +190,25 @@
     for (const b of buttons) b.disabled = true;
     told("Saving");
     let ok = false;
+    const s = at, words = comment.value, here = location.hash;
     try {
-      const res = await post("/api/admin/handin-mark", { homework: work.id, student: at.id, version: at.version, mark: value === "" ? null : Number(value), comment: comment.value });
+      const res = await post("/api/admin/handin-mark", { homework: work.id, student: at.id, version: at.version, mark: value === "" ? null : Number(value), comment: words });
       ok = res.ok;
       told(ok ? "Saved" : (await res.json()).error);
     } catch { told(offline); }
     for (const b of buttons) b.disabled = false;
     if (!ok) return false;
-    at.mark = Number(value);
-    at.comment = comment.value;
-    touch(false);
+    s.mark = Number(value);
+    s.comment = words;
+    if (here === location.hash) touch(false);
     loadWaiting();
     return true;
   };
   $("#mark-save").onclick = saveMark;
   marking.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!(await saveMark())) return;
+    const here = location.hash;
+    if (!(await saveMark()) || here !== location.hash) return;
     const sent = rows.filter((x) => x.sent), place = sent.indexOf(at);
     const next = [...sent.slice(place + 1), ...sent.slice(0, place)].find((x) => x.mark === null);
     tell("Saved");

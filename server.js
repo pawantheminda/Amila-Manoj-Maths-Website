@@ -349,8 +349,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (clean.length < min || clean.length > max) throw new Refuse(400, message);
     return clean;
   };
+  // 077 123 4567, 77 123 4567, +94 77..., +94 077... and 0094 77... are all the same number
   const phoneOf = (value) => {
-    const phone = String(value ?? "").replace(/\D/g, "").replace(/^0(?=\d{9}$)/, "94");
+    const phone = String(value ?? "").replace(/\D/g, "").replace(/^(?:0094|94|0)?0?(?=\d{9}$)/, "94");
     if (!/^94\d{9}$/.test(phone)) throw new Refuse(400, "Write a Sri Lankan phone number, for example 077 123 4567.");
     return phone;
   };
@@ -391,7 +392,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const priceOf = (value, label) => {
     const wrote = typed(value, 20, label), amount = cents(wrote);
     if (wrote && (!amount || amount > 10_000_000)) throw new Refuse(400, `Write the ${label} in rupees, from 10 to 100,000. For example 2,000.`);
-    return amount ? (amount / 100).toLocaleString("en-US", { minimumFractionDigits: amount % 100 ? 2 : 0 }) : "";
+    return amount ? languageNow().amount(amount) : "";
   };
   const classOf = (input) => {
     const day = checked(input.day, "online day", dayName), start = checked(input.start, "start time", time24), end = checked(input.end, "end time", time24);
@@ -567,7 +568,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     }
     const moved = all.filter((x) => x.day).map((x) => ({ date: x.date, startsAt: at(x.day, minutesOf(x.start)), endsAt: at(x.day, minutesOf(x.end)) })).filter((x) => x.endsAt > t);
     const held = [...usual.filter((u) => !all.some((x) => x.date === u.date)), ...moved].sort((x, y) => x.startsAt - y.startsAt);
-    const changes = all.filter((x) => (x.day ? moved.some((m) => m.date === x.date) : x.date >= dateOf(t)));
+    // A cancelled date is over too when sir has changed the weekday since
+    const changes = all.filter((x) => (x.day ? moved.some((m) => m.date === x.date) : x.date >= dateOf(t) && new Date(x.date).getUTCDay() === day));
     return { usual: usual.slice(0, WEEKS), held, changes };
   };
   // The class that is on now, or the next one
@@ -888,18 +890,19 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     return q;
   };
 
-  // Marks. A test is a quiz or a paper. Each gives rows of { id, name, phone, mark, state }: mark, absent or none.
+  // Marks. A test is a quiz or a paper. Each gives rows of { id, name, phone, mark, state }: mark, absent, none, or later for a student
+  // who joined the class after the quiz closed or the homework was due.
   const testOf = (kind, id) => {
     finishLate();
     const t = (kind === "quiz" ? quizOf : kind === "homework" ? homeworkOf : kind === "paper" ? db.prepare("SELECT * FROM papers WHERE id = ?") : { get() {} }).get(Number(id) || 0);
     if (!t || (kind === "quiz" && t.status !== "published")) throw new Refuse(404, "We could not find that test.");
     const list = kind === "quiz"
-      ? db.prepare("SELECT p.id, p.name, p.phone, a.score AS mark, a.submitted, a.total FROM people p LEFT JOIN attempts a ON a.student = p.id AND a.quiz = ? WHERE a.quiz IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade)
+      ? db.prepare("SELECT p.id, p.name, p.phone, a.score AS mark, a.submitted, (SELECT created FROM enrolments WHERE student = p.id AND grade = ?) AS since FROM people p LEFT JOIN attempts a ON a.student = p.id AND a.quiz = ? WHERE a.quiz IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.grade, t.id, t.grade)
       : kind === "homework"
-      ? db.prepare("SELECT p.id, p.name, p.phone, w.mark, w.sent AS submitted FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade)
+      ? db.prepare("SELECT p.id, p.name, p.phone, w.mark, w.sent AS submitted, (SELECT created FROM enrolments WHERE student = p.id AND grade = ?) AS since FROM people p LEFT JOIN handins w ON w.student = p.id AND w.homework = ? WHERE w.homework IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.grade, t.id, t.grade)
       : db.prepare("SELECT p.id, p.name, p.phone, m.mark, m.paper FROM people p LEFT JOIN marks m ON m.student = p.id AND m.paper = ? WHERE m.paper IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade);
-    const closed = kind === "homework" ? clock() >= t.due : kind === "quiz" && isClosed(t);
-    const rows = list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : (kind === "paper" ? x.paper !== null : closed && x.submitted === null) ? "absent" : "none" }));
+    const closed = kind === "homework" ? clock() >= t.due : kind === "quiz" && isClosed(t), missed = (x) => (Date.parse(x.since) > (t.due ?? t.closes) ? "later" : "absent");
+    const rows = list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : kind === "paper" ? (x.paper !== null ? "absent" : "none") : closed && x.submitted === null ? missed(x) : "none" }));
     const got = rows.filter((x) => x.state === "mark").map((x) => x.mark);
     const total = kind === "quiz" ? db.prepare("SELECT SUM(marks) AS n FROM questions WHERE quiz = ?").get(t.id).n : t.total;
     return {
@@ -995,7 +998,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
 
   const orderId = () => { const letters = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; return "AM-" + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join(""); };
-  const money = (c) => `LKR ${(c / 100).toLocaleString("en-US")}`;
+  const money = (c) => `LKR ${languageNow().amount(c)}`;
   // The months cash can be for: a year back and three months ahead, newest first
   const cashMonths = () => Array.from({ length: 16 }, (_, i) => monthAfter(months()[0], 3 - i));
   // The month sir picked on the Students and Not paid screens, or this month. A student who joined after it ended did not owe its fee.
@@ -1013,7 +1016,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (!months().includes(month)) throw new Refuse(400, "Pick a month.");
     if (kind === "enrol" && !feeDue(d, s)) throw new Refuse(409, "You do not need to pay the enrolment fee.");
     // Sir may have changed the price while this page was open.
-    if (input.shown !== undefined && input.shown !== price) throw new Refuse(409, method === "bank" ? `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay. If you already sent the old amount, tell sir on WhatsApp.` : `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay.`);
+    if (input.shown !== undefined && input.shown !== price) throw new Refuse(409, method === "bank" ? `The fee is now LKR ${languageNow().amount(price)}. Refresh the page before you pay. If you already sent the old amount, tell sir on WhatsApp.` : `The fee is now LKR ${languageNow().amount(price)}. Refresh the page before you pay.`);
     if (counted.all(s.id, mode).some((o) => o.kind === kind && (kind === "enrol" || (o.grade === grade && o.month === month)))) throw new Refuse(409, "That fee is already paid or being checked.");
     const id = orderId();
     // Test card payments are kept apart from real money. A bank slip is always real.
@@ -1385,9 +1388,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const file = Buffer.from(String(input.slip || ""), "base64");
       if (!file.length) throw new Refuse(400, "Add a photo of the bank slip.");
       if (file.length > SLIP_LIMIT) throw new Refuse(413, "That file is too big. Use one under 5 MB.");
-      const slip = `${randomBytes(16).toString("hex")}.${slipType(file)}`;
-      const order = newOrder(s, input, "bank", "review", slip);
-      fs.writeFileSync(path.join(slipDir, slip), file, { mode: 0o600 });
+      const order = keepFiles([{ type: slipType(file), data: file }], ([slip]) => newOrder(s, input, "bank", "review", slip), slipDir);
       send(res, 200, { url: `thanks.html?order=${order.id}&key=${order.token}` });
     },
 
@@ -1576,6 +1577,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const { changes } = db.prepare("UPDATE families SET password = ? WHERE id = (SELECT family FROM students WHERE id = ?)").run(await hash(password), id);
       if (!changes) throw new Refuse(404, "We could not find that student.");
       db.prepare("DELETE FROM sessions WHERE family = (SELECT family FROM students WHERE id = ?)").run(id);
+      hits.delete(`login ${person(id).phone}`); // the wrong tries were for the old password
       send(res, 200, { password });
     },
     // Removes one student and their details. The number and password go with the last student. Payment records stay, for sir's accounts.
@@ -1790,6 +1792,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       else db.prepare("UPDATE assistants SET name = ?, password = COALESCE(?, password), can = ?, active = ?, phone = COALESCE(?, phone) WHERE id = ?").run(name, stored, can, Number(active), phone, id);
       // Taken out of the list too, so turning an assistant on again does not bring an old login back
       if (id && (!active || stored)) endAssistant(id);
+      if (stored) for (const k of hits.keys()) if (k.startsWith("name ") && k.endsWith(` ${name.toLowerCase()}`)) hits.delete(k); // the wrong tries were for the old password
       send(res, 200, { ok: true });
     },
     "POST /api/admin/assistant-remove": async (req, res) => {
@@ -1918,7 +1921,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
     "GET /api/admin/marks.csv": (req, res, url) => {
-      const grade = gradeOf(Number(url.searchParams.get("grade"))), rows = testsOf(grade).flatMap(({ test, rows }) => rows.filter((x) => x.state !== "none").map((x) => [test.date, test.name, { quiz: "Quiz", paper: "Paper", homework: "Homework" }[test.kind], x.name, phoneText(x.phone), x.state === "absent" ? { quiz: "Did not try", paper: "Absent", homework: "Did not send" }[test.kind] : x.mark, test.total, x.state === "absent" ? "" : Math.round((x.mark / test.total) * 1000) / 10]));
+      const grade = gradeOf(Number(url.searchParams.get("grade"))), rows = testsOf(grade).flatMap(({ test, rows }) => rows.filter((x) => ["mark", "absent"].includes(x.state)).map((x) => [test.date, test.name, { quiz: "Quiz", paper: "Paper", homework: "Homework" }[test.kind], x.name, phoneText(x.phone), x.state === "absent" ? { quiz: "Did not try", paper: "Absent", homework: "Did not send" }[test.kind] : x.mark, test.total, x.state === "absent" ? "" : Math.round((x.mark / test.total) * 1000) / 10]));
       csv(res, `marks-grade-${grade}`, [["Date", "Test", "Type", "Name", "WhatsApp", "Mark", "Out of", "Percent"], ...rows]);
     },
 
@@ -2118,7 +2121,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const file = (res, full, cache = full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache") => {
     if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Refuse(404, "Page not found.");
     res.writeHead(200, { "Content-Type": TYPES[path.extname(full).toLowerCase()] || "application/octet-stream", "Cache-Control": cache });
-    fs.createReadStream(full).pipe(res);
+    fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
+  };
+  // Someone opened an address and it did not work: a page with the reason, not the bare answer the scripts get
+  const problemPage = (req, res, status, words, lang) => {
+    const safe = words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), html = translatePage(fs.readFileSync(path.join(PUBLIC, "problem.html"), "utf8"), lang).replace('<p id="why"></p>', () => `<p id="why">${safe}</p>`);
+    res.writeHead(status, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
+    // The address can be /api/..., so the links need the whole path
+    res.end((staffOf(req) ? html.replace(/(<a class="btn" id="onward" href=")[^"]*(">)[^<]*/, "$1/admin$2Admin page") : html).replace(/ (href|src)="(?![/#])/g, ' $1="/'));
   };
 
   return http.createServer(async (req, res) => {
@@ -2128,6 +2138,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (site.startsWith("https:")) res.setHeader("Strict-Transport-Security", "max-age=15552000");
     try {
+      if (!URL.canParse(req.url, "http://x")) throw new Refuse(404, "Page not found.");
       const url = new URL(req.url, "http://x");
       const place = url.pathname.replace(/(.)\/$/, "$1");
       if (place === "/admin" || place.startsWith("/api/admin")) {
@@ -2151,8 +2162,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (!known && !(e instanceof URIError)) log.error(e);
       if (res.headersSent) return res.destroy();
       // Sir's page is always in English
-      const words = known ? e.message : "Something went wrong. Please try again.", lang = req.url.startsWith("/api/admin") ? "en" : chosenLang(req) || "en";
-      send(res, known ? e.status : e instanceof URIError ? 400 : 500, { error: languageNow().say(lang, words) });
+      const words = known ? e.message : "Something went wrong. Please try again.", lang = req.url.startsWith("/api/admin") ? "en" : chosenLang(req) || "en", status = known ? e.status : e instanceof URIError ? 400 : 500, said = languageNow().say(lang, words);
+      if (req.method === "GET" && /\btext\/html\b/.test(req.headers.accept || "")) return problemPage(req, res, status, said, lang);
+      send(res, status, { error: said });
     }
   }).on("close", () => db.close());
 }

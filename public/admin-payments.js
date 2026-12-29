@@ -63,7 +63,7 @@
   const reminder = (s, g, link) => {
     const say = (text, values) => Language.say(s.lang, text, values);
     return [
-      say("Hello {name}, this is a kind reminder that the Grade {n} maths fee for {month} ({amount}) is not paid yet.", { name: s.name, n: g.grade, month: familyMonth(s.lang, unpaid.month), amount: say("LKR {amount}", { amount: (g.cents / 100).toLocaleString("en-LK") }) }),
+      say("Hello {name}, this is a kind reminder that the Grade {n} maths fee for {month} ({amount}) is not paid yet.", { name: s.name, n: g.grade, month: familyMonth(s.lang, unpaid.month), amount: say("LKR {amount}", { amount: Language.amount(g.cents) }) }),
       ...(link ? [`${say("You can pay here:")} ${link}`] : []), say("If you have already paid, please ignore this message. Thank you!")
     ].join(" ");
   };
@@ -96,7 +96,7 @@
     if (!a) return tell("Could not load the students. Check your internet and refresh the page.", true);
     f.student.replaceChildren(new Option(a.students.length ? "Pick a student" : "No students in this grade", ""), ...a.students.map((s) => new Option(`${s.name}, ${phoneText(s.phone)}`, s.id, false, s.id === student)));
     f.month.replaceChildren(...a.months.map((m) => new Option(monthName(m), m, false, m === (month || a.month))));
-    f.amount.value = a.cents ? (a.cents / 100).toLocaleString("en-US") : "";
+    f.amount.value = a.cents ? Language.amount(a.cents) : "";
     f.date.max = a.today;
     f.date.value ||= a.today;
   };

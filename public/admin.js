@@ -38,7 +38,7 @@
   const OLD = { home: "today", "classes/details": "classes", "classes/zoom": "classes", "attendance/hall": "attendance", settings: "settings/rules" };
   for (const el of document.querySelectorAll("[data-can]")) el.hidden = !can(el.dataset.can);
 
-  const rupees = (c) => `LKR ${(c / 100).toLocaleString("en-LK")}`;
+  const rupees = (c) => `LKR ${Language.amount(c)}`;
   const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
   const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   const clockText = (t) => { const [h, m] = t.split(":"); return `${h % 12 || 12}.${m} ${h < 12 ? "AM" : "PM"}`; };
@@ -177,9 +177,11 @@
       said.className = "";
       said.textContent = "Saving";
       let bad = "";
+      const at = here;
       try {
         const what = await value(), res = await (typeof path === "string" ? post(path, what) : path(what)), answer = await res.json();
-        if (res.ok) { dirty = false; done(answer); } else bad = answer.error;
+        // On a slow connection sir may be on another screen by now. That one stays, with what is typed in it.
+        if (res.ok && at !== here) tell("Saved"); else if (res.ok) { dirty = false; done(answer); } else bad = answer.error;
       } catch (err) {
         bad = err.cause === "form" ? err.message : "That did not save. Check your internet and try again.";
         if (err.cause !== "form") console.error(err);

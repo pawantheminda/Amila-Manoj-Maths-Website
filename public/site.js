@@ -7,6 +7,13 @@ const classTime = (c) => {
   });
   return from && to ? t("{from} to {to}", { from, to }) : from || to;
 };
+// The physical class is kept as "8.00 AM to 10.00 AM". This gives it in the language of the page. Another wording stays as sir wrote it.
+const hallTime = (c) => {
+  const all = [...String(c.hallTime || "").matchAll(/(\d{1,2})[.:](\d\d) (AM|PM)/g)];
+  if (all.length !== 2 || all.map((m) => m[0]).join(" to ") !== c.hallTime) return c.hallTime;
+  const [from, to] = all.map(([, h, m, half]) => timeText(((h % 12) + (half === "PM" ? 12 : 0)) * 60 + Number(m)));
+  return t("{from} to {to}", { from, to });
+};
 
 {
   const $ = (q) => document.querySelector(q);
@@ -52,7 +59,7 @@ const classTime = (c) => {
   }
   for (const el of all("[data-hall]")) {
     const c = D.classes[el.dataset.hall];
-    put(el, c.hall === "none" ? "" : line([t(c.hallDay), c.hallTime, c.hall], (...where) => t("Physical: {where}", { where: where.join(", ") })));
+    put(el, c.hall === "none" ? "" : line([t(c.hallDay), hallTime(c), c.hall], (...where) => t("Physical: {where}", { where: where.join(", ") })));
   }
   for (const el of all("[data-price]")) {
     const amount = D.classes[el.dataset.price].price;

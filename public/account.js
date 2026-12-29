@@ -17,7 +17,7 @@
   addEventListener("hashchange", showForm);
   showForm();
 
-  const phoneOk = (v) => /^(0|94)?\d{9}$/.test(v.replace(/\D/g, ""));
+  const phoneOk = (v) => /^(0094|94|0)?0?\d{9}$/.test(v.replace(/\D/g, ""));
   const checks = {
     name: [(v) => v.trim().length >= 2, t("Write the student's name.")],
     town: [(v) => v.trim().length >= 2, t("Write your town.")],

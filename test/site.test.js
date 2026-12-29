@@ -1607,3 +1607,101 @@ test("password guessing is slowed down", async () => {
   // After ten wrong tries even the right password has to wait
   assert.equal((await post("/api/login", { user: "sir", password: PASS })).status, 429);
 });
+
+// Found by using the whole site like a real person. A site of its own, with a clock that can be moved.
+const clockSite = async (name, start) => {
+  const own = { now: Date.parse(start) }, site = createApp({ ...env, DATA_DIR: path.join(dir, name) }, { log: { log() {}, error: (e) => own.errors.push(e) }, clock: () => own.now });
+  own.errors = [];
+  extra.push(site);
+  own.at = await listen(site);
+  own.send = async (p, v, c = "", more = {}) => { const res = await fetch(own.at + p, { method: v ? "POST" : "GET", redirect: "manual", headers: { "Content-Type": "application/json", Cookie: c, ...more }, body: v && JSON.stringify(v) }), text = await res.text(); let value = null; try { value = JSON.parse(text); } catch { /* a page */ } return { status: res.status, text, value, cookie: res.headers.getSetCookie()[0]?.split(";")[0] || "" }; };
+  own.sir = async () => (await own.send("/api/login", { user: "sir", password: PASS })).cookie;
+  own.join = async (who, phone, grades = []) => { const { status, cookie } = await own.send("/api/signup", { name: who, town: "Galle", age: 14, phone, password: "kite-4242" }); assert.equal(status, 200, phone); for (const grade of grades) await own.send("/api/enrol", { grade }, cookie); return cookie; };
+  return own;
+};
+test("phone numbers: every usual way of writing one is the same account", async () => {
+  const s = await clockSite("phones", "2027-01-10T10:00:00+05:30");
+  await s.join("One Number", "+94 077 123 4567");
+  for (const user of ["0771234567", "771234567", "94771234567", "+94 77 123 4567", "0094 77 123 4567", "077-123-4567"]) assert.equal((await s.send("/api/login", { user, password: "kite-4242" })).status, 200, user);
+  for (const phone of ["77123456", "07712345678", "1077123456789"]) assert.equal((await s.send("/api/signup", { name: "Bad", town: "Galle", age: 14, phone, password: "kite-4242" })).status, 400, phone);
+});
+test("an address that does not open shows a page with the reason, and a strange one is not a server error", async () => {
+  const s = await clockSite("problem", "2027-01-10T10:00:00+05:30"), kid = await s.join("Early Bird", "0771234567", [8]), html = { Accept: "text/html,*/*" };
+  const early = await s.send("/api/join?grade=8", null, kid, html);
+  assert.equal(early.status, 403);
+  assert.match(early.text, /<h1>This did not open<\/h1>\s*<p id="why">This class is not open yet\.<\/p>[\s\S]*href="\/classes\.html"/);
+  assert.doesNotMatch(early.text, / (?:href|src)="(?![\/#])/, "the links work from /api/ too");
+  assert.match((await s.send("/nothing", null, `${kid}; lang=si`, html)).text, /<html[^>]* lang="si"[\s\S]*ඒ පිටුව නැහැ/);
+  assert.match((await s.send("/api/admin/slip?order=x", null, await s.sir(), html)).text, /There is no slip\.[\s\S]*href="\/admin">Admin page</);
+  assert.deepEqual((await s.send("/api/join?grade=8", null, kid)).value, { error: "This class is not open yet." }, "a script still gets the bare answer");
+  assert.equal(await new Promise((r) => http.get({ host: "127.0.0.1", port: new URL(s.at).port, path: "//" }, (x) => { x.resume(); r(x.statusCode); })), 404);
+  assert.deepEqual(s.errors, []);
+});
+test("a new password from sir works at once, also after ten wrong tries", async () => {
+  const s = await clockSite("locked", "2027-01-10T10:00:00+05:30"), sir = await s.sir(), tryAll = async (user) => { let last; for (let i = 0; i < 11; i++) last = await s.send("/api/login", { user, password: `guess-${i}` }); return last.status; };
+  await s.join("Forgot It", "0771234567");
+  assert.equal(await tryAll("0771234567"), 429);
+  const { password } = (await s.send("/api/admin/password", { id: 1 }, sir)).value;
+  assert.equal((await s.send("/api/login", { user: "0771234567", password })).status, 200);
+  await s.send("/api/admin/assistant", { user: "Nimali", password: "green-lamp-42", can: [] }, sir);
+  assert.equal(await tryAll("Nimali"), 429);
+  assert.equal((await s.send("/api/admin/assistant", { id: 1, user: "Nimali", password: "green-lamp-43", can: [] }, sir)).status, 200);
+  assert.equal((await s.send("/api/login", { user: "Nimali", password: "green-lamp-43" })).status, 200);
+});
+test("marks: a student who joined after a quiz closed or homework was due did not miss it", async () => {
+  const s = await clockSite("later", "2027-02-02T10:00:00+05:30");
+  let sir = await s.sir();
+  await s.join("Was There", "0771111111", [8]);
+  const quiz = (await s.send("/api/admin/quiz", { grade: 8, title: "Q", opens: "2027-02-02T09:00", closes: "2027-02-03T09:00", minutes: 10, publish: true, questions: [{ text: "a", answers: ["1", "2"], correct: 0, marks: 1, picture: null, explanation: "" }] }, sir)).value.id;
+  const homework = (await s.send("/api/admin/homework", { grade: 8, title: "H", text: "x", due: "2027-02-03T09:00", total: 10, late: false }, sir)).value.id;
+  s.now += 7 * 864e5;
+  sir = await s.sir();
+  await s.join("Came Later", "0772222222", [8]);
+  for (const [kind, id] of [["quiz", quiz], ["homework", homework]]) {
+    const { test: facts, rows } = (await s.send(`/api/admin/mark-sheet?kind=${kind}&id=${id}`, null, sir)).value;
+    assert.deepEqual([facts.absent, ...rows.map((r) => `${r.name}: ${r.state}`)], [1, "Came Later: later", "Was There: absent"], kind);
+  }
+  assert.doesNotMatch((await s.send("/api/admin/marks.csv?grade=8", null, sir)).text, /Came Later/);
+});
+test("one class: a cancelled date is not shown any more after the weekday changes", async () => {
+  const s = await clockSite("weekday", "2027-02-10T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("Friday Kid", "0771234567", [8]);
+  const changes = async () => (await s.send("/api/me", null, kid)).value.changes[8].map((c) => c.date), day = (name) => s.send("/api/admin/class", { grade: 8, day: name, start: "16:00", end: "18:00", price: "2,000", hallDay: "", hallTime: "", hall: "" }, sir);
+  assert.equal((await s.send("/api/admin/change", { grade: 8, date: "2027-02-12", cancel: true }, sir)).status, 200);
+  assert.deepEqual(await changes(), ["2027-02-12"]);
+  await day("Sunday");
+  assert.deepEqual(await changes(), []);
+  await day("Friday");
+  assert.deepEqual(await changes(), ["2027-02-12"], "still cancelled when the class is on Friday again");
+});
+test("times: the Zoom button and the month change at midnight in Sri Lanka", async () => {
+  const s = await clockSite("midnight", "2027-01-31T23:49:59+05:30"), sir = await s.sir();
+  await s.send("/api/admin/class", { grade: 8, day: "Monday", start: "00:05", end: "01:00", price: "2,000", hallDay: "", hallTime: "", hall: "" }, sir);
+  await s.send("/api/admin/link", { grade: 8, url: "https://zoom.us/j/8" }, sir);
+  const kid = await s.join("Night Kid", "0771234567", [8]), press = async () => (await s.send("/api/join?grade=8", null, kid)).status, first = async () => (await s.send("/api/options")).value.months[0];
+  assert.equal(await press(), 403);
+  s.now += 1000;
+  assert.deepEqual([await press(), await first()], [302, "2027-01"]);
+  s.now = Date.parse("2027-02-01T00:00:00+05:30");
+  assert.deepEqual([await press(), await first()], [302, "2027-02"]);
+  const report = async (month) => (await s.send(`/api/admin/report?student=1&month=${month}`, null, sir)).value.report.classes.map((c) => c.date);
+  assert.deepEqual([await report("2027-01"), await report("2027-02")], [[], ["2027-02-01"]]);
+});
+test("backup: the file really works as the database of a new site", async () => {
+  const s = await clockSite("backed-up", "2027-01-10T10:00:00+05:30"), kid = await s.join("Kept Student", "0771234567", [8]), sir = await s.sir(), place = path.join(dir, "restored");
+  fs.mkdirSync(place);
+  fs.writeFileSync(path.join(place, "site.db"), Buffer.from(await (await fetch(`${s.at}/api/admin/backup`, { headers: { Cookie: sir } })).arrayBuffer()));
+  const again = await clockSite("restored", "2027-01-10T11:00:00+05:30");
+  assert.equal((await again.send("/api/login", { user: "0771234567", password: "kite-4242" })).status, 200);
+  assert.deepEqual((await again.send("/api/me", null, kid)).value.grades, [8]);
+});
+test("a bank slip that cannot be used leaves no payment and no file", async () => {
+  const s = await clockSite("slips", "2027-01-10T10:00:00+05:30"), kid = await s.join("Slip Twice", "0771234567", [8]), files = () => fs.readdirSync(path.join(dir, "slips", "slips")).length;
+  const pay = async () => (await s.send("/api/pay/bank", { grade: 8, month: "2027-01", slip: PNG }, kid)).status;
+  assert.deepEqual([await pay(), files()], [200, 1]);
+  assert.deepEqual([await pay(), files()], [409, 1]);
+});
+test("pages: the large block of the student's home page is styled by an id no other page has", () => {
+  const folder = new URL("../public/", import.meta.url);
+  assert.deepEqual(fs.readdirSync(folder).filter((f) => f.endsWith(".html") && fs.readFileSync(new URL(f, folder), "utf8").includes('id="next"')), ["classes.html"]);
+  assert.match(fs.readFileSync(new URL("pay.html", folder), "utf8"), /photo-tools\.js"><\/script>\s*<script src="pay\.js"/, "a slip photo is made smaller before it is sent");
+});

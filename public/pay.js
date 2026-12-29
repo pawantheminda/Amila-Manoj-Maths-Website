@@ -3,7 +3,7 @@
   const $ = (q) => document.querySelector(q);
   const D = DETAILS;
   const form = $("#pay");
-  const rupees = (cents) => t("LKR {amount}", { amount: (cents / 100).toLocaleString("en-LK", { minimumFractionDigits: cents % 100 ? 2 : 0 }) });
+  const rupees = (cents) => t("LKR {amount}", { amount: Language.amount(cents) });
   const monthName = (m) => dateText(`${m}-01`, { month: "long", year: "numeric" });
   const offText = t("Online payment is not switched on yet. Please contact us on WhatsApp.");
   let options = null, me = null;
@@ -67,9 +67,9 @@
   form.addEventListener("input", (e) => { if (e.target.classList.contains("bad")) complain(""); });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const slip = $("#slip").files[0], bank = method() === "bank";
+    const slip = $("#slip").files[0], bank = method() === "bank", pdf = slip && (slip.type === "application/pdf" || /\.pdf$/i.test(slip.name));
     if (bank && !slip) return complain(t("Add a photo of the bank slip."), $("#slip"));
-    if (bank && slip.size > 5 * 1024 * 1024) return complain(t("That file is too big. Use one under 5 MB."), $("#slip"));
+    if (bank && pdf && slip.size > 5 * 1024 * 1024) return complain(t("That file is too big. Use one under 5 MB."), $("#slip"));
     complain("");
     if (!options || !options[method()] || !price()) return complain(offText);
 
@@ -80,7 +80,8 @@
       const data = enrolling ? { kind: "enrol" } : { grade: Number($("#grade").value), month: $("#month").value };
       data.student = me?.student.id;
       data.shown = price(); // so a price that changed meanwhile is noticed
-      if (bank) data.slip = await read(slip);
+      // Photos of new phones are over the limit, so they are made smaller here. This also takes the place out of them.
+      if (bank) data.slip = await read(pdf ? slip : await PhotoTools.shrink(slip));
       const res = await fetch(`api/pay/${method()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const answer = await res.json();
       if (!res.ok) throw new Error(answer.error);
