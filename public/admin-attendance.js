@@ -3,6 +3,7 @@
   const { $, make, button, api, get, post, act, tell, row, chip, fillList, failed, count, dayText, phoneText, whenText, timeOf, offline, openers } = window.adminTools;
   const fees = { paid: ["Paid", "done"], review: ["Waiting", "late"], none: ["Not paid", "bad"] };
   const grade = $("#hall-grade"), date = $("#hall-date");
+  const portrait = (s, g) => Shell.portrait(s.photo && `/api/admin/student-photo?student=${s.id}&v=${s.photo}`, g);
   const show = () => { window.adminTools.setBack("", ""); $("#tabs").hidden = false; }; // an address with a grade in it is still the same screen
   let turn = 0;
 
@@ -29,7 +30,7 @@
         $("#hall").querySelector(`[aria-label="${CSS.escape(`${s.name} is present`)}"]`)?.focus({ preventScroll: true });
       };
       tick.append(box, "Present");
-      li.prepend(Shell.portrait(s.photo && `/api/admin/student-photo?student=${s.id}&v=${s.photo}`, Number(at[0])));
+      li.prepend(portrait(s, Number(at[0])));
       li.append(...(s.fee ? [chip(...fees[s.fee])] : []), tick);
       return li;
     }), "No students are enrolled in this grade yet.", { hint: "Search by name or number" });
@@ -50,6 +51,9 @@
   // Back from scanning in another tab
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$('[data-page="attendance"]').hidden) load(); });
 
+  // For the scanner, in admin-scan.js
+  window.adminTools.hall = { fees, portrait, load, picked: () => ({ grade: Number(grade.value), date: date.value }) };
+
   // Online: marked when a student presses the Zoom button
   const loadOnline = async (starts = "") => {
     const g = $("#attend-grade").value, a = await get(`/api/admin/attendance?grade=${g}&starts=${starts}`);
@@ -65,25 +69,34 @@
   openers["attendance/online"] = () => loadOnline($("#attend-date").value);
 
   // Cards
+  let cardTurn = 0, cardsLocal = false;
   const cards = async (query) => {
+    const mine = ++cardTurn;
+    $("#cards").replaceChildren();
+    $("#cards-print").hidden = $("#cards-local").hidden = true;
+    $("#cards-sum").textContent = "Loading";
     const res = await api(`/api/admin/cards?${query}`).catch(() => null), a = await res?.json().catch(() => null);
-    if (!res?.ok) { $("#cards-sum").textContent = a?.error || offline; return; }
-    $("#cards-sum").textContent = a.cards.length ? count(a.cards.length, "card") : "No students are enrolled in this grade yet.";
-    $("#cards-local").hidden = !a.cards.length || !QrTools.isLocal(a.site);
-    $("#cards-print").hidden = !a.cards.length;
-    $("#cards").replaceChildren(...a.cards.map((c) => {
-      const card = QrTools.card(c, a.site);
-      card.append(button("Lost? Make a new card", async () => {
+    if (mine !== cardTurn) return;
+    if (!res?.ok || !a) { $("#cards-sum").textContent = a?.error || offline; return; }
+    cardsLocal = a.local;
+    $("#cards-local").hidden = !a.cards.length || !a.local;
+    // One after another, so a phone keeps up
+    for (const c of a.cards) {
+      const card = make("div", "", "card-one"), img = await QrTools.card(c, a.site, c.photo && `/api/admin/student-photo?student=${c.id}&v=${c.photo}`).catch(() => null);
+      if (mine !== cardTurn) return;
+      if (!img) { $("#cards-sum").textContent = "The cards could not be drawn. Refresh the page."; return; }
+      card.append(img, button("Lost? Make a new card", async () => {
         if (await Shell.ask(`Make a new card for ${c.name}?`, "Yes, make a new card", "The old card stops working at once.") && await act("/api/admin/card-new", { student: c.id }, "New card is ready. Print it again.")) cards(query);
       }, "screen"));
-      return card;
-    }));
+      $("#cards").append(card);
+    }
+    $("#cards-sum").textContent = a.cards.length ? count(a.cards.length, "card") : "No students are enrolled in this grade yet.";
+    $("#cards-print").hidden = !a.cards.length;
   };
   $("#cards-grade").addEventListener("change", (e) => { window.adminTools.rename("#/attendance/cards"); show(); cards(`grade=${e.target.value}`); });
-  $("#cards-print").onclick = () => print();
+  $("#cards-print").onclick = async () => { if (!cardsLocal || await Shell.ask("Print cards that will not work online?", "Print anyway", "They have the address of this computer. Write the address of the site after SITE_URL in .env and restart the site first.")) print(); };
   openers["attendance/cards"] = ([student]) => {
     show();
-    $("#cards").replaceChildren();
     return cards(student ? `student=${Number(student) || 0}` : `grade=${$("#cards-grade").value}`);
   };
 }

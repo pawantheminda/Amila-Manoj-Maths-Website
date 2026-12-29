@@ -3,7 +3,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { gzipSync } from "node:zlib";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { randomBytes, randomInt, createHash, timingSafeEqual, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
@@ -247,6 +247,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     CREATE INDEX IF NOT EXISTS by_hall ON presence (grade, date);
     -- The random code in a student's QR card. A new card gets a new code and the old one stops working.
     CREATE TABLE IF NOT EXISTS cards (student INTEGER PRIMARY KEY REFERENCES students (id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE);
+    -- The codes of replaced cards, so the scanner can say that a card is an old one
+    CREATE TABLE IF NOT EXISTS old_cards (code TEXT PRIMARY KEY, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE);
     -- can is a JSON list of the parts sir has turned on
     CREATE TABLE IF NOT EXISTS assistants (id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, password TEXT NOT NULL, can TEXT NOT NULL, active INTEGER NOT NULL);
     -- Who recorded payments, marks and attendance. The student's name is not in what, so it goes when the student is deleted.
@@ -1043,8 +1045,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     db.prepare("INSERT OR IGNORE INTO cards VALUES (?, ?)").run(student, randomBytes(16).toString("base64url"));
     return db.prepare("SELECT code FROM cards WHERE student = ?").get(student).code;
   };
+  const cardInfo = (s) => ({ id: s.id, name: shownName(s.name), photo: portraitName(s.id), grades: gradesOf.all(s.id).map((g) => g.grade), code: cardOf(s.id) });
   // Printed cards need the site's real address. On sir's own computer it is empty, and the page uses the address it was opened with.
-  const cardSite = /^https?:\/\/(localhost|127\.|\[)/.test(site) ? "" : site;
+  const cardSite = /^https?:\/\/(localhost|127\.|\[)/i.test(site) ? "" : site;
+  // Also an address inside the house or classroom, such as 192.168.1.5: it opens only on the same Wi-Fi, so sir is told before printing
+  const cardLocal = !cardSite || /^https?:\/\/(0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:.]+(:|$)|[^/:]+\.local(:|$))/i.test(site);
   const hallDate = (value) => {
     const date = realDate(value), today = dateOf(clock());
     if (!date || date > today || date < monthAfter(today.slice(0, 7), -13)) throw new Refuse(400, "Pick the date of the class. It cannot be after today.");
@@ -1058,6 +1063,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     return changes > 0;
   });
   const presentCount = (grade, date) => db.prepare("SELECT COUNT(*) AS n FROM presence WHERE grade = ? AND date = ?").get(grade, date).n;
+  // Everyone on the list of that class: in the grade now, or marked that day
+  const hallSize = (grade, date) => db.prepare("SELECT COUNT(*) AS n FROM students WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) OR id IN (SELECT student FROM presence WHERE grade = ? AND date = ?)").get(grade, grade, date).n;
 
   // Monthly reports. A month is like 2027-01, by the date in Sri Lanka.
   const monthAfter = (month, add = 1) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + add, 1)).toISOString().slice(0, 7); };
@@ -1171,6 +1178,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     return user;
   };
 
+  let reader = null; // the QR reader, made small once
   const routes = {
     // The pages get the details with sir's changes in them, not the file itself.
     "GET /details.js": (req, res) => {
@@ -1350,9 +1358,16 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // The student's own QR card for physical classes
     "GET /api/card": (req, res, url) => {
       const s = studentIn(req, url);
-      send(res, 200, { site: cardSite, name: shownName(s.name), code: cardOf(s.id) });
+      send(res, 200, { site: cardSite, ...cardInfo(s) });
     },
     "GET /qr-lib.js": (req, res) => file(res, path.join(HERE, "node_modules", "qrcode-generator", "dist", "qrcode.js")),
+    // Reads a QR code in a picture, for browsers that cannot do it themselves. The page adds the version, so it can be kept for long.
+    "GET /qr-reader.js": (req, res) => {
+      reader ??= gzipSync(fs.readFileSync(path.join(HERE, "node_modules", "jsqr", "dist", "jsQR.js")));
+      const zip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+      res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "public, max-age=2592000", Vary: "Accept-Encoding", ...(zip ? { "Content-Encoding": "gzip" } : {}) });
+      res.end(zip ? reader : gunzipSync(reader));
+    },
     // Recordings and tutes: the link or PDF is given only here, only to students enrolled in that grade now.
     "GET /api/material": (req, res, url) => {
       const s = studentIn(req, url), m = material(url);
@@ -1562,7 +1577,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
 
     // Everything from here on is for sir, and for assistants only as ACCESS at the top says. The check is in one place, just before a route runs.
-    "GET /admin": (req, res) => file(res, path.join(HERE, "admin.html"), "no-store"),
+    "GET /admin": (req, res) => {
+      if (mayUse(staffOf(req), "POST /api/admin/checkin")) allowCamera(res);
+      file(res, path.join(HERE, "admin.html"), "no-store");
+    },
     "GET /api/admin/orders": (req, res, url) => {
       const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month")) ? url.searchParams.get("month") : months()[0];
       const orders = db.prepare("SELECT id, created, shown_name(name) AS name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip, day, who, CASE status WHEN 'cancelled' THEN note END AS reason FROM orders WHERE month = ? ORDER BY created DESC").all(month);
@@ -1947,7 +1965,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
         const { changes } = db.prepare("DELETE FROM presence WHERE student = ? AND grade = ? AND date = ?").run(s.id, grade, date);
         if (changes) record(req, "attendance", `Took away the tick for the Grade ${grade} class on ${date}`, s.id);
       });
-      send(res, 200, { ok: true });
+      send(res, 200, { ok: true, count: presentCount(grade, date), total: hallSize(grade, date) });
     },
     "POST /api/admin/checkin-start": async (req, res) => {
       sameSite(req);
@@ -1957,25 +1975,28 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       send(res, 200, { grade: value.grade, date: value.date });
     },
     // A scanned card. The page sends the code here, so opening the link by itself marks nothing.
+    // The scanner in the Attendance page sends its grade and date with each code. checkin.html, from the phone's own camera, uses the class picked before.
     "POST /api/admin/checkin": async (req, res) => {
       sameSite(req);
-      const { code } = await json(req), now = scanning.get(staffOf(req)?.id);
+      const { code, grade, date } = await json(req), now = grade === undefined && date === undefined ? scanning.get(staffOf(req)?.id) : { grade: gradeOf(grade), date: hallDate(date), until: Infinity };
       if (!now || now.until <= clock()) throw new Refuse(409, "Pick the grade and date first, then scan the card again.");
-      const card = typeof code === "string" && /^[\w-]{22}$/.test(code) && db.prepare("SELECT student FROM cards WHERE code = ?").get(code);
+      const real = typeof code === "string" && /^[\w-]{22}$/.test(code), card = real && db.prepare("SELECT student FROM cards WHERE code = ?").get(code);
+      if (!card && real && db.prepare("SELECT 1 FROM old_cards WHERE code = ?").get(code)) throw new Refuse(410, "This is an old card. Sir made a new one, so this one does not work.");
       if (!card) throw new Refuse(404, "This card does not work. It may be an old one that was replaced.");
       const s = person(card.student), enrolled = isIn(s, now.grade), added = enrolled && markPresent(req, s, now.grade, now.date, "qr");
-      send(res, 200, { id: s.id, name: shownName(s.name), photo: portraitName(s.id), grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date) });
+      send(res, 200, { id: s.id, name: shownName(s.name), photo: portraitName(s.id), grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date), total: hallSize(now.grade, now.date) });
     },
     // QR cards to print: one student, or everyone in a grade
     "GET /api/admin/cards": (req, res, url) => {
       const students = url.searchParams.has("student") ? [person(url.searchParams.get("student"))] : db.prepare("SELECT * FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(gradeOf(Number(url.searchParams.get("grade"))));
-      send(res, 200, { site: cardSite, cards: together(() => students.map((s) => ({ id: s.id, name: shownName(s.name), grades: gradesOf.all(s.id).map((g) => g.grade), code: cardOf(s.id) }))) });
+      send(res, 200, { site: cardSite, local: cardLocal, cards: together(() => students.map(cardInfo)) });
     },
     // For a lost card. The old code stops working at once.
     "POST /api/admin/card-new": async (req, res) => {
       sameSite(req);
       const s = person((await json(req)).student);
       together(() => {
+        db.prepare("INSERT OR IGNORE INTO old_cards SELECT code, student FROM cards WHERE student = ?").run(s.id);
         db.prepare("DELETE FROM cards WHERE student = ?").run(s.id);
         cardOf(s.id);
         record(req, "attendance", "Made a new QR card", s.id);
@@ -2331,10 +2352,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
 
   // With one language there is no language button, and nothing about choosing one
   const inLang = (html, lang) => translatePage(twoLanguages ? html : html.replace(/ *<(button class="lang"|p data-two-languages)[\s\S]*?<\/(?:button|p)>\n/g, ""), lang, twoLanguages ? ["en", "si"] : ["en"]);
+  // The camera is closed on every page, and open only here: the QR scanner of the admin page, and "Take a photo" on the student pages
+  const allowCamera = (res) => res.setHeader("Permissions-Policy", "camera=(self), microphone=()");
   // grade is for the page of one grade, /grade-8.html. All six are made from grade.html, with the number in the place of {n}.
   const page = (req, res, full, grade) => {
     const lang = chosenLang(req) || "en", written = fs.readFileSync(full, "utf8");
     const html = grade ? written.replaceAll("{n}", grade).replace(`<li><a href="grade-${grade}.html">`, `<li><a href="grade-${grade}.html" aria-current="page">`) : written;
+    if (written.includes('src="student.js"')) allowCamera(res);
     res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", "Content-Language": lang, Vary: "Cookie" });
     res.end(inLang(html, lang).replace("<html ", `<html data-version="${publicVersion()}" `));
   };
@@ -2356,6 +2380,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=()");
     if (site.startsWith("https:")) res.setHeader("Strict-Transport-Security", "max-age=15552000");
     try {
       if (!URL.canParse(req.url, "http://x")) throw new Refuse(404, "Page not found.");

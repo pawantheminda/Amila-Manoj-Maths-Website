@@ -4,7 +4,7 @@
 
 1. Install Node.js 22.13 or newer from https://nodejs.org.
 2. In VS Code choose **File > Open Folder** and pick this folder.
-3. Open **Terminal > New Terminal** and type `npm install`. This is needed only once.
+3. Open **Terminal > New Terminal** and type `npm install`. This is needed once, and again after an update that adds a library.
 4. Copy `.env.example` to a new file named `.env` and write a password of 8 letters or more after `ADMIN_PASSWORD=`.
 5. Type `npm start` (or press F5), then open http://localhost:3000.
 
@@ -48,9 +48,10 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly reports |
 | `public/admin-website.js` | Website pages on sir's page |
 | `public/admin-attendance.js`, `public/admin-staff.js` | Attendance and QR cards, and assistants on sir's page |
-| `public/checkin.html` | Opens when a QR card is scanned |
+| `public/admin-scan.js` | The QR scanner on the Attendance page. Where the browser cannot read QR codes itself (iPhone), it uses the `jsqr` library from our own server |
+| `public/checkin.html` | Opens when a QR card is scanned with the phone's own camera app |
 | `public/problem.html` | Shown with the reason when an address does not open, for example a class that has not started |
-| `public/qr-tools.js` | Draws the QR cards, with the `qrcode-generator` library from our own server |
+| `public/qr-tools.js` | Draws the QR cards as pictures, with the `qrcode-generator` library from our own server |
 | `public/papers.html` | Past papers with search and filters. Anyone can open it |
 | `public/report.html` | A student's monthly reports, for the family |
 | `public/report-tools.js` | Draws the report and writes the WhatsApp summary, for the family and sir |
@@ -107,16 +108,22 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 
 ## Physical classes and QR cards
 
-1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work.
+1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work. While it is still the address of your computer, the QR cards page shows a warning.
 2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students have it in the menu of the profile button, at the top right of their pages.
-3. At the class, log in on the phone. Under **Classes > Attendance**, choose the grade and date and press **Start scanning**.
-4. Scan each card with the phone's normal camera and open the link. The page shows the name, the grade, and paid or not paid. It must open in the browser where you logged in.
+3. At the class, log in on the phone. Under **Classes > Attendance**, choose the grade and date and press **Scan QR cards**. The first time, the browser asks to use the camera: press **Allow**.
+4. Hold each card in the frame, one after another. Nothing has to be pressed. Each result shows for about 2 seconds with the photo, name, grade, and paid or not paid. **Green:** marked present. **Yellow:** already marked. **Red:** not in this grade, an old card or an unknown code, and nobody is marked.
+5. Press **Close** at the end. The camera goes off.
 
 - The code is random. A scan marks a student only when sir, or an assistant with Attendance turned on, is logged in. Anyone else sees no name.
 - A student who is not in the chosen grade is not marked, and the page says so.
-- The chosen class ends after 12 hours, or when the site restarts. Press **Start scanning** again.
+- Below the camera are the count and the latest names, each with **Undo**. **Switch camera** and **Light** show only if the device has them. The sound can be turned off.
+- With no internet, a yellow line shows, the card waits, and the scanner tries again. A student shows as marked only after the server has saved it.
+- The camera works only on an `https` address (or `localhost`). It goes off when the scanner is closed, or when another page or app is opened. The camera picture stays on the device and is never saved or sent. The server sends a `Permissions-Policy` header that allows the camera only on the admin page, for those with Attendance, and on the student pages, for a profile photo.
+- **With the phone's own camera app:** on the same page, open **Scan with the phone's own camera app instead** and press the button. Then scan each card and open the link, in the browser where you logged in. The chosen class ends after 12 hours, or when the site restarts. Press the button again.
 - Names can also be ticked by hand, and a tick can be taken away.
-- **Lost? Make a new card** stops the old card at once.
+- **Download card** in the QR card window saves the card as a PNG picture. It is made in the browser and not kept on the server. For a card in the size of a bank card, print it 54 mm wide. On an iPhone the Share list opens, with **Save Image**. If that does not work, the picture opens large, to hold and save.
+- The screen, the picture and the printed cards have the same design, from `public/qr-tools.js`. The band has the colour of the first grade. The phone number is not on the card.
+- **Lost? Make a new card** stops the old card and its downloaded picture at once. The scanner then says **Old card**, and nobody is marked.
 - Physical and online classes are separate, on this page and in the monthly report. A physical class counts only if at least one student was marked.
 
 ## Assistants
@@ -290,6 +297,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, the profile page and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, the profile page and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.

@@ -144,7 +144,17 @@ const Student = (() => {
     const place = make("div", t("Loading"));
     box(t("QR card for physical classes"), [place], "qr-box");
     const c = await Promise.all([fetch(`api/card?student=${id}`).then((r) => (r.ok ? r.json() : null)), need("qr-lib.js"), need("qr-tools.js")]).then(([value]) => value).catch(() => null);
-    place.replaceChildren(...(c ? [QrTools.card(c, c.site), make("p", t("Show this at the class. Do not share a photo of it. If the card is lost, ask sir for a new one."))] : [make("p", t("The card did not load. Check your internet and refresh."))]));
+    const img = c && await QrTools.card(c, c.site, c.photo && `api/student/photo?student=${c.id}&v=${c.photo}`).catch(() => null);
+    if (!img) return place.replaceChildren(make("p", t("The card did not load. Check your internet and refresh.")));
+    const picture = QrTools.file(img, c.name), save = button(t("Download card"), async () => {
+      save.disabled = true;
+      const saved = await QrTools.save(picture);
+      save.disabled = false;
+      if (saved) return;
+      const large = img.cloneNode();
+      box(t("Save the card"), [make("p", t("Hold your finger on the picture, then press Save to Photos.")), large], "qr-box qr-large");
+    }, "go");
+    place.replaceChildren(img, save, make("p", t("Show this at the class. Don't share it with anyone. If you lose it, ask sir for a new card.")));
   };
   // One line of a list, with its button
   const row = (title, text, chip, link) => {

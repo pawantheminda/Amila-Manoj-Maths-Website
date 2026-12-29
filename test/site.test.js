@@ -9,6 +9,7 @@ import vm from "node:vm";
 import { createHash, createHmac, scryptSync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createApp, resetLogin, shownName } from "../server.js";
 
@@ -1557,7 +1558,8 @@ test("physical class: a QR card marks a student only for sir or an assistant, an
   assert.equal((await post("/api/admin/card-new", { student: id }, sir)).status, 200);
   const fresh = (await mine())[1];
   assert.notEqual(fresh, code);
-  assert.deepEqual([(await scan(code)).status, (await scan(fresh)).status], [404, 200]);
+  const old = await scan(code);
+  assert.deepEqual([old.status, (await old.json()).error, (await scan(fresh)).status], [410, "This is an old card. Sir made a new one, so this one does not work.", 200]);
   const { cards, site } = await (await get("/api/admin/cards?grade=8", sir)).json();
   assert.deepEqual([cards.find((c) => c.id === id).code, site], [fresh, "https://site.example"]);
   // The report keeps physical and online classes apart. Today is not missed yet.
@@ -1577,6 +1579,104 @@ test("physical class: a QR card marks a student only for sir or an assistant, an
   assert.ok(records.some((r) => r.what === "Present at the Grade 8 class on 2028-10-02 (QR card)" && r.name === null));
   delete env.TRUST_PROXY;
   await realTime();
+});
+test("QR scanner: the server checks the login, the part, the class and the code of every scan", async () => {
+  write({});
+  const { site, at, send, login, read, add } = await staffSite("scan");
+  let n = 0;
+  const join = async (name, grades) => {
+    const res = await fetch(at + "/api/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, town: "Galle", age: 14, phone: `075600000${++n}`, password: "secret-123" }) }), cookie = res.headers.get("set-cookie").split(";")[0];
+    for (const grade of grades) await send("/api/enrol", { grade }, cookie);
+    const { student } = await (await read("/api/me", cookie)).json();
+    return { cookie, id: student.id, code: (await (await read(`/api/card?student=${student.id}`, cookie)).json()).code };
+  };
+  const kid = await join("scan kid", [8]), away = await join("Scan Away", [6]);
+  await join("Scan Mate", [8]);
+  await add({ can: ["attendance"] });
+  await add({ name: "Helper2", user: "helper2", can: ["payments"] });
+  const door = (await login("Helper1", HELPER.password)).cookie, money = (await login("Helper2", HELPER.password)).cookie;
+  assert.ok(door && money);
+  const { today } = await (await read("/api/admin/presence?grade=8", door)).json();
+  const scan = (more = {}, cookie = door) => send("/api/admin/checkin", { code: kid.code, grade: 8, date: today, ...more }, cookie), undo = (cookie = door) => send("/api/admin/presence", { student: kid.id, grade: 8, date: today, present: false }, cookie);
+  const present = async () => (await (await read(`/api/admin/presence?grade=8&date=${today}`)).json()).rows.filter((r) => r.how).length;
+  assert.deepEqual([(await scan({}, "")).status, (await scan({}, kid.cookie)).status, (await scan({}, money)).status, (await undo(money)).status], [401, 401, 403, 403]);
+  assert.equal((await fetch(at + "/api/admin/checkin", { method: "POST", headers: { "Content-Type": "application/json", Cookie: door, Origin: "https://evil.example" }, body: JSON.stringify({ code: kid.code, grade: 8, date: today }) })).status, 403);
+  for (const bad of [{ grade: 12 }, { grade: null }, { grade: undefined }, { date: "2999-01-01" }, { date: "x" }, { date: undefined }]) assert.equal((await scan(bad)).status, 400, JSON.stringify(bad));
+  for (const code of ["", "x".repeat(22), null, kid.id]) assert.equal((await scan({ code })).status, 404, String(code));
+  const other = await (await scan({ code: away.code })).json();
+  assert.deepEqual([other.name, other.enrolled, other.count, other.total], ["Scan Away", false, 0, 2]);
+  assert.equal(await present(), 0, "nothing above marked anybody");
+  const first = await (await scan()).json(), again = await (await scan()).json();
+  assert.deepEqual([first.name, first.already, first.fee, first.count, first.total], ["Scan Kid", false, "none", 1, 2]);
+  assert.deepEqual([again.already, again.count], [true, 1]);
+  assert.equal((await send("/api/admin/checkin", { code: kid.code }, door)).status, 409, "the scanner does not pick a class for the phone's camera app");
+  const undone = await (await undo()).json();
+  assert.deepEqual([undone.count, undone.total, await present()], [0, 2, 0]);
+  await send("/api/admin/card-new", { student: kid.id }, door);
+  assert.equal((await scan()).status, 410, "an old card");
+  assert.equal(await present(), 0);
+  // The camera is allowed only where it is needed
+  const camera = async (page, cookie = "") => /camera=\(self\)/.test((await read(page, cookie)).headers.get("permissions-policy"));
+  assert.deepEqual([await camera("/admin", door), await camera("/admin", money), await camera("/profile.html", kid.cookie)], [true, false, true]);
+  for (const page of ["/", "/account.html", "/checkin.html", "/privacy.html", "/api/me"]) assert.equal(await camera(page), false, page);
+  assert.equal((await read("/", "")).headers.get("permissions-policy"), "camera=(), microphone=()");
+  const reader = await fetch(at + "/qr-reader.js?v=1.4.0");
+  assert.match(reader.headers.get("content-type"), /javascript/);
+  assert.match(await reader.text(), /jsQR/);
+  await close(site);
+});
+test("QR card: what is sent for it, the warning before printing, and the same card for the family and sir", async () => {
+  write({});
+  const { read, sir, site, at, send } = await staffSite("card");
+  const cookie = (await fetch(at + "/api/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "pawan perera", town: "Galle", age: 14, phone: "0757777777", password: "secret-123" }) })).headers.get("set-cookie").split(";")[0];
+  for (const grade of [8, 6]) await send("/api/enrol", { grade }, cookie);
+  const { site: own, ...mine } = await (await read("/api/card", cookie)).json(), all = await (await read("/api/admin/cards?grade=8", sir)).json();
+  assert.deepEqual([mine.name, mine.photo, mine.grades, Object.keys(mine).sort()], ["Pawan Perera", "", [6, 8], ["code", "grades", "id", "name", "photo"]], "no phone number");
+  assert.deepEqual(all.cards, [mine]);
+  assert.equal(own, all.site);
+  await close(site);
+  for (const [address, local] of [["http://localhost:3000", true], ["http://LOCALHOST", true], ["http://127.0.0.1:3000", true], ["http://192.168.1.5:3000", true], ["http://sir-laptop:3000", true], ["https://maths.example", false], ["https://10maths.lk", false]]) {
+    const place = fs.mkdtempSync(path.join(dir, "address-")), one = createApp({ DATA_DIR: place, ADMIN_PASSWORD: PASS, SITE_URL: address }, { log: quiet });
+    await new Promise((done) => one.listen(0, "127.0.0.1", done));
+    const there = `http://127.0.0.1:${one.address().port}`, login = await fetch(there + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: "sir", password: PASS }) });
+    const answer = await (await fetch(there + "/api/admin/cards?grade=8", { headers: { Cookie: login.headers.get("set-cookie").split(";")[0] } })).json();
+    assert.equal(answer.local, local, address);
+    await close(one);
+  }
+});
+test("QR card picture: the code scans, the full name is on it, and the file name is safe", () => {
+  const need = createRequire(import.meta.url), read = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8");
+  const { QrTools, Tools } = vm.runInNewContext(`${read("tools.js")}\n${read("qr-tools.js")}\n;({ QrTools, Tools })`, { qrcode: need("qrcode-generator"), t: (text, v = {}) => text.replace(/\{(\w+)\}/g, (_, k) => v[k]), location: { origin: "http://localhost:3000" } });
+  const { WIDE, HIGH } = QrTools, code = "Ab3_-".repeat(5).slice(0, 22);
+  // A pen that keeps the rectangles as dots, and the words as a list
+  const draw = (info, site, photo) => {
+    const dots = new Uint8ClampedArray(WIDE * HIGH * 4), words = [], fills = [];
+    let clips = 0;
+    const pen = { font: "", fillStyle: "", fillRect(x, y, w, h) {
+      fills.push([this.fillStyle, x, y, w, h]);
+      assert.ok([x, y, w, h].every(Number.isInteger), "whole dots only");
+      const c = this.fillStyle === "#fff" ? [255, 255, 255] : this.fillStyle === "#000" ? [0, 0, 0] : this.fillStyle.slice(1).match(/../g).map((v) => parseInt(v, 16));
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) dots.set([...c, 255], (j * WIDE + i) * 4);
+    }, measureText(text) { return { width: text.length * parseInt(this.font.split(" ")[1], 10) * 0.62 }; }, fillText(text, x, y) { words.push({ text, x, y, wide: this.textAlign === "left" ? this.measureText(text).width : 0 }); }, clip() { clips++; }, drawImage() {}, save() {}, restore() {}, beginPath() {}, arc() {}, strokeRect() {} };
+    QrTools.paint(pen, info, site, {}, photo);
+    return { dots, words, fills, clips };
+  };
+  const long = "Wickramasinghearachchilage Dona Sanduni Hansika Abeywickrama Jayawardena Gunath";
+  for (const [name, grades, site, photo] of [["Pawan Perera", [8], "https://maths.example", true], [long, [6, 8, 9], "https://a-rather-long-name-for-a-maths-class.example.lk", false], ["A".repeat(80), [], "", false]]) {
+    const { dots, words, fills, clips } = draw({ name, grades, code }, site, photo), found = need("jsqr")(dots, WIDE, HIGH);
+    assert.equal(found?.data, `${site || "http://localhost:3000"}/checkin.html#${code}`, name);
+    assert.deepEqual([fills[1][0], fills[1].slice(1, 4)], [Tools.colour(grades[0]), [0, 0, WIDE]], "the band");
+    assert.equal(clips, photo ? 1 : 0);
+    const black = fills.filter(([c]) => c === "#000"), dot = black[0][3], left = Math.min(...black.map((b) => b[1])), right = Math.max(...black.map((b) => b[1] + dot)), top = Math.min(...black.map((b) => b[2])), bottom = Math.max(...black.map((b) => b[2] + dot));
+    assert.ok(right - left > WIDE * 0.75, "large");
+    assert.ok(Math.min(left, WIDE - right, top - fills[1][4]) >= dot * 4, "empty space around it");
+    const texts = words.map((w) => w.text), student = words.slice(2);
+    assert.deepEqual(texts.slice(0, 2), ["Enjoy with Mathematics", "Amila Manoj"]);
+    assert.equal(texts.slice(2, grades.length ? -1 : undefined).join("").replaceAll(" ", ""), name.replaceAll(" ", ""), "the full name");
+    if (grades.length) assert.equal(texts.at(-1), `Grade ${grades.join(", ")}`);
+    assert.ok(student.every((w) => w.y > bottom + dot * 4 && w.y < HIGH - 30 && w.x + w.wide <= WIDE), JSON.stringify(student));
+  }
+  for (const [name, file] of [["Pawan Perera", "Pawan-Perera"], ["K. A. O'Neil / ..\\x", "K-A-O-Neil-x"], ["නිමල් පෙරේරා", "නිමල්-පෙරේරා"], ["...", "Student"]]) assert.equal(QrTools.fileName(name), `${file}-QR-card.png`);
 });
 test("who recorded what: the assistant's name is on payments, marks and attendance", async () => {
   write({});

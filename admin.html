@@ -65,8 +65,24 @@
   </section>
 
   <section data-page="attendance" hidden>
-    <div class="top"><h1 tabindex="-1">Attendance</h1><button class="yes" id="hall-scan" type="button">Start scanning</button></div>
-    <p>For a physical class. Pick the grade and date and press Start scanning. Then scan each card with the phone's camera, or tick the names here.</p>
+    <div id="scan" hidden>
+      <div class="top"><h1 tabindex="-1" id="scan-title">Scan QR cards</h1><button id="scan-close" type="button">Close</button></div>
+      <p class="note" id="scan-off" role="alert" hidden>No internet. Nobody is marked until it is back.</p>
+      <div class="scan-stage" id="scan-stage">
+        <video id="scan-video" autoplay muted playsinline aria-label="Camera"></video>
+        <div class="scan-frame" id="scan-frame" aria-hidden="true"></div>
+        <p id="scan-hint" role="status"></p>
+        <div class="scan-result" id="scan-result" role="status" hidden></div>
+      </div>
+      <div class="scan-help plate" id="scan-help" role="alert" hidden></div>
+      <div class="acts scan-acts"><button id="scan-switch" type="button" hidden>Switch camera</button><button id="scan-light" type="button" aria-pressed="false" hidden>Light</button><button id="scan-sound" type="button" aria-pressed="true">Sound</button></div>
+      <p class="sum" id="scan-count" aria-live="polite"></p>
+      <ul class="rows" id="scan-list"></ul>
+    </div>
+    <div id="hall-part">
+    <div class="top"><h1 tabindex="-1">Attendance</h1><button class="yes" id="scan-open" type="button">Scan QR cards</button></div>
+    <p>For a physical class. Pick the grade and date and press Scan QR cards, or tick the names here.</p>
+    <details class="own-camera"><summary>Scan with the phone's own camera app instead</summary><p>Pick the grade and date, press this button, then scan each card with the phone's camera and open the link.</p><button id="hall-scan" type="button">Use the phone's camera app</button></details>
     <p class="note" id="hall-said" role="status"></p>
     <div class="filters">
       <label>Grade <select id="hall-grade"></select></label>
@@ -75,6 +91,7 @@
     </div>
     <div class="sum-line"><p class="sum" id="hall-sum" aria-live="polite"></p><button id="hall-refresh" type="button">Refresh the names</button></div>
     <ul class="rows" id="hall"></ul>
+    </div>
   </section>
 
   <section data-page="attendance/online" hidden>
@@ -89,7 +106,7 @@
     <div class="screen">
       <div class="top"><h1 tabindex="-1">QR cards</h1><button class="yes" id="cards-print" type="button" hidden>Print the cards</button></div>
       <p>One card for each student. The code is random and has no name or number in it. If a card is lost, make a new one and the old one stops working.</p>
-      <p class="note" id="cards-local" hidden>These cards have the address of this computer, so a phone cannot open them. Put the site online and write its address after SITE_URL in .env before you print.</p>
+      <p class="note" id="cards-local" role="alert" hidden><b>Do not print these cards yet.</b> They have the address of this computer, so they will not work when the site is online. Put the site online, write its address after SITE_URL in .env, and restart the site first.</p>
       <div class="filters"><label>Grade <select id="cards-grade"></select></label></div>
       <p class="sum" id="cards-sum" aria-live="polite"></p>
     </div>
@@ -387,6 +404,7 @@
 <script src="/admin-papers.js"></script>
 <script src="/admin-report.js"></script>
 <script src="/admin-attendance.js"></script>
+<script src="/admin-scan.js"></script>
 <script src="/admin-website.js"></script>
 <script src="/admin-staff.js"></script>
 <script src="/admin-settings.js"></script>
