@@ -1,4 +1,4 @@
-// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Students, Settings.
+// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Papers, Students, Settings.
 {
   const $ = (q) => document.querySelector(q);
   const names = { paid: "Paid", review: "Check the slip", rejected: "Slip refused", failed: "Card failed", started: "Card not finished" };
@@ -14,7 +14,7 @@
   };
   const post = (path, value) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
   const GRADES = [6, 7, 8, 9, 10, 11];
-  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade", "#quiz-grade", "#marks-grade", "#work-grade", "#ask-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
+  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade", "#quiz-grade", "#marks-grade", "#work-grade", "#ask-grade", "#past-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
   const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   const clockText = (t) => { const [h, m] = t.split(":"); return `${h % 12 || 12}.${m} ${h < 12 ? "AM" : "PM"}`; };
   const whenText = (ms) => { const [date, time] = new Date(ms + 330 * 60_000).toISOString().split("T"); return `${dayText(date)}, ${clockText(time.slice(0, 5))}`; }; // Sri Lanka time
@@ -135,7 +135,8 @@
       chat.href = `https://wa.me/${s.phone}`;
       chat.target = "_blank";
       chat.rel = "noopener";
-      const change = make("button", "Edit"), reset = make("button", "New password"), remove = make("button", "Delete");
+      const report = make("button", "Report"), change = make("button", "Edit"), reset = make("button", "New password"), remove = make("button", "Delete");
+      report.onclick = () => window.adminTools.openReport(s.id);
       change.onclick = () => {
         const form = make("form", "", "edit");
         form.noValidate = true;
@@ -160,7 +161,7 @@
         const res = await post("/api/admin/remove", { id: s.id });
         if (res.ok) { loadStudents(); loadUnpaid(); loadAttendance(); loadWaiting(); } else remove.textContent = "Did not work";
       };
-      acts.append(chat, change, reset, remove);
+      acts.append(chat, report, change, reset, remove);
       li.append(who, make("span", s.grades.length ? `Grade ${s.grades.join(", ")}` : "Not enrolled", "state"), acts);
       return li;
     }));
@@ -463,8 +464,8 @@
     if (res?.ok) location.replace("/account.html");
     else $("#log-out-problem").textContent = "Could not log out. Try again.";
   };
-  // For admin-tests.js, which has Quizzes and Marks, and admin-work.js, which has Homework and Questions
-  window.adminTools = { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64, saver, loadWaiting };
+  // For admin-tests.js, which has Quizzes and Marks, admin-work.js, which has Homework and Questions, admin-papers.js and admin-report.js
+  window.adminTools = { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64, saver, whatsapp, loadWaiting };
   load();
   loadStudents();
   loadDetails();

@@ -297,8 +297,40 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .ask-form .chooser { margin: 0; }
 .ask-form .btn { justify-self: start; }
 .field { display: grid; gap: 6px; font-weight: 500; }
-.field select, .field textarea { width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px; font: inherit; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid #8E8AB5; border-radius: 10px; }
+.field select, .field input, .field textarea { width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px; font: inherit; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid #8E8AB5; border-radius: 10px; }
 .field textarea { min-height: 120px; resize: vertical; }
+
+/* Past papers and monthly reports */
+.find { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); align-items: end; gap: 14px 16px; }
+.find[hidden] { display: none; }
+.find .field { min-width: 0; }
+.find input, .find select { height: 48px; }
+.find .btn { margin: 0; padding: 10px 24px; font-size: 17px; }
+#login { margin-top: 18px; }
+#papers .acts { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+#papers .go { padding: 0 22px; border-radius: 24px; background: var(--blue); color: #fff; font-weight: 600; text-decoration: none; }
+#papers .go:hover { filter: brightness(0.88); }
+#papers li div span { display: block; }
+.report h2 { margin: 0; overflow-wrap: anywhere; }
+.report h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; margin-top: 22px; font-size: 19px; }
+.report ul { margin-top: 6px; }
+.report li { padding: 8px 0; }
+.report li:last-child { padding-bottom: 0; }
+.report .text { margin-top: 4px; line-height: 1.6; }
+.report .bad { color: #A34700; }
+/* Paper gets the report and nothing around it */
+@media print {
+  @page { size: A4; margin: 12mm 14mm; }
+  body, .plain { background: none; font-size: 13px; line-height: 1.4; }
+  header, .side, .foot, .crumbs, .screen { display: none !important; }
+  .test, .admin { max-width: none; margin: 0; padding: 0; }
+  .panel.report { margin: 0; padding: 0; border-radius: 0; box-shadow: none; }
+  .report h2 { font-size: 24px; }
+  .report h3 { margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--ink); font-size: 15px; break-after: avoid; }
+  .report li { padding: 3px 0; break-inside: avoid; }
+  .panel.report li div { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .panel.report li div span { font-size: 12px; }
+}
 
 /* Privacy, and the link to it at the bottom of every page */
 .foot { padding: 12px 24px; text-align: center; }

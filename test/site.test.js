@@ -450,7 +450,7 @@ test("several grades: each has its own countdown and opens 15 minutes before its
 });
 test("Classes page: open to everyone, in every menu, and English medium is written", async () => {
   const page = async (p) => (await get(p)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="courses\.html"[^>]*>Classes<\/a>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/papers.html", "/report.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="courses\.html"[^>]*>Classes<\/a>/, p);
   for (const p of ["/", "/courses.html", "/classes.html"]) assert.match(await page(p), /English medium/, p);
   const html = await page("/courses.html");
   for (const g of [6, 7, 8, 9, 10, 11]) for (const part of [`data-when="${g}"`, `data-hall="${g}"`, `data-price="${g}"`, `href="classes.html#grade-${g}"`]) assert.ok(html.includes(part), part);
@@ -646,9 +646,9 @@ test("downloads: CSV opens safely in Excel, and the backup is a whole database",
   copy.close();
   assert.equal(fs.readdirSync(path.join(dir, "data")).some((f) => f.startsWith("backup")), false, "no copy is left on the server");
 });
-test("admin page: the menu has nine parts, and each part is there", async () => {
+test("admin page: the menu has ten parts, and each part is there", async () => {
   const html = await (await get("/admin", auth)).text(), menu = html.match(/<nav[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "homework", "questions", "quizzes", "marks", "students", "settings"]);
+  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "homework", "questions", "quizzes", "marks", "papers", "students", "settings"]);
   for (const [, name] of menu.matchAll(/href="#\/(\w+)"/g)) assert.ok(html.includes(`data-page="${name}"`), name);
 });
 // Adds a brother or sister and gives back their id
@@ -774,10 +774,10 @@ test("an older database is backed up, then changed, and nothing is lost", async 
 });
 test("Privacy page: linked at the bottom of every page and beside Create account", async () => {
   const page = async (p, as) => (await get(p, as)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/report.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
   assert.match(await page("/account.html"), />Create account<\/button><a href="privacy\.html"/);
   const text = await page("/privacy.html");
-  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "the place, the time and the camera", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
+  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "Monthly reports", "past papers", "the place, the time and the camera", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
 });
 // A site of its own, so the login of the other tests stays as it is
 const ownSite = async (name) => {
@@ -1222,6 +1222,127 @@ test("uploads: one student has limited space, and a family limited tries", async
   await post("/api/admin/homework-remove", { id }, sir);
   assert.deepEqual(fs.readdirSync(work()), []);
   await quizDayOver();
+});
+const pdfs = () => fs.readdirSync(path.join(dir, "data", "files"));
+const PAPER = (more = {}) => ({ title: "Term test", year: 2027, term: "2", grades: [8, 9], lessons: ["Algebra", " algebra ", "Fractions", ""], enrolled: true, paper: { pdf: b64(PDF) }, scheme: { pdf: b64(Buffer.from("%PDF-1.4\nSECRET-SCHEME")) }, schemeFrom: "2028-06-10", ...more });
+const addPaper = async (sir, more = {}) => { const res = await post("/api/admin/past-paper", PAPER(more), sir); assert.equal(res.status, 200, JSON.stringify(more)); return (await res.json()).id; };
+test("past papers: wrong details are refused, and no file is left behind", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Paper Bad"), before = pdfs();
+  for (const bad of [{ title: "" }, { year: "2027" }, { year: 1900 }, { year: 2030 }, { term: "4" }, { grades: [] }, { grades: [12] }, { grades: ["8"] }, { lessons: "Algebra" }, { lessons: ["x".repeat(61)] }, { enrolled: 1 }, { paper: undefined }, { paper: null }, { paper: { pdf: "" } }, { paper: { url: "http://a.example/x" } }, { paper: { url: "javascript:alert(1)" } }, { paper: { url: "https://a.example", pdf: b64(PDF) } }, { paper: { pdf: b64(REAL_PNG) } }, { scheme: { pdf: b64(Buffer.from("<html>")) } }, { schemeFrom: "2028-02-31" }]) assert.equal((await post("/api/admin/past-paper", PAPER(bad), sir)).status, 400, JSON.stringify(bad).slice(0, 60));
+  assert.equal((await post("/api/admin/past-paper", PAPER({ paper: { pdf: b64(Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)])) } }), sir)).status, 413);
+  assert.equal((await post("/api/admin/past-paper", PAPER(), s.as)).status, 401);
+  assert.equal((await post("/api/admin/past-paper", PAPER(), { ...sir, Origin: "https://evil.example" })).status, 403);
+  assert.deepEqual(pdfs(), before);
+  await quizDayOver();
+});
+test("past papers: enrolled only or everyone, and the marking scheme waits for its day", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Paper In"), away = await join("Paper Away", [6]), before = pdfs().length;
+  const mine = await addPaper(sir), all = await addPaper(sir, { title: "For all", year: 2026, term: "ol", enrolled: false, paper: { url: "https://files.example/paper-secret" }, scheme: undefined, schemeFrom: "" });
+  assert.equal(pdfs().length, before + 2);
+  const list = async (as) => (await get("/api/papers", as)).json(), open = (id, as, more = "") => get(`/api/papers/open?id=${id}${more}`, as);
+  const titles = async (as) => (await list(as)).papers.map((p) => p.title);
+  assert.deepEqual([await titles(s.as), await titles(away.as), await titles({})], [["Term test", "For all"], ["For all"], ["For all"]], "newest year first");
+  const [first] = (await list(s.as)).papers;
+  assert.deepEqual([first.lessons.length, first.grades, first.pdf, first.scheme], [2, [8, 9], true, { open: false, from: "2028-06-10" }]);
+  assert.equal(/files\.example|[0-9a-f]{32}/.test(JSON.stringify(await list(s.as))), false, "no link or file name in the list");
+  assert.deepEqual([(await open(mine, s.as)).status, (await open(mine, away.as)).status, (await open(mine, {})).status, (await open(all, {})).status, (await open(999999, s.as)).status], [200, 403, 401, 302, 404]);
+  assert.equal((await open(all, {})).headers.get("location"), "https://files.example/paper-secret");
+  assert.match((await open(mine, s.as)).headers.get("content-disposition"), /^attachment/);
+  // A brother in another grade, and a student of another family
+  const two = await sibling(s, "Paper Brother");
+  assert.deepEqual([(await open(mine, s.as, `&student=${two}`)).status, (await open(mine, away.as, `&student=${two}`)).status], [403, 403]);
+  const one = (await s.me()).students[0].id, scheme = (as, id = mine) => open(id, as, `&of=scheme${as === s.as ? `&student=${one}` : ""}`);
+  on("2028-06-09T18:29:59Z");
+  assert.deepEqual([(await scheme(s.as)).status, (await scheme(s.as, all)).status], [403, 404], "one second before midnight in Sri Lanka");
+  on("2028-06-09T18:30:00Z");
+  assert.equal(await (await scheme(s.as)).text(), "%PDF-1.4\nSECRET-SCHEME");
+  assert.deepEqual([(await scheme(away.as)).status, (await scheme({})).status], [403, 401]);
+  assert.deepEqual((await (await get(`/api/papers?student=${one}`, s.as)).json()).papers[0].scheme, { open: true, pdf: true });
+  for (const name of pdfs()) for (const p of [`/data/files/${name}`, `/files/${name}`, `/..%2fdata/files/${name}`]) assert.equal((await get(p, s.as)).status, 404, p);
+  // Changing: what is left out stays, and files that are replaced or taken away go
+  const sir2 = await sirNow(), change = async (more) => assert.equal((await post("/api/admin/past-paper", PAPER({ id: mine, paper: undefined, scheme: undefined, ...more }), sir2)).status, 200);
+  await change({ title: "New title", schemeFrom: "2028-06-11" });
+  assert.deepEqual([pdfs().length, (await scheme(s.as)).status, (await get(`/api/admin/past-paper-open?id=${mine}&of=scheme`, sir2)).status], [before + 2, 403, 200], "both files stay, and only sir can open the scheme");
+  await change({ paper: { url: "https://files.example/new" }, scheme: null, schemeFrom: "" });
+  assert.deepEqual([pdfs().length, (await scheme(s.as)).status, (await open(mine, s.as, `&student=${one}`)).status], [before, 404, 302], "both files went");
+  await change({ paper: { pdf: b64(PDF) } });
+  assert.equal(pdfs().length, before + 1);
+  for (const id of [mine, all]) assert.equal((await post("/api/admin/past-paper-remove", { id }, sir2)).status, 200);
+  assert.deepEqual([pdfs().length, await titles(s.as)], [before, []]);
+  await quizDayOver();
+});
+// June 2028 for a student in Grade 9, and a brother who is in no class
+test("monthly report: the numbers are right, and only that family sees it once it is ready", async () => {
+  await quizDay();
+  write({ classes: Object.fromEntries([6, 7, 8, 9, 10, 11].map((g) => [g, { price: g === 9 ? "2,000" : "" }])) });
+  let sir = await sirNow();
+  const s = await join("Report Anne", [9]), mate = await join("Report Mate", [9]), other = await join("Report Other", [6]), one = (await s.me()).student.id, two = await sibling(s, "Report Brother"), mateId = (await mate.me()).student.id;
+  const report = async (student = one, more = "") => (await (await get(`/api/admin/report?student=${student}${more}`, sir)).json()).report;
+  const empty = await report();
+  assert.deepEqual([empty.month, empty.classes, empty.marks, empty.homework, empty.payments, empty.ready], ["2028-06", [], [], [], [{ grade: 9, status: "none" }], false]);
+  const done = await setWork(sir, { grade: 9, title: "Done" }), gone = await setWork(sir, { grade: 9, title: "Forgotten" }), later = await setWork(sir, { grade: 9, title: "Later", due: "2028-06-20T18:00" }), july = await setWork(sir, { grade: 9, title: "July", due: "2028-07-01T00:00" });
+  assert.equal((await sendWork(s, done, { student: one })).status, 200);
+  await markWork(sir, done, one, 15);
+  const quiz = await saveQuiz(sir, { grade: 9, title: "Missed quiz", publish: true });
+  const paper = async (name, date, mark) => (await (await post("/api/admin/paper", { grade: 9, name, date, total: 50, marks: [{ student: one, mark }, { student: mateId, mark: 49 }] }, sir)).json()).id;
+  const papers = [await paper("Test A", "2028-06-05", 40), await paper("Test B", "2028-06-06", "absent"), await paper("May test", "2028-05-31", 10)];
+  const db = new DatabaseSync(path.join(dir, "data", "site.db")), attend = (student, iso) => db.prepare("INSERT INTO attendance VALUES (?, 9, ?, ?)").run(student, Date.parse(iso), iso);
+  // Before Anne enrolled, one she joined, one only her classmate joined, and the first class of July in Sri Lanka
+  attend(mateId, "2028-06-02T10:30:00Z");
+  attend(one, "2028-06-07T05:00:00Z");
+  attend(mateId, "2028-06-07T05:00:00Z");
+  attend(mateId, "2028-06-07T10:00:00Z");
+  attend(one, "2028-06-30T18:30:00Z");
+  db.close();
+  assert.deepEqual((await report()).homework.map((h) => h.name), ["Done"], "homework that is not due yet is not missed");
+  on("2028-06-07T12:30:00Z");
+  const r = await report();
+  assert.deepEqual(r.classes.map((c) => c.joined), [true, false]);
+  assert.deepEqual(r.marks.map((m) => [m.name, m.mark, m.total]), [["Test A", 40, 50], ["Test B", null, 50], ["Missed quiz", null, null]]);
+  assert.deepEqual(r.homework.map((h) => [h.name, h.state, h.mark]), [["Done", "sent", 15], ["Forgotten", "missed", null]]);
+  assert.equal(JSON.stringify(r).includes("49"), false, "nothing about the classmate");
+  assert.deepEqual([(await report(two)).grades, (await report(two)).homework], [[], []], "the brother has his own");
+  // Private until it is ready
+  const see = (as, student = one, more = "") => get(`/api/report?student=${student}${more}`, as), save = (more = {}, as = sir) => post("/api/admin/report", { student: one, month: "2028-06", comment: "Good <b>work</b>", ready: false, ...more }, as);
+  assert.equal((await save()).status, 200);
+  assert.deepEqual([(await see(s.as)).status, (await see(s.as, one, "&month=2028-06")).status, (await s.me()).reports], [404, 404, []], "a draft stays with sir");
+  for (const bad of [{ student: 999999 }, { month: "2028-07" }, { month: "2028-05" }, { month: "x" }, { comment: "x".repeat(401) }, { comment: 5 }, { ready: 1 }]) assert.ok([400, 404].includes((await save(bad)).status), JSON.stringify(bad).slice(0, 40));
+  assert.equal((await save({ ready: true }, s.as)).status, 401);
+  assert.equal((await save({ ready: true }, { ...sir, Origin: "https://evil.example" })).status, 403);
+  assert.equal((await save({ ready: true })).status, 200);
+  const got = await (await see(s.as)).json();
+  assert.deepEqual([got.months, got.report.comment, got.report.classes.length, got.phone], [["2028-06"], "Good <b>work</b>", 2, undefined]);
+  assert.deepEqual((await meAs(s, one)).reports, ["2028-06"]);
+  assert.deepEqual([(await see({})).status, (await see(other.as)).status, (await see(mate.as)).status, (await see(s.as, two)).status, (await see(mate.as, mateId)).status, (await see(s.as, one, "&month=2028-05")).status], [401, 403, 403, 404, 404, 404]);
+  // The next month starts clean, and June stays
+  on("2028-07-02T04:00:00Z");
+  sir = await sirNow();
+  const next = await (await get(`/api/admin/report?student=${one}`, sir)).json();
+  assert.deepEqual([next.months, next.report.ready, next.report.classes.length, next.report.homework.map((h) => h.name)], [["2028-07", "2028-06"], false, 1, ["July"]]);
+  assert.deepEqual((await report(one, "&month=2028-06")).homework.map((h) => h.name), ["Done", "Forgotten", "Later"]);
+  assert.equal((await save({ ready: false })).status, 200);
+  assert.equal((await see(s.as)).status, 404, "sir can take it back");
+  await save({ ready: true });
+  await post("/api/admin/remove", { id: one }, sir);
+  const after = new DatabaseSync(path.join(dir, "data", "site.db"));
+  assert.equal(after.prepare("SELECT COUNT(*) AS n FROM reports WHERE student = ?").get(one).n, 0, "deleted with the student");
+  after.close();
+  for (const id of [done, gone, later, july]) await post("/api/admin/homework-remove", { id }, sir);
+  for (const id of papers) await post("/api/admin/paper-remove", { id }, sir);
+  await post("/api/admin/quiz-remove", { id: quiz }, sir);
+  await quizDayOver();
+});
+test("monthly report: a slip is being checked, then the fee is paid", async () => {
+  write({});
+  const s = await join("Report Payer"), id = (await s.me()).student.id, m = await month();
+  const status = async () => (await (await get(`/api/admin/report?student=${id}&month=${m}`, auth)).json()).report.payments;
+  assert.deepEqual(await status(), [{ grade: 8, status: "none" }]);
+  const { url } = await (await post("/api/pay/bank", { grade: 8, month: m, slip: PNG }, s.as)).json(), order = new URL(url, base).searchParams.get("order");
+  assert.deepEqual(await status(), [{ grade: 8, status: "review" }]);
+  await post("/api/admin/decide", { id: order, paid: true }, auth);
+  assert.deepEqual(await status(), [{ grade: 8, status: "paid" }]);
 });
 test("simple maths: fractions, powers, roots, degrees and pi", async () => {
   const { tree } = new Function(`${await (await get("/quiz-tools.js")).text()};return QuizTools`)();

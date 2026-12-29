@@ -1,4 +1,4 @@
-// Serves the website: student accounts, enrolling, class fees by card (payments.lk) or bank slip, homework, questions, and sir's page.
+// Serves the website: student accounts, enrolling, class fees by card (payments.lk) or bank slip, homework, questions, past papers, monthly reports, and sir's page.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -187,6 +187,16 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     CREATE TABLE IF NOT EXISTS asks (
       id INTEGER PRIMARY KEY, created INTEGER NOT NULL, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL,
       text TEXT NOT NULL, photo TEXT, bytes INTEGER NOT NULL, answer TEXT, picture TEXT, answered INTEGER, shared TEXT
+    );
+    -- A past paper to download ("papers" above are the class tests). grades and lessons are JSON lists. The paper is a file or a url, and so is the
+    -- marking scheme, if there is one. scheme_from is the first day students see it, or empty. enrolled is 1 when only students of those grades see the paper.
+    CREATE TABLE IF NOT EXISTS past_papers (
+      id INTEGER PRIMARY KEY, created TEXT NOT NULL, title TEXT NOT NULL, year INTEGER NOT NULL, term TEXT NOT NULL, grades TEXT NOT NULL, lessons TEXT NOT NULL,
+      file TEXT, url TEXT, scheme_file TEXT, scheme_url TEXT, scheme_from TEXT NOT NULL, enrolled INTEGER NOT NULL
+    );
+    -- What sir added to a student's report for one month. The numbers in it are read fresh each time. The family sees it only when ready is 1.
+    CREATE TABLE IF NOT EXISTS reports (
+      student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, month TEXT NOT NULL, comment TEXT NOT NULL, ready INTEGER NOT NULL, PRIMARY KEY (student, month)
     );
     CREATE INDEX IF NOT EXISTS by_asker ON asks (student);
     CREATE INDEX IF NOT EXISTS by_marked ON marks (student);
@@ -412,6 +422,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     return s;
   };
   const studentIn = (req, url) => student(req, url.searchParams.has("student") ? Number(url.searchParams.get("student")) : null);
+  // Any student, for sir's page only
+  const person = (id) => {
+    const s = db.prepare("SELECT * FROM people WHERE id = ?").get(Number(id) || 0);
+    if (!s) throw new Refuse(404, "We could not find that student.");
+    return s;
+  };
   const personOf = (input) => {
     const age = Number(input.age);
     const person = { name: text(input.name, 2, 80, "Write the student's name."), town: text(input.town, 2, 60, "Write your town."), age };
@@ -710,19 +726,19 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (photos.length && input.pdf) throw new Refuse(400, "Add photos or a PDF, not both.");
     return input.pdf ? [pdfFrom(input.pdf)] : photos.map(photoFrom);
   };
-  const dropFiles = (names) => {
+  const dropFiles = (names, dir = workDir) => {
     for (const name of names) {
       if (!name) continue;
-      try { fs.rmSync(path.join(workDir, name), { force: true }); } catch (e) { log.error(`Could not delete data/work/${name}: ${e.code}`); }
+      try { fs.rmSync(path.join(dir, name), { force: true }); } catch (e) { log.error(`Could not delete data/${path.basename(dir)}/${name}: ${e.code}`); }
     }
   };
   // Writes the files, then runs save(names). If anything fails, no file is left behind.
-  const keepFiles = (files, save) => {
+  const keepFiles = (files, save, dir = workDir) => {
     const names = files.map((f) => `${randomBytes(16).toString("hex")}.${f.type}`);
     try {
-      files.forEach((f, i) => fs.writeFileSync(path.join(workDir, names[i]), f.data, { mode: 0o600 }));
+      files.forEach((f, i) => fs.writeFileSync(path.join(dir, names[i]), f.data, { mode: 0o600 }));
       return save(names);
-    } catch (e) { dropFiles(names); throw e; }
+    } catch (e) { dropFiles(names, dir); throw e; }
   };
   const sendWork = (res, name, title) => {
     const type = /^[0-9a-f]{32}\.(jpg|png|pdf)$/.exec(name || "")?.[1];
@@ -796,6 +812,61 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     ...db.prepare("SELECT id FROM papers WHERE grade = ?").all(grade).map((p) => testOf("paper", p.id)),
     ...db.prepare("SELECT id FROM homework h WHERE grade = ? AND EXISTS (SELECT 1 FROM handins WHERE homework = h.id AND mark IS NOT NULL)").all(grade).map((h) => testOf("homework", h.id))
   ].sort((a, b) => b.test.date.localeCompare(a.test.date) || b.test.id - a.test.id);
+
+  // Past papers
+  const pastPaper = (id) => {
+    const p = db.prepare("SELECT * FROM past_papers WHERE id = ?").get(Number(id) || 0);
+    if (!p) throw new Refuse(404, "We could not find that paper.");
+    return { ...p, grades: JSON.parse(p.grades), lessons: JSON.parse(p.lessons) };
+  };
+  const pastPapers = () => db.prepare("SELECT id FROM past_papers ORDER BY year DESC, id DESC").all().map((p) => pastPaper(p.id));
+  const hasScheme = (p) => Boolean(p.scheme_file || p.scheme_url);
+  const schemeOpen = (p) => hasScheme(p) && dateOf(clock()) >= p.scheme_from;
+  // s is empty for a visitor who is not logged in
+  const maySeePaper = (s, p) => !p.enrolled || Boolean(s && p.grades.some((g) => isIn(s, g)));
+  const paperReader = (req, url) => (household(req).chosen ? studentIn(req, url) : null);
+  const openPaper = (res, p, scheme) => openMaterial(res, scheme ? { file: p.scheme_file, url: p.scheme_url, title: `${p.title} marking scheme` } : p);
+  // { url } or { pdf } from sir's form
+  const sourceFrom = (value) => {
+    if (!value || typeof value !== "object" || !value.url === !value.pdf) throw new Refuse(400, "Add a link or a PDF, one of them.");
+    return value.url ? { url: httpsLink(value.url) } : pdfFrom(value.pdf);
+  };
+
+  // Monthly reports. A month is like 2027-01, by the date in Sri Lanka.
+  const monthAfter = (month, add = 1) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + add, 1)).toISOString().slice(0, 7); };
+  // From the month the student joined the site up to this one, newest first
+  const reportMonths = (s) => {
+    const first = dateOf(Date.parse(s.created)).slice(0, 7), list = [dateOf(clock()).slice(0, 7)];
+    while (list.at(-1) > first) list.push(monthAfter(list.at(-1), -1));
+    return list;
+  };
+  const readyMonths = (s) => db.prepare("SELECT month FROM reports WHERE student = ? AND ready = 1 ORDER BY month DESC").all(s.id).map((r) => r.month);
+  // One student's month. What was missed counts only if the student was in that class by then, and only once it is over.
+  const reportOf = (s, month) => {
+    finishLate();
+    const d = details(), t = clock(), from = at(`${month}-01`, 0), to = at(`${monthAfter(month)}-01`, 0);
+    const since = new Map(db.prepare("SELECT grade, created FROM enrolments WHERE student = ?").all(s.id).map((e) => [e.grade, Date.parse(e.created)]));
+    const wasIn = (grade, ms) => since.has(grade) && since.get(grade) <= ms;
+    // The classes that were held are the ones at least one student joined
+    const classes = db.prepare("SELECT grade, starts, MAX(student = ?) AS joined FROM attendance WHERE starts >= ? AND starts < ? GROUP BY grade, starts ORDER BY starts").all(s.id, from, to)
+      .filter((c) => c.joined || (wasIn(c.grade, c.starts) && coming(d, c.grade).held[0]?.startsAt !== c.starts)).map((c) => ({ grade: c.grade, date: dateOf(c.starts), joined: Boolean(c.joined) }));
+    const quizzes = db.prepare("SELECT q.grade, q.title AS name, q.closes, a.submitted, a.score AS mark, a.total FROM quizzes q LEFT JOIN attempts a ON a.quiz = q.id AND a.student = ? WHERE q.status = 'published' AND COALESCE(a.submitted, q.closes) >= ? AND COALESCE(a.submitted, q.closes) < ?").all(s.id, from, to)
+      .filter((q) => q.submitted !== null || (q.closes <= t && wasIn(q.grade, q.closes))).map(({ closes, submitted, ...q }) => ({ kind: "quiz", ...q, date: dateOf(submitted ?? closes) }));
+    const papers = db.prepare("SELECT 'paper' AS kind, p.grade, p.name, m.mark, p.total, p.date FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ? AND substr(p.date, 1, 7) = ?").all(s.id, month);
+    const homework = db.prepare("SELECT h.grade, h.title AS name, h.due, h.total, w.sent, w.mark FROM homework h LEFT JOIN handins w ON w.homework = h.id AND w.student = ? WHERE h.due >= ? AND h.due < ? ORDER BY h.due").all(s.id, from, to)
+      .filter((h) => h.sent !== null || (h.due <= t && wasIn(h.grade, h.due))).map(({ due, sent, ...h }) => ({ ...h, date: dateOf(due), state: sent === null ? "missed" : sent >= due ? "late" : "sent" }));
+    const orders = counted.all(s.id, mode).filter((o) => o.kind === "fee" && o.month === month);
+    const payments = Object.keys(d.classes).map(Number).map((grade) => {
+      const mine = orders.filter((o) => o.grade === grade).map((o) => o.status);
+      return { grade, status: mine.includes("paid") ? "paid" : mine.length ? "review" : wasIn(grade, to - 1) && cents(d.classes[grade].price) ? "none" : "" };
+    }).filter((p) => p.status);
+    const mine = db.prepare("SELECT comment, ready FROM reports WHERE student = ? AND month = ?").get(s.id, month);
+    return {
+      student: { id: s.id, name: s.name }, month, until: dateOf(Math.min(t, to - 1)),
+      grades: [...new Set([...classes, ...quizzes, ...papers, ...homework, ...payments].map((x) => x.grade).concat([...since.keys()].filter((g) => wasIn(g, to - 1))))].sort((a, b) => a - b),
+      classes, marks: [...quizzes, ...papers].sort((a, b) => a.date.localeCompare(b.date)), homework, payments, comment: mine?.comment || "", ready: Boolean(mine?.ready)
+    };
+  };
 
   // The price is always ours, never the browser's.
   const newOrder = (s, input, method, status, slip) => {
@@ -884,6 +955,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
         student: { id: s.id, name: s.name, town: s.town, age: s.age, phone: s.phone },
         grades,
         payments: counted.all(s.id, mode),
+        reports: readyMonths(s),
         feeDue: feeDue(d, s)
       });
     },
@@ -1074,6 +1146,28 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const homework = db.prepare("SELECT 'homework' AS kind, h.id, h.grade, h.title AS name, w.sent, w.mark, h.total FROM handins w JOIN homework h ON h.id = w.homework WHERE w.student = ? AND w.mark IS NOT NULL").all(s.id).map(({ sent, ...h }) => ({ ...h, date: dateOf(sent) }));
       send(res, 200, { student: { id: s.id, name: s.name }, marks: [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
     },
+    // Past papers. A visitor gets only the ones for everyone. A hidden marking scheme is not sent, only the day it opens.
+    "GET /api/papers": (req, res, url) => {
+      const s = paperReader(req, url);
+      send(res, 200, {
+        student: s && { id: s.id, name: s.name },
+        papers: pastPapers().filter((p) => maySeePaper(s, p)).map((p) => ({ id: p.id, title: p.title, year: p.year, term: p.term, grades: p.grades, lessons: p.lessons, pdf: Boolean(p.file), scheme: !hasScheme(p) ? null : schemeOpen(p) ? { open: true, pdf: Boolean(p.scheme_file) } : { open: false, from: p.scheme_from } }))
+      });
+    },
+    "GET /api/papers/open": (req, res, url) => {
+      const s = paperReader(req, url), p = pastPaper(url.searchParams.get("id")), scheme = url.searchParams.get("of") === "scheme";
+      if (!maySeePaper(s, p)) throw s ? new Refuse(403, "Enrol in that class first.") : new Refuse(401, "Please log in first.");
+      if (scheme && !hasScheme(p)) throw new Refuse(404, "There is no marking scheme.");
+      if (scheme && !schemeOpen(p)) throw new Refuse(403, "The marking scheme is not open yet.");
+      openPaper(res, p, scheme);
+    },
+    // A report is given only to that student's family, and only after sir marks it ready
+    "GET /api/report": (req, res, url) => {
+      const s = studentIn(req, url), months = readyMonths(s), month = url.searchParams.get("month") || months[0];
+      if (!months.length) throw new Refuse(404, "There is no report yet. It shows here when sir has finished it.");
+      if (!months.includes(month)) throw new Refuse(404, "There is no report for that month.");
+      send(res, 200, { months, report: reportOf(s, month) });
+    },
     "POST /api/leave": async (req, res) => {
       sameSite(req);
       student(req);
@@ -1242,13 +1336,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     // For a detail that is wrong. The number belongs to the whole family. Payment records keep what they were made with.
     "POST /api/admin/student": async (req, res) => {
       sameSite(req);
-      const input = await json(req), person = personOf(input), phone = phoneOf(input.phone);
-      const s = db.prepare("SELECT * FROM people WHERE id = ?").get(Number(input.id) || 0);
-      if (!s) throw new Refuse(404, "We could not find that student.");
+      const input = await json(req), fixed = personOf(input), phone = phoneOf(input.phone), s = person(input.id);
       const other = byPhone.get(phone);
       if (other && other.id !== s.family) throw new Refuse(409, "Another account already uses that number.");
       db.prepare("UPDATE families SET phone = ? WHERE id = ?").run(phone, s.family);
-      db.prepare("UPDATE students SET name = ?, town = ?, age = ? WHERE id = ?").run(person.name, person.town, person.age, s.id);
+      db.prepare("UPDATE students SET name = ?, town = ?, age = ? WHERE id = ?").run(fixed.name, fixed.town, fixed.age, s.id);
       send(res, 200, { ok: true });
     },
     // For a forgotten password, one for the whole family: sir gets a new one to send, and old logins stop working.
@@ -1593,6 +1685,65 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/admin/question-photo": (req, res, url) => {
       const q = askOf(url.searchParams.get("id")), answer = url.searchParams.get("of") === "answer";
       sendWork(res, answer ? q.picture : q.photo, answer ? "Answer" : "Question");
+    },
+
+    "GET /api/admin/past-papers": (req, res) => {
+      send(res, 200, { today: dateOf(clock()), papers: pastPapers().map(({ file, url, scheme_file, scheme_url, scheme_from, enrolled, created, ...p }) => ({ ...p, pdf: Boolean(file), url: url || "", scheme: scheme_file ? "pdf" : scheme_url ? "link" : "", schemeUrl: scheme_url || "", schemeFrom: scheme_from, enrolled: Boolean(enrolled) })) });
+    },
+    // Adds or changes a paper. paper and scheme are { url } or { pdf }. Left out, the old one stays. scheme: null takes it away.
+    "POST /api/admin/past-paper": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, 2 * PDF_LIMIT * 1.4 + 20_000, "10 MB"), old = input.id === undefined || input.id === null ? null : pastPaper(input.id), d = details();
+      const title = typed(input.title, 100, "title").toWellFormed(), year = input.year, last = Number(dateOf(clock()).slice(0, 4)) + 1;
+      if (!title) throw new Refuse(400, "Write a title.");
+      if (!Number.isInteger(year) || year < 1980 || year > last) throw new Refuse(400, `Write the year, from 1980 to ${last}.`);
+      if (!["1", "2", "3", "ol"].includes(input.term)) throw new Refuse(400, "Choose the term, or O/L.");
+      if (!Array.isArray(input.grades) || !input.grades.length) throw new Refuse(400, "Tick at least one grade.");
+      const grades = [...new Set(input.grades.map((g) => gradeOf(g, d)))].sort((a, b) => a - b);
+      if (!Array.isArray(input.lessons) || input.lessons.length > 20) throw new Refuse(400, "Write up to 20 lesson names.");
+      const lessons = [...new Map(input.lessons.map((l) => typed(l, 60, "lesson names").toWellFormed()).filter(Boolean).map((l) => [l.toLowerCase(), l])).values()];
+      if (typeof input.enrolled !== "boolean") throw new Refuse(400, "Choose who can see the paper.");
+      if (!old && input.paper === undefined) throw new Refuse(400, "Add the paper as a link or a PDF.");
+      const paper = input.paper === undefined ? null : sourceFrom(input.paper), scheme = input.scheme === undefined || input.scheme === null ? null : sourceFrom(input.scheme);
+      const from = input.schemeFrom ? realDate(input.schemeFrom) : "";
+      if (input.schemeFrom && !from) throw new Refuse(400, "Check the date for the marking scheme.");
+      const files = [paper, scheme].filter((x) => x?.data);
+      const id = keepFiles(files, (names) => {
+        const place = (x, file, url) => (x ? [x.data ? names[files.indexOf(x)] : null, x.url ?? null] : [file ?? null, url ?? null]);
+        const values = [title, year, input.term, JSON.stringify(grades), JSON.stringify(lessons), ...place(paper, old?.file, old?.url), ...(input.scheme === null ? [null, null] : place(scheme, old?.scheme_file, old?.scheme_url)), from, Number(input.enrolled)];
+        if (!old) return Number(db.prepare("INSERT INTO past_papers (title, year, term, grades, lessons, file, url, scheme_file, scheme_url, scheme_from, enrolled, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...values, now()).lastInsertRowid);
+        db.prepare("UPDATE past_papers SET title = ?, year = ?, term = ?, grades = ?, lessons = ?, file = ?, url = ?, scheme_file = ?, scheme_url = ?, scheme_from = ?, enrolled = ? WHERE id = ?").run(...values, old.id);
+        return old.id;
+      }, fileDir);
+      if (old) dropFiles([paper && old.file, input.scheme !== undefined && old.scheme_file], fileDir);
+      send(res, 200, { id });
+    },
+    "POST /api/admin/past-paper-remove": async (req, res) => {
+      sameSite(req);
+      const p = pastPaper((await json(req)).id);
+      db.prepare("DELETE FROM past_papers WHERE id = ?").run(p.id);
+      dropFiles([p.file, p.scheme_file], fileDir);
+      send(res, 200, { ok: true });
+    },
+    "GET /api/admin/past-paper-open": (req, res, url) => {
+      const p = pastPaper(url.searchParams.get("id")), scheme = url.searchParams.get("of") === "scheme";
+      if (scheme && !hasScheme(p)) throw new Refuse(404, "There is no marking scheme.");
+      openPaper(res, p, scheme);
+    },
+
+    // One student's report for a month, ready or not
+    "GET /api/admin/report": (req, res, url) => {
+      const s = person(url.searchParams.get("student")), months = reportMonths(s), month = url.searchParams.get("month") || months[0];
+      if (!months.includes(month)) throw new Refuse(400, "Pick a month.");
+      send(res, 200, { months, phone: s.phone, report: reportOf(s, month) });
+    },
+    "POST /api/admin/report": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), s = person(input.student), comment = lines(input.comment, 400, "comment");
+      if (!reportMonths(s).includes(input.month)) throw new Refuse(400, "Pick a month.");
+      if (typeof input.ready !== "boolean") throw new Refuse(400, "Choose if the family can see it.");
+      db.prepare("INSERT INTO reports VALUES (?, ?, ?, ?) ON CONFLICT (student, month) DO UPDATE SET comment = excluded.comment, ready = excluded.ready").run(s.id, input.month, comment, Number(input.ready));
+      send(res, 200, { report: reportOf(s, input.month) });
     },
 
     "GET /api/admin/students.csv": (req, res) => {

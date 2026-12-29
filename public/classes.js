@@ -159,9 +159,12 @@
     try { sessionStorage.removeItem("grade"); } catch { /* storage is off */ }
     ahead = me.now - Date.now();
     $("#hello").textContent = `Hello, ${me.student.name}`;
-    $("#logout").hidden = $("#marks-link").hidden = $("#questions-link").hidden = false;
+    $("#logout").hidden = $("#marks-link").hidden = $("#questions-link").hidden = $("#papers-link").hidden = false;
     $("#questions-link").href = `questions.html?student=${me.student.id}`;
     $("#marks-link").href = `marks.html?student=${me.student.id}`;
+    $("#papers-link").href = `papers.html?student=${me.student.id}`;
+    $("#report-link").href = `report.html?student=${me.student.id}`;
+    $("#report-link").hidden = !me.reports.length;
     drawFamily();
 
     $("#notices").replaceChildren(...me.notices.map((n) => {

@@ -63,7 +63,7 @@
 .edit textarea { min-height: 100px; resize: vertical; }
 .edit .wide { grid-column: 1 / -1; }
 .edit .check { grid-column: 1 / -1; display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 10px; }
-.edit .check input { width: 22px; min-height: 22px; margin: 0; }
+.edit .check input { flex: none; width: 22px; min-height: 22px; margin: 0; }
 
 /* On a phone the menu is at the bottom, under the thumb */
 @media (max-width: 860px) {
@@ -79,6 +79,13 @@
   .filters label { flex: 1 1 140px; }
   .filters select, .filters input { width: 100%; }
 }
+/* Papers and monthly reports */
+:is([data-page="papers"], [data-page="students"]) .top h2 { margin: 0; }
+.edit .ticks { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.edit .ticks .check { min-height: 44px; }
+#student-report .screen + p { margin-top: 12px; color: var(--soft); }
+.admin .panel.report h2 { margin: 0; }
+
 #students .edit { flex: 1 1 100%; padding: 8px 0 0; }
 .foot { margin-top: 64px; }
 

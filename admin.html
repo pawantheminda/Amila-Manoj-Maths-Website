@@ -20,6 +20,7 @@
     <a href="#/questions"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4 H21 V17 H12 L7 21 V17 H3 Z M9.5 8.8 C9.5 6 14.5 6 14.5 8.8 C14.5 10.6 12 10.4 12 12 M12 14.2 V14.4"></path></svg>Questions</a>
     <a href="#/quizzes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3 H19 V21 H5 Z M8.5 8.5 L10 10 L12.5 7 M15 9 H16 M8.5 15 L10 16.5 L12.5 13.5 M15 15.5 H16"></path></svg>Quizzes</a>
     <a href="#/marks"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20 H21 M6 20 V12 M11 20 V5 M16 20 V9"></path></svg>Marks</a>
+    <a href="#/papers"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3 H14 L19 8 V21 H5 Z M14 3 V8 H19 M12 11 V17 M9.5 14.8 L12 17.3 L14.5 14.8"></path></svg>Papers</a>
     <a href="#/students"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 11 A3.5 3.5 0 1 0 9 4 A3.5 3.5 0 0 0 9 11 Z M2.5 20 C2.5 12.5 15.5 12.5 15.5 20 M15.5 4.5 A3.5 3.5 0 0 1 15.5 11 M18 14.5 C20.5 15.5 21.5 17.5 21.5 20"></path></svg>Students</a>
     <a href="#/settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7 H13 M19 7 H21 M3 17 H5 M11 17 H21 M16 10 A3 3 0 1 0 16 4 A3 3 0 0 0 16 10 Z M8 20 A3 3 0 1 0 8 14 A3 3 0 0 0 8 20 Z"></path></svg>Settings</a>
   </nav>
@@ -163,7 +164,21 @@
     <ul class="rows" id="tests"></ul>
   </section>
 
+  <section data-page="papers" hidden>
+    <div id="past-lists">
+      <div class="top"><h1 tabindex="-1">Papers</h1><button class="yes" id="past-new" type="button">New paper</button></div>
+      <p>Past papers for students to download. Anyone who has a link can still share it, so use a PDF for papers that are only for enrolled students.</p>
+      <div class="filters"><label>Grade <select id="past-grade"><option value="">All grades</option></select></label></div>
+      <ul class="rows" id="pasts"></ul>
+    </div>
+    <div id="past-edit" hidden>
+      <div class="top"><h2 id="past-title" tabindex="-1">New paper</h2><button id="past-back" type="button">Close</button></div>
+      <form id="past-form" class="edit box" novalidate></form>
+    </div>
+  </section>
+
   <section data-page="students" hidden>
+    <div id="student-lists">
     <div class="top"><h1 tabindex="-1">Students</h1><a class="get" href="/api/admin/students.csv" download>Download students (CSV)</a></div>
     <div class="filters">
       <label>Find <input id="find" type="search" placeholder="Name, town or number"></label>
@@ -171,6 +186,15 @@
     </div>
     <p class="sum" id="count" aria-live="polite"></p>
     <ul class="rows" id="students"></ul>
+    </div>
+    <div id="student-report" hidden>
+      <div class="top screen"><h2 id="report-title" tabindex="-1">Monthly report</h2><button id="report-back" type="button">Close</button></div>
+      <div class="filters screen"><label>Month <select id="report-month"></select></label></div>
+      <form id="report-form" class="edit box screen" novalidate></form>
+      <div class="acts after screen"><button id="report-print" type="button">Print or save as PDF</button><span id="report-chat"></span></div>
+      <p class="screen">WhatsApp opens with a short summary already written. Nothing is sent until you press send there.</p>
+      <div id="report"></div>
+    </div>
   </section>
 
   <section data-page="settings" hidden>
@@ -191,8 +215,11 @@
 </main>
 <script src="/quiz-tools.js"></script>
 <script src="/photo-tools.js"></script>
+<script src="/report-tools.js"></script>
 <script src="/admin.js"></script>
 <script src="/admin-tests.js"></script>
 <script src="/admin-work.js"></script>
+<script src="/admin-papers.js"></script>
+<script src="/admin-report.js"></script>
 </body>
 </html>

@@ -25,15 +25,19 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
-| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Students, Settings |
+| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Papers, Students, Settings |
 | `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
 | `public/admin-work.js` | The Homework and Questions parts of sir's page |
+| `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly report under Students |
+| `public/papers.html` | Past papers with search and filters. Anyone can open it |
+| `public/report.html` | A student's monthly reports, for the family |
+| `public/report-tools.js` | Draws the report and writes the WhatsApp summary, for the family and sir |
 | `public/homework.html`, `public/questions.html` | A student's homework, and their questions to sir |
 | `public/photo-tools.js` | Makes photos smaller before sending, for students and sir |
 | `public/quiz.html`, `public/marks.html` | A student's quiz, and their marks with a graph |
 | `public/quiz-tools.js` | Draws questions and simple maths, for students and sir |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
-| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs (`data/files`), quiz pictures (`data/pictures`), homework and question photos (`data/work`) and what sir saved on `/admin` |
+| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs of tutes and past papers (`data/files`), quiz pictures (`data/pictures`), homework and question photos (`data/work`) and what sir saved on `/admin` |
 
 ## Sir's page
 
@@ -48,7 +52,8 @@ The menu is on the left, or at the bottom on a phone.
 | Questions | Answers students' questions, shares an answer with the grade |
 | Quizzes | Makes, previews, publishes and copies quizzes |
 | Marks | Sees quiz and homework marks, adds marks of paper tests, downloads marks |
-| Students | Finds students, gives new passwords, downloads the list |
+| Papers | Adds past papers and marking schemes |
+| Students | Finds students, makes monthly reports, gives new passwords, downloads the list |
 | Settings | Contact and bank, enrolment fee, login details, backup |
 
 - **Cancel or move a class** changes one date for one grade. The student's countdown and Zoom button follow it, and the next week is normal again. **Back to normal** undoes it. The weekly time on the home page does not change.
@@ -100,6 +105,27 @@ The buttons above the questions type these signs too.
 - Once a student has started, only the title can change, and the quiz can close later. After it closes nothing can change. Use **Copy** to use it again or for another grade.
 - Under **Marks**, quiz marks come by themselves. **Add a paper test** is for marks on paper. Leave a mark empty if it is not marked yet, or tick **Absent**. Absent students are not in the average.
 - Students see only their own marks, under **Marks** on the My classes page.
+
+## Past papers
+
+1. Under **Papers**, press **New paper**. Write the title, year and lesson names, choose the term or O/L, and tick the grades.
+2. Add the paper as a PDF up to 10 MB or an https link. A marking scheme can be added the same way, now or later with **Edit**.
+3. **Hide it until** keeps the marking scheme closed until the start of that day in Sri Lanka. Students see only the date.
+4. Choose who sees the paper: students enrolled in one of its grades, or everyone, also without logging in.
+
+Students open **Papers** in the menu. PDFs are in `data/files`, never in `public`, and the server checks every download. After a link opens, a student can still share it, so use a PDF for papers that are only for enrolled students.
+
+## Monthly reports
+
+1. Under **Students**, press **Report** on a student and choose the month.
+2. Write a short comment, tick **Ready** if the family can see it on their page, and press **Save**. Without **Ready**, only sir sees the report.
+3. **Print or save as PDF** opens the print window. **Send on WhatsApp** opens a chat to the family's number with a short summary. Sir presses send.
+
+- The numbers are read fresh each time, so a report that is ready changes when sir marks more homework or a payment comes in.
+- Online classes count only if at least one student pressed the Zoom button. Physical classes are not in the report.
+- Homework is in the month it was due. A quiz is in the month the student finished it, or the month it closed if they did not try.
+- **Not paid on the website** can be wrong if the family paid by hand, because the site does not know about that money.
+- Classes, quizzes and homework from before the student enrolled are left out. If a student leaves a class, only what they did in it stays in the report.
 
 ## Change class details
 
@@ -163,6 +189,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk.
+`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.
