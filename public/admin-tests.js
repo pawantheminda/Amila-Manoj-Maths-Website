@@ -1,6 +1,6 @@
 // Sir's Quizzes and Marks pages. The server checks everything again.
 {
-  const { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64 } = window.adminTools;
+  const { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64, can } = window.adminTools;
   const { draw, when, el } = QuizTools;
   const button = (text, click, cls) => { const b = make("button", text, cls); b.type = "button"; b.onclick = click; return b; };
   const offline = "That did not work. Check your internet and try again.";
@@ -8,6 +8,7 @@
   // List of quizzes
   let quizzes = [], now = 0;
   const loadQuizzes = async () => {
+    if (!can("marks")) return;
     const res = await api("/api/admin/quizzes").catch(() => null);
     if (!res?.ok) { $("#quizzes").replaceChildren(make("li", "Could not load the quizzes. Refresh the page.")); return; }
     ({ quizzes, now } = await res.json());
@@ -246,6 +247,7 @@
   // Marks
   const facts = (t) => (t.count ? `Average ${t.average} out of ${t.total} (${Math.round((t.average / t.total) * 100)}%), highest ${t.highest}, lowest ${t.lowest}. ` : "") + `${count(t.count, "mark")}${t.absent ? `, ${t.absent} ${{ quiz: "did not try", paper: "absent", homework: "did not send" }[t.kind]}` : ""}`;
   const loadTests = async () => {
+    if (!can("marks")) return;
     const grade = $("#marks-grade").value, res = await api(`/api/admin/marks?grade=${grade}`).catch(() => null);
     if (grade !== $("#marks-grade").value) return; // another grade was picked meanwhile
     $("#marks-csv").href = `/api/admin/marks.csv?grade=${grade}`;

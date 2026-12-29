@@ -8,6 +8,7 @@
   const make = (tag, text = "", cls = "") => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
   const wanted = Number(location.hash.match(/^#grade-(\d+)$/)?.[1]);
   let me, options, ahead = 0, timers = [];
+  const qrBox = $("#card");
 
   // Counts down to the class. The link itself stays on the server until the class opens.
   const countdown = (grade) => {
@@ -166,6 +167,8 @@
     $("#report-link").href = `report.html?student=${me.student.id}`;
     $("#report-link").hidden = !me.reports.length;
     drawFamily();
+    if (Number(qrBox.dataset.student) !== me.student.id) { qrBox.open = false; qrBox.lastElementChild.replaceChildren(); qrBox.dataset.student = me.student.id; }
+    qrBox.hidden = false;
 
     $("#notices").replaceChildren(...me.notices.map((n) => {
       const p = make("p", "", "note news");
@@ -185,6 +188,15 @@
     $("#more").hidden = $("#more-text").hidden = !others.length;
     $("#open").replaceChildren(...others.map((g) => card(g, false)));
   };
+
+  // The QR card, drawn when it is opened
+  qrBox.addEventListener("toggle", async () => {
+    const id = me.student.id, box = qrBox.lastElementChild;
+    if (!qrBox.open || box.childElementCount) return;
+    const c = await fetch(`api/card?student=${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (id !== me.student.id) return; // a brother or sister was chosen meanwhile
+    box.replaceChildren(...(c ? [QrTools.card(c, c.site), make("p", "Show this at the class. Do not share a photo of it. If the card is lost, ask sir for a new one.")] : [make("p", "The card did not load. Check your internet and refresh.")]));
+  });
 
   // Brothers and sisters: one button for each, and a form to add one more
   const form = $("#add"), problem = form.querySelector(".problem");

@@ -635,7 +635,7 @@ test("downloads: CSV opens safely in Excel, and the backup is a whole database",
   const p = s.phone, phone = `"${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6)}"`;
   assert.ok(raw.toString().includes(`"'=HYPERLINK(""http://evil.example"",""x"")","'@Galle, South","13",${phone},"Grade 6, Grade 8",`), raw.toString());
   const money = await (await get("/api/admin/payments.csv", auth)).text();
-  assert.match(money, /"'=HYPERLINK[^\r]*"Grade 8","\d{4}-\d\d","2000\.00","Bank transfer","Slip to check","Real"\r\n/);
+  assert.match(money, /"'=HYPERLINK[^\r]*"Grade 8","\d{4}-\d\d","2000\.00","Bank transfer","Slip to check","Real","","",""\r\n/);
   for (const line of [...raw.toString().slice(1).split("\r\n"), ...money.split("\r\n")]) assert.doesNotMatch(line, /(^|,)"\s*[=+@-]/);
   const file = path.join(dir, "restored.db"), backup = await get("/api/admin/backup", auth);
   assert.match(backup.headers.get("content-disposition"), /^attachment; filename="maths-site-backup-/);
@@ -646,9 +646,9 @@ test("downloads: CSV opens safely in Excel, and the backup is a whole database",
   copy.close();
   assert.equal(fs.readdirSync(path.join(dir, "data")).some((f) => f.startsWith("backup")), false, "no copy is left on the server");
 });
-test("admin page: the menu has ten parts, and each part is there", async () => {
+test("admin page: the menu has eleven parts, and each part is there", async () => {
   const html = await (await get("/admin", auth)).text(), menu = html.match(/<nav[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "homework", "questions", "quizzes", "marks", "papers", "students", "settings"]);
+  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "attendance", "homework", "questions", "quizzes", "marks", "papers", "students", "settings"]);
   for (const [, name] of menu.matchAll(/href="#\/(\w+)"/g)) assert.ok(html.includes(`data-page="${name}"`), name);
 });
 // Adds a brother or sister and gives back their id
@@ -774,10 +774,10 @@ test("an older database is backed up, then changed, and nothing is lost", async 
 });
 test("Privacy page: linked at the bottom of every page and beside Create account", async () => {
   const page = async (p, as) => (await get(p, as)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/report.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/report.html", "/checkin.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
   assert.match(await page("/account.html"), />Create account<\/button><a href="privacy\.html"/);
   const text = await page("/privacy.html");
-  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "Monthly reports", "past papers", "the place, the time and the camera", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
+  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "Monthly reports", "past papers", "QR card", "cash", "assistant", "the place, the time and the camera", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
 });
 // A site of its own, so the login of the other tests stays as it is
 const ownSite = async (name) => {
@@ -1343,6 +1343,216 @@ test("monthly report: a slip is being checked, then the fee is paid", async () =
   assert.deepEqual(await status(), [{ grade: 8, status: "review" }]);
   await post("/api/admin/decide", { id: order, paid: true }, auth);
   assert.deepEqual(await status(), [{ grade: 8, status: "paid" }]);
+});
+// Every admin address and the part an assistant needs for it. Anything new in server.js must be put here too.
+const PARTS_OF = {
+  attendance: ["GET attendance", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new"],
+  payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
+  homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
+  questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
+  marks: ["GET quizzes", "GET quiz", "POST quiz", "POST quiz-status", "POST quiz-copy", "POST quiz-remove", "GET picture", "POST picture", "GET marks", "GET mark-sheet", "POST paper", "POST paper-remove", "GET marks.csv"],
+  papers: ["GET past-papers", "POST past-paper", "POST past-paper-remove", "GET past-paper-open"],
+  classes: ["GET schedule", "POST change", "POST change-undo", "GET notices", "POST notice", "POST notice-remove", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
+};
+const SIR_ONLY = ["POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records"];
+const HELPER = { user: "Helper1", password: "green-lamp-42", can: [] };
+// A site of its own with sir logged in, and a quick way to add an assistant and log in as them
+const staffSite = async (name) => {
+  const own = await ownSite(name), sir = (await own.login("sir", PASS)).cookie;
+  const read = (p, c = sir) => fetch(own.at + p, { redirect: "manual", headers: { Cookie: c } });
+  const add = async (more = {}) => (await own.send("/api/admin/assistant", { ...HELPER, ...more }, sir));
+  const all = async () => (await (await read("/api/admin/assistants")).json()).assistants;
+  return { ...own, sir, read, add, all };
+};
+test("assistants: every admin address is refused until sir turns its part on, and sir's own never open", async () => {
+  const { site, send, login, read, add, all } = await staffSite("parts");
+  const every = ADMIN.map(({ method, p }) => `${method} ${p.replace("/api/admin/", "")}`).filter((x) => !["GET /admin", "GET staff.js", "GET waiting"].includes(x));
+  assert.deepEqual([...every].sort(), [...Object.values(PARTS_OF).flat(), ...SIR_ONLY].sort(), "a new admin address must be put in one of these lists");
+  assert.equal((await add()).status, 200);
+  const [{ id, can }] = await all(), as = await login("helper1", HELPER.password);
+  assert.deepEqual([can, as.status], [[], 200], "everything is off at first");
+  const REFUSED = "Sir has not turned this on for you.";
+  // An empty body changes nothing: an address that is open answers with its own error
+  const open = async (route) => { const [method, p] = route.split(" "), res = method === "GET" ? await read(`/api/admin/${p}`, as.cookie) : await send(`/api/admin/${p}`, {}, as.cookie); const text = await res.text(); assert.notEqual(res.status, 401, route); return !(res.status === 403 && text.includes(REFUSED)); };
+  const opened = async () => { const list = []; for (const route of every) if (await open(route)) list.push(route); return list.sort(); };
+  assert.deepEqual(await opened(), []);
+  assert.deepEqual([(await read("/admin", as.cookie)).status, await (await read("/api/admin/waiting", as.cookie)).json(), await (await read("/api/me", as.cookie)).json()], [200, { homework: 0, questions: 0 }, { student: null, teacher: true }]);
+  assert.match(await (await read("/api/admin/staff.js", as.cookie)).text(), /"name":"Helper1","sir":false,"can":\[\]/);
+  assert.equal((await read("/api/admin/unknown", as.cookie)).status, 403);
+  for (const part of Object.keys(PARTS_OF)) {
+    assert.equal((await add({ id, password: "", can: [part] })).status, 200);
+    assert.deepEqual(await opened(), [...PARTS_OF[part]].sort(), part);
+  }
+  await add({ id, password: "", can: Object.keys(PARTS_OF) });
+  assert.deepEqual(await opened(), Object.values(PARTS_OF).flat().sort(), "with everything on, sir's own stay closed");
+  await close(site);
+});
+test("assistants: up to 5, good details only, and turned off at once", async () => {
+  const { own, site, at, send, sir, login, read, add, all } = await staffSite("helpers");
+  for (const bad of [{ user: "ab" }, { user: "two words" }, { user: "0771234567" }, { user: "12345" }, { password: "" }, { password: "short-7" }, { password: "12345678" }, { user: "greenlamp", password: "greenlamp" }, { can: "payments" }, { can: ["settings"] }, { can: ["sir"] }, { active: 1 }]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await add({ user: "SIR" })).status, 409);
+  assert.equal((await send("/api/admin/assistant", HELPER, sir, { Origin: "https://evil.example" })).status, 403);
+  for (let i = 1; i <= 5; i++) assert.equal((await add({ user: `Helper${i}`, can: ["payments"] })).status, 200);
+  assert.equal((await add({ user: "Helper6" })).status, 409);
+  assert.equal((await add({ id: 1, user: "helper2" })).status, 409, "that name is taken");
+  assert.equal((await send("/api/admin/login", { ...NEW, user: "HELPER1" }, sir)).status, 409);
+  const one = await login("Helper1", HELPER.password), two = await login("Helper2", HELPER.password), orders = async (c) => (await read("/api/admin/orders", c)).status;
+  assert.deepEqual([await orders(one.cookie), await orders(two.cookie)], [200, 200]);
+  assert.deepEqual([(await login("Helper1", "wrong-pass-1")).status, (await login("Nobody1", "wrong-pass-1")).status, (await login("Helper1", "wrong-pass-1")).error === (await login("Nobody1", "wrong-pass-1")).error], [401, 401, true]);
+  // Off: logged out at once, cannot log in, and the old login does not come back when it is on again
+  await add({ id: 1, password: "", active: false, can: ["payments"] });
+  assert.deepEqual([await orders(one.cookie), await orders(two.cookie), (await login("Helper1", HELPER.password)).status, (await read("/admin", one.cookie)).status], [401, 200, 401, 302]);
+  await add({ id: 1, password: "", active: true, can: ["payments"] });
+  assert.equal(await orders(one.cookie), 401);
+  const back = await login("Helper1", HELPER.password);
+  assert.equal(await orders(back.cookie), 200);
+  await add({ id: 1, password: "other-lamp-43", can: ["payments"] });
+  assert.deepEqual([await orders(back.cookie), (await login("Helper1", HELPER.password)).status, (await login("Helper1", "other-lamp-43")).status], [401, 401, 200], "a new password logs them out");
+  // Sir changing his own login leaves the assistants alone
+  assert.equal((await send("/api/admin/login", NEW, sir)).status, 200);
+  assert.deepEqual([await orders(two.cookie), await orders(sir)], [200, 200]);
+  assert.equal((await send("/api/admin/assistant-remove", { id: 2 }, sir)).status, 200);
+  assert.deepEqual([await orders(two.cookie), (await all()).length], [401, 4]);
+  assert.equal(JSON.stringify(await all()).includes("password"), false);
+  for (const f of ["site.db", "site.db-wal"]) if (fs.existsSync(path.join(own.DATA_DIR, f))) assert.equal(fs.readFileSync(path.join(own.DATA_DIR, f)).includes(HELPER.password), false);
+  assert.equal(/Helper/.test(await (await fetch(at + "/details.js")).text()), false);
+  for (let i = 0; i < 10; i++) await login("Helper3", "guess-guess");
+  assert.equal((await login("Helper3", HELPER.password)).status, 429, "guessing is slowed down");
+  await close(site);
+});
+test("assistants: only sir changes prices, and contact, bank and settings are not sent", async () => {
+  const { site, send, login, read, add } = await staffSite("prices");
+  await add({ can: ["classes"] });
+  const { cookie } = await login("Helper1", HELPER.password);
+  assert.deepEqual(Object.keys(await (await read("/api/admin/details", cookie)).json()), ["classes"]);
+  const res = await send("/api/admin/class", { ...CLASS, start: "17:00", price: "10" }, cookie);
+  assert.deepEqual([res.status, (await res.json()).price], [200, "2,000"]);
+  await close(site);
+});
+test("cash: counts as paid everywhere, once, and is cancelled with a reason", async () => {
+  write({});
+  env.TRUST_PROXY = "1";
+  on("2028-09-10T04:00:00Z");
+  const sir = await sirNow(), s = await join("Cash Kid"), id = (await s.me()).student.id, away = await join("Cash Away", [6]);
+  const pay = (more = {}, as = sir) => post("/api/admin/cash", { student: id, grade: 8, month: "2028-09", amount: "1,500", date: "2028-09-09", ...more }, as);
+  for (const bad of [{ grade: 6 }, { grade: 12 }, { student: (await away.me()).student.id }, { month: "2028-13" }, { month: "2020-01" }, { amount: "" }, { amount: "5" }, { amount: "-2000" }, { amount: "200000" }, { amount: 2000 }, { date: "2028-09-11" }, { date: "2028-02-31" }, { date: "" }, { date: "2020-01-01" }]) assert.equal((await pay(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await pay({ student: 999999 })).status, 404);
+  assert.deepEqual([(await pay({}, s.as)).status, (await pay({}, { ...sir, Origin: "https://evil.example" })).status], [401, 403]);
+  const unpaid = async () => (await (await get("/api/admin/unpaid", sir)).json()).grades.find((g) => g.grade === 8).students.some((x) => x.id === id);
+  const report = async () => (await (await get(`/api/admin/report?student=${id}&month=2028-09`, sir)).json()).report.payments[0].status;
+  const row = async () => (await (await get("/api/admin/orders?month=2028-09", sir)).json()).orders.find((o) => o.name === "Cash Kid");
+  assert.deepEqual([await unpaid(), await report()], [true, "none"]);
+  const [first, second] = await Promise.all([pay(), pay()]);
+  assert.deepEqual([first.status, second.status].sort(), [200, 409], "pressing twice records it once");
+  assert.deepEqual([await unpaid(), await report(), (await s.me()).payments], [false, "paid", [{ kind: "fee", grade: 8, month: "2028-09", status: "paid" }]]);
+  const o = await row();
+  assert.deepEqual([o.method, o.mode, o.status, o.cents, o.day, o.who], ["cash", "live", "paid", 150000, "2028-09-09", "Sir"]);
+  assert.equal((await post("/api/pay/bank", { grade: 8, month: "2028-09", slip: PNG }, s.as)).status, 409, "the student is not asked to pay again");
+  const csv = async () => (await (await get("/api/admin/payments.csv", sir)).text()).split("\r\n").find((l) => l.includes(o.id));
+  assert.match(await csv(), /"Grade 8","2028-09","1500\.00","Cash","Paid","Real","2028-09-09","Sir",""$/);
+  const cancel = (reason, as = sir) => post("/api/admin/cash-cancel", { id: o.id, reason }, as);
+  assert.deepEqual([(await cancel("")).status, (await cancel(undefined)).status, (await cancel("Wrong student", s.as)).status], [400, 400, 401]);
+  assert.equal((await cancel("Wrong student")).status, 200);
+  assert.deepEqual([(await row()).status, (await row()).reason, await unpaid(), await report(), (await cancel("again")).status], ["cancelled", "Wrong student", true, "none", 409]);
+  assert.match(await csv(), /"Cash","Cancelled","Real","2028-09-09","Sir","Wrong student"$/);
+  // A slip that waits, and one refused before cash came
+  const slip = new URL((await (await post("/api/pay/bank", { grade: 8, month: "2028-09", slip: PNG }, s.as)).json()).url, base).searchParams.get("order");
+  assert.equal((await pay()).status, 409);
+  assert.equal((await post("/api/admin/cash-cancel", { id: slip, reason: "not cash" }, sir)).status, 404);
+  await post("/api/admin/decide", { id: slip, paid: false }, sir);
+  assert.equal((await pay()).status, 200);
+  assert.equal((await post("/api/admin/decide", { id: slip, paid: true }, sir)).status, 409, "not paid twice");
+  const { records } = await (await get("/api/admin/records?kind=payment", sir)).json(), mine = records.filter((r) => r.name === "Cash Kid");
+  assert.deepEqual(mine.map((r) => [r.who, r.what.split(/[:,]/)[0].split(" LKR")[0]]), [["Sir", "Cash"], ["Sir", "Bank slip refused"], ["Sir", "Cancelled cash"], ["Sir", "Cash"]]);
+  delete env.TRUST_PROXY;
+  await realTime();
+});
+test("an older payments table gets the new columns, and nothing is lost", async () => {
+  const data = path.join(dir, "old-orders"), file = path.join(data, "site.db");
+  fs.mkdirSync(data);
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE orders (id TEXT PRIMARY KEY, token TEXT NOT NULL, created TEXT NOT NULL, student INTEGER, name TEXT NOT NULL, phone TEXT NOT NULL, kind TEXT NOT NULL, grade INTEGER NOT NULL, month TEXT NOT NULL,
+    cents INTEGER NOT NULL, method TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, checkout TEXT, slip TEXT, note TEXT, updated TEXT NOT NULL);
+    INSERT INTO orders VALUES ('AM-OLD2222', 't', '2026-01-01T00:00:00Z', NULL, 'Old Payer', '94771234567', 'fee', 8, '2026-01', 200000, 'bank', 'live', 'paid', NULL, NULL, NULL, '2026-01-01T00:00:00Z')`);
+  old.close();
+  for (let i = 0; i < 2; i++) { const site = createApp({ ...env, DATA_DIR: data }, { log: quiet }); await listen(site); await close(site); }
+  const db = new DatabaseSync(file);
+  assert.deepEqual({ ...db.prepare("SELECT name, cents, status, day, who FROM orders").get() }, { name: "Old Payer", cents: 200000, status: "paid", day: null, who: null });
+  db.close();
+});
+test("physical class: a QR card marks a student only for sir or an assistant, and a lost card stops working", async () => {
+  write({});
+  env.TRUST_PROXY = "1";
+  on("2028-10-02T04:00:00Z");
+  const sir = await sirNow(), s = await join("Card Kid"), id = (await s.me()).student.id, away = await join("Card Away", [6]), two = await sibling(s, "Card Sister");
+  const mine = async (who = s, student = id) => { const res = await get(`/api/card?student=${student}`, who.as); return [res.status, (await res.json()).code]; };
+  const [, code] = await mine();
+  assert.match(code, /^[\w-]{22}$/);
+  assert.equal((await mine())[1], code, "it stays the same");
+  assert.deepEqual([(await mine(away)).at(0), (await mine({ as: {} })).at(0), (await mine(s, two))[1] === code], [403, 401, false]);
+  const scan = (c = code, as = sir) => post("/api/admin/checkin", { code: c }, as), start = (more = {}) => post("/api/admin/checkin-start", { grade: 8, date: "2028-10-02", ...more }, sir);
+  const list = async (date = "2028-10-02") => (await (await get(`/api/admin/presence?grade=8&date=${date}`, sir)).json()), here = async (date) => (await list(date)).rows.find((r) => r.id === id).how;
+  assert.equal((await scan()).status, 409, "no class is picked");
+  for (const bad of [{ grade: 12 }, { date: "2028-10-03" }, { date: "x" }]) assert.equal((await start(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await start()).status, 200);
+  assert.deepEqual([(await scan(code, {})).status, (await scan(code, s.as)).status, (await scan(code, { ...sir, Origin: "https://evil.example" })).status], [401, 401, 403]);
+  assert.equal((await get("/checkin.html")).status, 200);
+  assert.equal(await here(), null, "opening the link marks nothing");
+  const first = await (await scan()).json();
+  assert.deepEqual([first.name, first.grade, first.date, first.enrolled, first.already, first.fee, first.count], ["Card Kid", 8, "2028-10-02", true, false, "none", 1]);
+  await post("/api/admin/cash", { student: id, grade: 8, month: "2028-10", amount: "2,000", date: "2028-10-02" }, sir);
+  const again = await (await scan()).json();
+  assert.deepEqual([again.already, again.fee, again.count], [true, "paid", 1]);
+  // Not in this grade: shown clearly, not marked
+  const other = await (await scan((await mine(away, (await away.me()).student.id))[1])).json();
+  assert.deepEqual([other.name, other.enrolled, other.grades, other.count], ["Card Away", false, [6], 1]);
+  for (const bad of ["", "x".repeat(22), null, { a: 1 }, id]) assert.equal((await scan(bad)).status, 404, String(bad));
+  // By hand
+  const tick = (present, more = {}) => post("/api/admin/presence", { student: id, grade: 8, date: "2028-10-02", present, ...more }, sir);
+  assert.equal(await here(), "qr");
+  assert.equal((await tick(false)).status, 200);
+  assert.equal(await here(), null);
+  assert.deepEqual([(await tick(true)).status, await here()], [200, "hand"]);
+  assert.deepEqual([(await tick("yes")).status, (await tick(true, { student: (await away.me()).student.id })).status, (await tick(true, { date: "2028-10-05" })).status], [400, 400, 400]);
+  // A lost card
+  assert.equal((await post("/api/admin/card-new", { student: id }, sir)).status, 200);
+  const fresh = (await mine())[1];
+  assert.notEqual(fresh, code);
+  assert.deepEqual([(await scan(code)).status, (await scan(fresh)).status], [404, 200]);
+  const { cards, site } = await (await get("/api/admin/cards?grade=8", sir)).json();
+  assert.deepEqual([cards.find((c) => c.id === id).code, site], [fresh, "https://site.example"]);
+  // The report keeps physical and online classes apart. Today is not missed yet.
+  const mate = await join("Card Mate"), mateId = (await mate.me()).student.id;
+  on("2028-10-09T04:00:00Z");
+  const sir2 = await sirNow(), report = async () => (await (await get(`/api/admin/report?student=${id}&month=2028-10`, sir2)).json()).report;
+  assert.equal((await scan(fresh, sir2)).status, 409, "a class picked last week has ended");
+  await post("/api/admin/presence", { student: mateId, grade: 8, date: "2028-10-09", present: true }, sir2);
+  assert.deepEqual((await report()).physical.map((c) => [c.date, c.joined]), [["2028-10-02", true]]);
+  on("2028-10-10T04:00:00Z");
+  Object.assign(sir2, await sirNow());
+  assert.deepEqual([(await report()).physical.map((c) => [c.date, c.joined]), (await report()).classes], [[["2028-10-02", true], ["2028-10-09", false]], []]);
+  // Deleting the student takes the card and attendance, and the name out of the list
+  await post("/api/admin/remove", { id }, sir2);
+  const { records } = await (await get("/api/admin/records", sir2)).json();
+  assert.equal(JSON.stringify(records).includes("Card Kid"), false);
+  assert.ok(records.some((r) => r.what === "Present at the Grade 8 class on 2028-10-02 (QR card)" && r.name === null));
+  delete env.TRUST_PROXY;
+  await realTime();
+});
+test("who recorded what: the assistant's name is on payments, marks and attendance", async () => {
+  write({});
+  const { site, at, send, login, read, add } = await staffSite("log");
+  const kid = (await fetch(at + "/api/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Log Kid", town: "Galle", age: 14, phone: "0755555555", password: "secret-123" }) })).headers.get("set-cookie").split(";")[0];
+  await send("/api/enrol", { grade: 8 }, kid);
+  await add({ can: ["attendance", "payments", "marks"] });
+  const { cookie } = await login("Helper1", HELPER.password), { today, month: m, students: [{ id }] } = await (await read("/api/admin/cash?grade=8", cookie)).json();
+  assert.equal((await send("/api/admin/cash", { student: id, grade: 8, month: m, amount: "2,000", date: today }, cookie)).status, 200);
+  assert.equal((await send("/api/admin/presence", { student: id, grade: 8, date: today, present: true }, cookie)).status, 200);
+  assert.equal((await send("/api/admin/paper", { grade: 8, name: "Test 1", date: today, total: 50, marks: [{ student: id, mark: 40 }] }, cookie)).status, 200);
+  const { records } = await (await read("/api/admin/records")).json();
+  assert.deepEqual(records.map((r) => [r.who, r.kind]), [["Helper1", "marks"], ["Helper1", "attendance"], ["Helper1", "payment"]]);
+  assert.equal((await read("/api/admin/records", cookie)).status, 403);
+  await close(site);
 });
 test("simple maths: fractions, powers, roots, degrees and pi", async () => {
   const { tree } = new Function(`${await (await get("/quiz-tools.js")).text()};return QuizTools`)();

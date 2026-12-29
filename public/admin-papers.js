@@ -1,6 +1,6 @@
 // Sir's Papers page: past papers and their marking schemes. The server checks everything again.
 {
-  const { $, make, api, row, sure, input, picker, group, gradeOptions, dayText, base64, saver } = window.adminTools;
+  const { $, make, api, row, sure, input, picker, group, gradeOptions, dayText, base64, saver, can } = window.adminTools;
   const LIMIT = 10 * 1024 * 1024, terms = [["1", "Term 1"], ["2", "Term 2"], ["3", "Term 3"], ["ol", "O/L"]];
   const button = (text, click, cls) => { const b = make("button", text, cls); b.type = "button"; b.onclick = click; return b; };
   let papers = [], today = "", current = null, dirty = false;
@@ -90,6 +90,7 @@
   };
   $("#past-grade").addEventListener("change", draw);
   const load = async () => {
+    if (!can("papers")) return;
     const res = await api("/api/admin/past-papers").catch(() => null);
     if (!res?.ok) { $("#pasts").replaceChildren(make("li", "Could not load the papers. Refresh the page.")); return; }
     ({ papers, today } = await res.json());

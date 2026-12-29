@@ -62,6 +62,23 @@ export async function resetLogin(env) {
   }
 }
 
+// What sir can let an assistant use, and the addresses that belong to each. Any admin address that is not here is for sir only:
+// students, reports, settings, login details, assistants and backup.
+const ASSISTANTS = 5;
+const ACCESS = {
+  attendance: ["GET attendance", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new"],
+  payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
+  homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
+  questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
+  marks: ["GET quizzes", "GET quiz", "POST quiz", "POST quiz-status", "POST quiz-copy", "POST quiz-remove", "GET picture", "POST picture", "GET marks", "GET mark-sheet", "POST paper", "POST paper-remove", "GET marks.csv"],
+  papers: ["GET past-papers", "POST past-paper", "POST past-paper-remove", "GET past-paper-open"],
+  classes: ["GET schedule", "POST change", "POST change-undo", "GET notices", "POST notice", "POST notice-remove", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
+};
+const PARTS = Object.keys(ACCESS);
+// The page itself, who is logged in, and the counts for Home, which leave out what the assistant cannot use
+const ANY_STAFF = ["GET /admin", "GET /api/admin/staff.js", "GET /api/admin/waiting"];
+const mayUse = (staff, route) => staff.sir || ANY_STAFF.includes(route) || staff.can.some((part) => ACCESS[part]?.includes(route.replace("/api/admin/", "")));
+
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -182,6 +199,21 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       homework INTEGER NOT NULL REFERENCES homework (id) ON DELETE CASCADE, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE,
       sent INTEGER NOT NULL, files TEXT NOT NULL, bytes INTEGER NOT NULL, mark REAL, comment TEXT NOT NULL DEFAULT '', PRIMARY KEY (homework, student)
     );
+    -- One student at one physical class. how is qr or hand.
+    CREATE TABLE IF NOT EXISTS presence (
+      student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL, date TEXT NOT NULL, marked TEXT NOT NULL, how TEXT NOT NULL, who TEXT NOT NULL,
+      PRIMARY KEY (student, grade, date)
+    );
+    CREATE INDEX IF NOT EXISTS by_hall ON presence (grade, date);
+    -- The random code in a student's QR card. A new card gets a new code and the old one stops working.
+    CREATE TABLE IF NOT EXISTS cards (student INTEGER PRIMARY KEY REFERENCES students (id) ON DELETE CASCADE, code TEXT NOT NULL UNIQUE);
+    -- can is a JSON list of the parts sir has turned on
+    CREATE TABLE IF NOT EXISTS assistants (id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, password TEXT NOT NULL, can TEXT NOT NULL, active INTEGER NOT NULL);
+    -- Who recorded payments, marks and attendance. The student's name is not in what, so it goes when the student is deleted.
+    CREATE TABLE IF NOT EXISTS records (
+      id INTEGER PRIMARY KEY, time TEXT NOT NULL, who TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, student INTEGER REFERENCES students (id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS by_recorded ON records (student);
     CREATE INDEX IF NOT EXISTS by_sender ON handins (student);
     -- A student's question to sir. shared is the question as the whole grade sees it, or empty when it is not shared.
     CREATE TABLE IF NOT EXISTS asks (
@@ -203,6 +235,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     CREATE INDEX IF NOT EXISTS by_class ON attendance (grade, starts);
     CREATE INDEX IF NOT EXISTS by_month ON orders (month, grade);
     CREATE INDEX IF NOT EXISTS by_student ON orders (student);`);
+  // day is when cash was given, and who is who recorded the cash or checked the slip
+  for (const name of ["day", "who"]) if (!db.prepare("SELECT 1 FROM pragma_table_info('orders') WHERE name = ?").get(name)) db.exec(`ALTER TABLE orders ADD COLUMN ${name} TEXT`);
   const find = db.prepare("SELECT * FROM orders WHERE id = ?");
   const insert = db.prepare(`INSERT INTO orders (id, token, created, student, name, phone, kind, grade, month, cents, method, mode, status, slip, updated)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -377,7 +411,24 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const ownLogin = db.prepare("SELECT name, password FROM teacher");
   const teacherName = () => ownLogin.get()?.name || "sir";
   const teacherKey = () => ownLogin.get()?.password || "";
-  const isTeacher = (req) => { const t = teachers.get(print(codeIn(req, "teacher"))); return Boolean(t) && t.until > clock() && t.key === teacherKey(); };
+  // Who is using the admin page: sir, or an assistant with the parts sir turned on. An assistant is read from the database
+  // each time, so turning them off or taking a part away works at once.
+  const activeAssistant = db.prepare("SELECT * FROM assistants WHERE id = ? AND active = 1");
+  const staffOf = (req) => {
+    const t = teachers.get(print(codeIn(req, "teacher")));
+    if (!t || t.until <= clock()) return null;
+    if (!t.assistant) return t.key === teacherKey() ? { id: 0, name: "Sir", sir: true, can: PARTS } : null;
+    const a = activeAssistant.get(t.assistant);
+    return a && a.password === t.key ? { id: a.id, name: a.name, sir: false, can: JSON.parse(a.can) } : null;
+  };
+  const isTeacher = (req) => staffOf(req)?.sir === true;
+  const endAssistant = (id) => { for (const [k, t] of teachers) if (t.assistant === id) teachers.delete(k); };
+  // Adds a line to "Who recorded what"
+  const record = (req, kind, what, student = null) => {
+    const staff = staffOf(req);
+    if (!staff) throw new Refuse(401, "Log in again.");
+    db.prepare("INSERT INTO records (time, who, kind, what, student) VALUES (?, ?, ?, ?, ?)").run(now(), staff.name, kind, what, student);
+  };
   // One browser is either a student or the teacher, never both. So a shared computer does not stay logged in as sir.
   const endLogins = (req) => {
     db.prepare("DELETE FROM sessions WHERE token = ?").run(print(codeIn(req, "session")));
@@ -388,11 +439,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     const token = print(codeIn(req, "device"));
     return db.prepare("SELECT 1 FROM devices WHERE token = ? AND until > ?").get(token, clock()) ? token : "";
   };
-  const startTeacher = (req) => {
+  const startStaff = (req, assistant, key) => {
     endLogins(req);
-    for (const [k, t] of teachers) if (t.until <= clock() || t.key !== teacherKey()) teachers.delete(k);
+    for (const [k, t] of teachers) if (t.until <= clock() || (!t.assistant && t.key !== teacherKey())) teachers.delete(k);
     const token = randomBytes(32).toString("hex");
-    teachers.set(print(token), { until: clock() + TEACHER_HOURS * 3_600_000, key: teacherKey() });
+    teachers.set(print(token), { until: clock() + TEACHER_HOURS * 3_600_000, key, assistant });
+    return token;
+  };
+  const startTeacher = (req) => {
+    const token = startStaff(req, 0, teacherKey());
     const device = knownDevice(req) ? codeIn(req, "device") : randomBytes(32).toString("hex");
     db.prepare("DELETE FROM devices WHERE until <= ?").run(clock());
     db.prepare("INSERT INTO devices VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET until = excluded.until").run(print(device), clock() + DEVICE_DAYS * 86_400_000);
@@ -832,6 +887,33 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     return value.url ? { url: httpsLink(value.url) } : pdfFrom(value.pdf);
   };
 
+  // paid, review (a slip is waiting), none, or empty when the grade has no price
+  const feeState = (student, grade, month, d = details()) => {
+    const mine = counted.all(student, mode).filter((o) => o.kind === "fee" && o.grade === grade && o.month === month).map((o) => o.status);
+    return mine.includes("paid") ? "paid" : mine.length ? "review" : cents(d.classes[grade]?.price) ? "none" : "";
+  };
+
+  // Physical classes. The QR card has a random code and nothing else. It only does something for sir or an assistant who is logged in.
+  const cardOf = (student) => {
+    db.prepare("INSERT OR IGNORE INTO cards VALUES (?, ?)").run(student, randomBytes(16).toString("base64url"));
+    return db.prepare("SELECT code FROM cards WHERE student = ?").get(student).code;
+  };
+  // Printed cards need the site's real address. On sir's own computer it is empty, and the page uses the address it was opened with.
+  const cardSite = /^https?:\/\/(localhost|127\.|\[)/.test(site) ? "" : site;
+  const hallDate = (value) => {
+    const date = realDate(value), today = dateOf(clock());
+    if (!date || date > today || date < monthAfter(today.slice(0, 7), -13)) throw new Refuse(400, "Pick the date of the class. It cannot be after today.");
+    return date;
+  };
+  // The class each person is scanning for. It ends after 12 hours, so tomorrow's cards are never marked for today.
+  const scanning = new Map();
+  const markPresent = (req, s, grade, date, how) => together(() => {
+    const { changes } = db.prepare("INSERT OR IGNORE INTO presence VALUES (?, ?, ?, ?, ?, ?)").run(s.id, grade, date, now(), how, staffOf(req)?.name || "");
+    if (changes) record(req, "attendance", `Present at the Grade ${grade} class on ${date} (${how === "qr" ? "QR card" : "by hand"})`, s.id);
+    return changes > 0;
+  });
+  const presentCount = (grade, date) => db.prepare("SELECT COUNT(*) AS n FROM presence WHERE grade = ? AND date = ?").get(grade, date).n;
+
   // Monthly reports. A month is like 2027-01, by the date in Sri Lanka.
   const monthAfter = (month, add = 1) => { const [y, m] = month.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + add, 1)).toISOString().slice(0, 7); };
   // From the month the student joined the site up to this one, newest first
@@ -850,24 +932,27 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     // The classes that were held are the ones at least one student joined
     const classes = db.prepare("SELECT grade, starts, MAX(student = ?) AS joined FROM attendance WHERE starts >= ? AND starts < ? GROUP BY grade, starts ORDER BY starts").all(s.id, from, to)
       .filter((c) => c.joined || (wasIn(c.grade, c.starts) && coming(d, c.grade).held[0]?.startsAt !== c.starts)).map((c) => ({ grade: c.grade, date: dateOf(c.starts), joined: Boolean(c.joined) }));
+    // The same for physical classes. Today's is not missed yet, because sir may still be marking it.
+    const physical = db.prepare("SELECT grade, date, MAX(student = ?) AS joined FROM presence WHERE substr(date, 1, 7) = ? GROUP BY grade, date ORDER BY date").all(s.id, month)
+      .filter((c) => c.joined || (wasIn(c.grade, at(c.date, 0)) && c.date < dateOf(t))).map((c) => ({ ...c, joined: Boolean(c.joined) }));
     const quizzes = db.prepare("SELECT q.grade, q.title AS name, q.closes, a.submitted, a.score AS mark, a.total FROM quizzes q LEFT JOIN attempts a ON a.quiz = q.id AND a.student = ? WHERE q.status = 'published' AND COALESCE(a.submitted, q.closes) >= ? AND COALESCE(a.submitted, q.closes) < ?").all(s.id, from, to)
       .filter((q) => q.submitted !== null || (q.closes <= t && wasIn(q.grade, q.closes))).map(({ closes, submitted, ...q }) => ({ kind: "quiz", ...q, date: dateOf(submitted ?? closes) }));
     const papers = db.prepare("SELECT 'paper' AS kind, p.grade, p.name, m.mark, p.total, p.date FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ? AND substr(p.date, 1, 7) = ?").all(s.id, month);
     const homework = db.prepare("SELECT h.grade, h.title AS name, h.due, h.total, w.sent, w.mark FROM homework h LEFT JOIN handins w ON w.homework = h.id AND w.student = ? WHERE h.due >= ? AND h.due < ? ORDER BY h.due").all(s.id, from, to)
       .filter((h) => h.sent !== null || (h.due <= t && wasIn(h.grade, h.due))).map(({ due, sent, ...h }) => ({ ...h, date: dateOf(due), state: sent === null ? "missed" : sent >= due ? "late" : "sent" }));
-    const orders = counted.all(s.id, mode).filter((o) => o.kind === "fee" && o.month === month);
-    const payments = Object.keys(d.classes).map(Number).map((grade) => {
-      const mine = orders.filter((o) => o.grade === grade).map((o) => o.status);
-      return { grade, status: mine.includes("paid") ? "paid" : mine.length ? "review" : wasIn(grade, to - 1) && cents(d.classes[grade].price) ? "none" : "" };
-    }).filter((p) => p.status);
+    const payments = Object.keys(d.classes).map(Number).map((grade) => ({ grade, status: feeState(s.id, grade, month, d) })).filter((p) => p.status && (p.status !== "none" || wasIn(p.grade, to - 1)));
     const mine = db.prepare("SELECT comment, ready FROM reports WHERE student = ? AND month = ?").get(s.id, month);
     return {
       student: { id: s.id, name: s.name }, month, until: dateOf(Math.min(t, to - 1)),
-      grades: [...new Set([...classes, ...quizzes, ...papers, ...homework, ...payments].map((x) => x.grade).concat([...since.keys()].filter((g) => wasIn(g, to - 1))))].sort((a, b) => a - b),
-      classes, marks: [...quizzes, ...papers].sort((a, b) => a.date.localeCompare(b.date)), homework, payments, comment: mine?.comment || "", ready: Boolean(mine?.ready)
+      grades: [...new Set([...classes, ...physical, ...quizzes, ...papers, ...homework, ...payments].map((x) => x.grade).concat([...since.keys()].filter((g) => wasIn(g, to - 1))))].sort((a, b) => a - b),
+      classes, physical, marks: [...quizzes, ...papers].sort((a, b) => a.date.localeCompare(b.date)), homework, payments, comment: mine?.comment || "", ready: Boolean(mine?.ready)
     };
   };
 
+  const orderId = () => { const letters = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; return "AM-" + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join(""); };
+  const money = (c) => `LKR ${(c / 100).toLocaleString("en-US")}`;
+  // The months cash can be for: a year back and three months ahead, newest first
+  const cashMonths = () => Array.from({ length: 16 }, (_, i) => monthAfter(months()[0], 3 - i));
   // The price is always ours, never the browser's.
   const newOrder = (s, input, method, status, slip) => {
     const d = details();
@@ -882,8 +967,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     // Sir may have changed the price while this page was open.
     if (input.shown !== undefined && input.shown !== price) throw new Refuse(409, `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay.${method === "bank" ? " If you already sent the old amount, tell sir on WhatsApp." : ""}`);
     if (counted.all(s.id, mode).some((o) => o.kind === kind && (kind === "enrol" || (o.grade === grade && o.month === month)))) throw new Refuse(409, "That fee is already paid or being checked.");
-    const letters = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-    const id = "AM-" + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join("");
+    const id = orderId();
     // Test card payments are kept apart from real money. A bank slip is always real.
     insert.run(id, randomBytes(24).toString("hex"), now(), s.id, s.name, s.phone, kind, grade, month, price, method, method === "bank" ? "live" : mode, status, slip, now());
     return find.get(id);
@@ -922,6 +1006,23 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     return startTeacher(req);
   };
 
+  // For any user name that is not sir's. The same limit and the same answer, whether the name exists or not.
+  const assistantLogin = async (req, user, password) => {
+    const who = `name ${ip(req)} ${user.toLowerCase().slice(0, 40)}`;
+    limit(who, 10, 15);
+    const a = db.prepare("SELECT * FROM assistants WHERE name = ?").get(user), right = await matches(password.slice(0, 100), a?.password || nobody);
+    if (!a || !right || activeAssistant.get(a.id)?.password !== a.password) throw new Refuse(401, "The number, user name or password is wrong.");
+    hits.delete(who);
+    const token = startStaff(req, a.id, a.password);
+    return { "Set-Cookie": [cookie("teacher", token, TEACHER_HOURS * 3600), cookie("session", "", 0)] };
+  };
+  const userName = (value) => {
+    const user = typeof value === "string" ? value.trim() : "";
+    if (!/^[a-z0-9]{3,30}$/i.test(user)) throw new Refuse(400, "Use 3 to 30 English letters or numbers for the user name, with no spaces.");
+    if (/^(0|94|0094)?\d{9}$/.test(user)) throw new Refuse(400, "Do not use a phone number as the user name.");
+    return user;
+  };
+
   const routes = {
     // The pages get the details with sir's changes in them, not the file itself.
     "GET /details.js": (req, res) => {
@@ -938,7 +1039,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     // Who is logged in, their classes and what they have paid
     "GET /api/me": (req, res, url) => {
       const { all, chosen } = household(req), s = all.find((x) => x.id === Number(url.searchParams.get("student"))) || chosen;
-      if (!s) return send(res, 200, { student: null, teacher: isTeacher(req) });
+      if (!s) return send(res, 200, { student: null, teacher: Boolean(staffOf(req)) });
       finishLate();
       const d = details(), grades = gradesOf.all(s.id).map((g) => g.grade);
       const each = (make) => Object.fromEntries(grades.map((g) => [g, make(g)]));
@@ -997,7 +1098,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (user.toLowerCase() === teacherName().toLowerCase()) return send(res, 200, { ok: true, teacher: true }, await teacherLogin(req, String(input.password ?? "")));
       limit(`login ${ip(req)}`, 100, 15);
       // The same answer as for a wrong password, so nobody can find out the teacher's user name
-      if (/\p{L}/u.test(user)) throw new Refuse(401, "The number, user name or password is wrong.");
+      if (/\p{L}/u.test(user)) return send(res, 200, { ok: true, teacher: true }, await assistantLogin(req, user, String(input.password ?? "")));
       const phone = phoneOf(user);
       limit(`login ${phone}`, 10, 15);
       const s = byPhone.get(phone);
@@ -1035,6 +1136,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       res.writeHead(302, { Location: link.url, "Cache-Control": "no-store" });
       res.end();
     },
+    // The student's own QR card for physical classes
+    "GET /api/card": (req, res, url) => {
+      const s = studentIn(req, url);
+      send(res, 200, { site: cardSite, name: s.name, code: cardOf(s.id) });
+    },
+    "GET /qr-lib.js": (req, res) => file(res, path.join(HERE, "node_modules", "qrcode-generator", "dist", "qrcode.js")),
     // Recordings and tutes: the link or PDF is given only here, only to students enrolled in that grade now.
     "GET /api/material": (req, res, url) => {
       const s = studentIn(req, url), m = material(url);
@@ -1244,11 +1351,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
 
-    // Everything from here on is for the teacher only. The check is in one place, just before a route runs.
+    // Everything from here on is for sir, and for assistants only as ACCESS at the top says. The check is in one place, just before a route runs.
     "GET /admin": (req, res) => file(res, path.join(HERE, "admin.html"), "no-store"),
     "GET /api/admin/orders": (req, res, url) => {
       const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month")) ? url.searchParams.get("month") : months()[0];
-      const orders = db.prepare("SELECT id, created, name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip FROM orders WHERE month = ? ORDER BY created DESC").all(month);
+      const orders = db.prepare("SELECT id, created, name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip, day, who, CASE status WHEN 'cancelled' THEN note END AS reason FROM orders WHERE month = ? ORDER BY created DESC").all(month);
       const all = db.prepare("SELECT DISTINCT month FROM orders").all().map((r) => r.month);
       const waiting = db.prepare("SELECT month, COUNT(*) AS count FROM orders WHERE status = 'review' GROUP BY month ORDER BY month").all();
       send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders, waiting });
@@ -1258,22 +1365,66 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const { id, paid } = await json(req);
       const order = find.get(String(id));
       if (!order || order.method !== "bank" || typeof paid !== "boolean") throw new Refuse(404, "We could not find that slip.");
-      db.prepare("UPDATE orders SET status = ?, updated = ? WHERE id = ?").run(paid ? "paid" : "rejected", now(), order.id);
+      if (paid && order.status !== "paid" && order.student && counted.all(order.student, mode).some((o) => o.status === "paid" && o.kind === order.kind && (o.kind === "enrol" || (o.grade === order.grade && o.month === order.month)))) throw new Refuse(409, "That fee is already paid another way. Cancel that payment first.");
+      together(() => {
+        record(req, "payment", `Bank slip ${paid ? "marked as paid" : "refused"}: ${money(order.cents)}, ${order.kind === "enrol" ? "enrolment fee" : `Grade ${order.grade}, ${order.month}`} (${order.id})`, order.student);
+        db.prepare("UPDATE orders SET status = ?, updated = ?, who = ? WHERE id = ?").run(paid ? "paid" : "rejected", now(), staffOf(req).name, order.id);
+      });
+      send(res, 200, { ok: true });
+    },
+    // Cash that was given by hand. The students of one grade, for the form.
+    "GET /api/admin/cash": (req, res, url) => {
+      const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d);
+      send(res, 200, { today: dateOf(clock()), month: months()[0], months: cashMonths(), cents: cents(d.classes[grade].price), students: db.prepare("SELECT id, name, phone FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(grade) });
+    },
+    "POST /api/admin/cash": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), s = person(input.student), grade = gradeOf(input.grade), today = dateOf(clock()), day = realDate(input.date), amount = cents(typed(input.amount, 20, "amount"));
+      if (!isIn(s, grade)) throw new Refuse(400, `${s.name} is not enrolled in Grade ${grade}.`);
+      if (!cashMonths().includes(input.month)) throw new Refuse(400, "Pick a month.");
+      if (!amount || amount > 10_000_000) throw new Refuse(400, "Write the amount in rupees, from 10 to 100,000. For example 2,000.");
+      if (!day || day > today || day < monthAfter(today.slice(0, 7), -13)) throw new Refuse(400, "Pick the date the cash was given. It cannot be after today.");
+      const before = feeState(s.id, grade, input.month);
+      if (before === "paid") throw new Refuse(409, "That month is already paid.");
+      if (before === "review") throw new Refuse(409, "A bank slip for that month is waiting. Mark it as paid, or refuse it first.");
+      const id = orderId();
+      together(() => {
+        record(req, "payment", `Cash ${money(amount)}, Grade ${grade}, ${input.month} (${id})`, s.id);
+        insert.run(id, randomBytes(24).toString("hex"), now(), s.id, s.name, s.phone, "fee", grade, input.month, amount, "cash", "live", "paid", null, now());
+        db.prepare("UPDATE orders SET day = ?, who = ? WHERE id = ?").run(day, staffOf(req).name, id);
+      });
+      send(res, 200, { id });
+    },
+    // The payment stays in the list as cancelled, with the reason. It does not count any more.
+    "POST /api/admin/cash-cancel": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), order = find.get(String(input.id)), reason = typed(input.reason, 200, "reason").toWellFormed();
+      if (order?.method !== "cash") throw new Refuse(404, "We could not find that cash payment.");
+      if (order.status !== "paid") throw new Refuse(409, "That payment is already cancelled.");
+      if (reason.length < 3) throw new Refuse(400, "Write the reason.");
+      together(() => {
+        record(req, "payment", `Cancelled cash ${money(order.cents)}, Grade ${order.grade}, ${order.month} (${order.id}): ${reason}`, order.student);
+        db.prepare("UPDATE orders SET status = 'cancelled', note = ?, updated = ? WHERE id = ?").run(reason, now(), order.id);
+      });
       send(res, 200, { ok: true });
     },
     "GET /api/admin/details": (req, res) => {
       const d = details(), words = (from, names) => Object.fromEntries(names.map((n) => [n, String(from?.[n] ?? "")]));
       send(res, 200, {
-        classes: Object.entries(d.classes).map(([g, c]) => ({ grade: Number(g), ...words(c, ["price", "hallTime", "hall"]), day: dayName(c.day), start: time24(c.start), end: time24(c.end), hallDay: dayName(c.hallDay) })),
-        contact: { ...words(d, ["whatsapp", "phone", "facebook", "youtube"]), bank: words(d.bank, ["bankName", "branch", "accountName", "accountNumber"]) },
-        settings: { enrolFeeOn: d.enrolFeeOn === true, ...words(d, ["enrolFee"]) }
+        ...(isTeacher(req) ? {
+          contact: { ...words(d, ["whatsapp", "phone", "facebook", "youtube"]), bank: words(d.bank, ["bankName", "branch", "accountName", "accountNumber"]) },
+          settings: { enrolFeeOn: d.enrolFeeOn === true, ...words(d, ["enrolFee"]) }
+        } : {}),
+        classes: Object.entries(d.classes).map(([g, c]) => ({ grade: Number(g), ...words(c, ["price", "hallTime", "hall"]), day: dayName(c.day), start: time24(c.start), end: time24(c.end), hallDay: dayName(c.hallDay) }))
       });
     },
     // A new price is for new payments only. Each order keeps the amount it was made with.
     "POST /api/admin/class": async (req, res) => {
       sameSite(req);
       const input = await json(req);
-      gradeOf(input.grade);
+      const d = details();
+      gradeOf(input.grade, d);
+      if (!isTeacher(req)) input.price = String(d.classes[input.grade].price ?? ""); // only sir changes prices
       const value = classOf(input);
       save(`grade ${input.grade}`, value);
       send(res, 200, value);
@@ -1294,13 +1445,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/admin/login": async (req, res) => {
       sameSite(req);
       const input = await json(req), word = (v) => (typeof v === "string" ? v : ""), key = teacherKey();
-      const current = word(input.current), password = word(input.password), user = word(input.user).trim();
+      const current = word(input.current), password = word(input.password);
       limit("change login", 10, 15);
       // Not 401: the page takes that as "logged out"
       if (!(await isTeacherPassword(current))) throw new Refuse(403, "The current password is wrong.");
       hits.delete("change login"); // only wrong passwords count
-      if (!/^[a-z0-9]{3,30}$/i.test(user)) throw new Refuse(400, "Use 3 to 30 English letters or numbers for the user name, with no spaces.");
-      if (/^(0|94|0094)?\d{9}$/.test(user)) throw new Refuse(400, "Do not use a phone number as the user name.");
+      const user = userName(input.user);
+      if (db.prepare("SELECT 1 FROM assistants WHERE name = ?").get(user)) throw new Refuse(409, "An assistant already uses that user name.");
       if (password !== word(input.again)) throw new Refuse(400, "The two new passwords are not the same.");
       if (!password && !key) throw new Refuse(400, "Write a new password too.");
       if (password) {
@@ -1313,7 +1464,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (key !== teacherKey() || !isTeacher(req)) throw new Refuse(409, "The login was changed somewhere else. Log in again.");
       saveTeacher(db, user, stored);
       const mine = teachers.get(print(codeIn(req, "teacher")));
-      teachers.clear();
+      for (const [k, t] of teachers) if (!t.assistant) teachers.delete(k); // assistants have their own passwords
       teachers.set(print(codeIn(req, "teacher")), { ...mine, key: stored });
       db.prepare("DELETE FROM devices WHERE token <> ?").run(print(codeIn(req, "device")));
       send(res, 200, { user, own: true });
@@ -1487,6 +1638,103 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { dates, starts, joined, missed });
     },
 
+    // Physical classes: everyone in the grade, with a tick for who came
+    "GET /api/admin/presence": (req, res, url) => {
+      const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d), today = dateOf(clock()), date = url.searchParams.get("date") ? hallDate(url.searchParams.get("date")) : today;
+      const rows = db.prepare("SELECT p.id, p.name, p.phone, a.how, a.who, a.marked FROM people p LEFT JOIN presence a ON a.student = p.id AND a.grade = ? AND a.date = ? WHERE a.date IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(grade, date, grade);
+      send(res, 200, { today, date, dates: db.prepare("SELECT date, COUNT(*) AS count FROM presence WHERE grade = ? GROUP BY date ORDER BY date DESC LIMIT 60").all(grade), rows: rows.map((r) => ({ ...r, fee: feeState(r.id, grade, date.slice(0, 7), d) })) });
+    },
+    "POST /api/admin/presence": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), s = person(input.student), grade = gradeOf(input.grade), date = hallDate(input.date);
+      if (typeof input.present !== "boolean") throw new Refuse(400, "Tick or untick the student.");
+      if (input.present) {
+        if (!isIn(s, grade)) throw new Refuse(400, `${s.name} is not enrolled in Grade ${grade}.`);
+        markPresent(req, s, grade, date, "hand");
+      } else together(() => {
+        const { changes } = db.prepare("DELETE FROM presence WHERE student = ? AND grade = ? AND date = ?").run(s.id, grade, date);
+        if (changes) record(req, "attendance", `Took away the tick for the Grade ${grade} class on ${date}`, s.id);
+      });
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/checkin-start": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), value = { grade: gradeOf(input.grade), date: hallDate(input.date), until: clock() + TEACHER_HOURS * 3_600_000 }, staff = staffOf(req);
+      if (!staff) throw new Refuse(401, "Log in again.");
+      scanning.set(staff.id, value);
+      send(res, 200, { grade: value.grade, date: value.date });
+    },
+    // A scanned card. The page sends the code here, so opening the link by itself marks nothing.
+    "POST /api/admin/checkin": async (req, res) => {
+      sameSite(req);
+      const { code } = await json(req), now = scanning.get(staffOf(req)?.id);
+      if (!now || now.until <= clock()) throw new Refuse(409, "Pick the grade and date first, then scan the card again.");
+      const card = typeof code === "string" && /^[\w-]{22}$/.test(code) && db.prepare("SELECT student FROM cards WHERE code = ?").get(code);
+      if (!card) throw new Refuse(404, "This card does not work. It may be an old one that was replaced.");
+      const s = person(card.student), enrolled = isIn(s, now.grade), added = enrolled && markPresent(req, s, now.grade, now.date, "qr");
+      send(res, 200, { name: s.name, grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date) });
+    },
+    // QR cards to print: one student, or everyone in a grade
+    "GET /api/admin/cards": (req, res, url) => {
+      const students = url.searchParams.has("student") ? [person(url.searchParams.get("student"))] : db.prepare("SELECT * FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(gradeOf(Number(url.searchParams.get("grade"))));
+      send(res, 200, { site: cardSite, cards: together(() => students.map((s) => ({ id: s.id, name: s.name, grades: gradesOf.all(s.id).map((g) => g.grade), code: cardOf(s.id) }))) });
+    },
+    // For a lost card. The old code stops working at once.
+    "POST /api/admin/card-new": async (req, res) => {
+      sameSite(req);
+      const s = person((await json(req)).student);
+      together(() => {
+        db.prepare("DELETE FROM cards WHERE student = ?").run(s.id);
+        cardOf(s.id);
+        record(req, "attendance", "Made a new QR card", s.id);
+      });
+      send(res, 200, { ok: true });
+    },
+
+    // Assistants, for sir only
+    "GET /api/admin/assistants": (req, res) => {
+      send(res, 200, { most: ASSISTANTS, assistants: db.prepare("SELECT id, name, can, active FROM assistants ORDER BY id").all().map((a) => ({ ...a, can: JSON.parse(a.can), active: Boolean(a.active) })) });
+    },
+    // Adds or changes one. An empty password keeps the old one.
+    "POST /api/admin/assistant": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), id = input.id === undefined || input.id === null ? 0 : Number(input.id) || -1, row = db.prepare("SELECT * FROM assistants WHERE id = ?");
+      if (id && !row.get(id)) throw new Refuse(404, "We could not find that assistant.");
+      const name = userName(input.user), password = typeof input.password === "string" ? input.password : "", active = input.active ?? true;
+      if (!/[a-z]/i.test(name)) throw new Refuse(400, "Use at least one letter in the user name.");
+      if (!Array.isArray(input.can) || !input.can.every((c) => PARTS.includes(c)) || typeof active !== "boolean") throw new Refuse(400, "Choose what the assistant can use.");
+      if (!password && !id) throw new Refuse(400, "Write a password.");
+      if (password && (password.length < TEACHER_MIN || password.length > 100)) throw new Refuse(400, `Use a password with ${TEACHER_MIN} letters or numbers, or more.`);
+      if (password && (isEasy(password) || password.toLowerCase() === name.toLowerCase())) throw new Refuse(400, "That password is too easy to guess. Pick another one.");
+      const stored = password ? await hash(password) : null;
+      if (["sir", teacherName().toLowerCase()].includes(name.toLowerCase()) || db.prepare("SELECT 1 FROM assistants WHERE name = ? AND id <> ?").get(name, id)) throw new Refuse(409, "That user name is already used. Pick another one.");
+      if (!id && db.prepare("SELECT COUNT(*) AS n FROM assistants").get().n >= ASSISTANTS) throw new Refuse(409, `You can have ${ASSISTANTS} assistants. Delete one first.`);
+      const can = JSON.stringify(PARTS.filter((p) => input.can.includes(p)));
+      if (!id) db.prepare("INSERT INTO assistants (name, password, can, active) VALUES (?, ?, ?, ?)").run(name, stored, can, Number(active));
+      else db.prepare("UPDATE assistants SET name = ?, password = COALESCE(?, password), can = ?, active = ? WHERE id = ?").run(name, stored, can, Number(active), id);
+      // Taken out of the list too, so turning an assistant on again does not bring an old login back
+      if (id && (!active || stored)) endAssistant(id);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/assistant-remove": async (req, res) => {
+      sameSite(req);
+      const id = Number((await json(req)).id) || 0;
+      if (!db.prepare("DELETE FROM assistants WHERE id = ?").run(id).changes) throw new Refuse(404, "We could not find that assistant.");
+      endAssistant(id);
+      scanning.delete(id);
+      send(res, 200, { ok: true });
+    },
+    "GET /api/admin/records": (req, res, url) => {
+      const kind = url.searchParams.get("kind") || "";
+      send(res, 200, { records: db.prepare("SELECT r.id, r.time, r.who, r.kind, r.what, p.name FROM records r LEFT JOIN people p ON p.id = r.student WHERE ? IN ('', r.kind) ORDER BY r.id DESC LIMIT 200").all(kind) });
+    },
+    // Who is logged in, for the admin page to show the right parts. The server checks every address itself.
+    "GET /api/admin/staff.js": (req, res) => {
+      const { name, sir, can } = staffOf(req);
+      res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store" });
+      res.end(`const STAFF = ${JSON.stringify({ name, sir, can })};`);
+    },
+
     "GET /api/admin/quizzes": (req, res) => {
       finishLate();
       const quizzes = db.prepare(`SELECT q.id, q.grade, q.title, q.opens, q.closes, q.minutes, q.status, (SELECT COUNT(*) FROM questions WHERE quiz = q.id) AS count,
@@ -1537,6 +1785,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/admin/quiz-remove": async (req, res) => {
       sameSite(req);
       const quiz = teacherQuiz((await json(req)).id);
+      if (hasStarted.get(quiz.id)) record(req, "marks", `Deleted the quiz ${quiz.title}, Grade ${quiz.grade}, and its marks`);
       db.prepare("DELETE FROM quizzes WHERE id = ?").run(quiz.id);
       sweepPictures();
       send(res, 200, { ok: true });
@@ -1580,14 +1829,16 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
           else db.prepare("INSERT INTO marks VALUES (?, ?, ?) ON CONFLICT (paper, student) DO UPDATE SET mark = excluded.mark").run(paper, m.student, m.mark === "absent" ? null : m.mark);
         }
         if (db.prepare("SELECT 1 FROM marks WHERE paper = ? AND mark > ?").get(paper, total)) throw new Refuse(400, "A mark is more than the new total. Refresh the page and check the marks.");
+        record(req, "marks", `Saved the marks of ${name}, Grade ${grade} (${db.prepare("SELECT COUNT(*) AS n FROM marks WHERE paper = ?").get(paper).n} students)`);
         return paper;
       });
       send(res, 200, { id });
     },
     "POST /api/admin/paper-remove": async (req, res) => {
       sameSite(req);
-      const { changes } = db.prepare("DELETE FROM papers WHERE id = ?").run(Number((await json(req)).id) || 0);
-      if (!changes) throw new Refuse(404, "We could not find that test.");
+      const gone = db.prepare("DELETE FROM papers WHERE id = ? RETURNING name, grade").get(Number((await json(req)).id) || 0);
+      if (!gone) throw new Refuse(404, "We could not find that test.");
+      record(req, "marks", `Deleted ${gone.name}, Grade ${gone.grade}, and its marks`);
       send(res, 200, { ok: true });
     },
     "GET /api/admin/marks.csv": (req, res, url) => {
@@ -1596,7 +1847,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
 
     // What waits for sir, for his Home page
-    "GET /api/admin/waiting": (req, res) => send(res, 200, db.prepare("SELECT (SELECT COUNT(*) FROM handins WHERE mark IS NULL) AS homework, (SELECT COUNT(*) FROM asks WHERE answered IS NULL) AS questions").get()),
+    "GET /api/admin/waiting": (req, res) => {
+      const n = db.prepare("SELECT (SELECT COUNT(*) FROM handins WHERE mark IS NULL) AS homework, (SELECT COUNT(*) FROM asks WHERE answered IS NULL) AS questions").get(), { can } = staffOf(req);
+      send(res, 200, { homework: can.includes("homework") ? n.homework : 0, questions: can.includes("questions") ? n.questions : 0 });
+    },
     "GET /api/admin/homework": (req, res) => {
       const homework = db.prepare(`SELECT id, grade, title, text, file, due, total, late, (SELECT COUNT(*) FROM handins WHERE homework = h.id) AS sent, (SELECT COUNT(*) FROM handins WHERE homework = h.id AND mark IS NULL) AS waiting,
         (SELECT COUNT(*) FROM enrolments e WHERE e.grade = h.grade AND NOT EXISTS (SELECT 1 FROM handins WHERE homework = h.id AND student = e.student)) AS missing FROM homework h ORDER BY id DESC`).all();
@@ -1631,6 +1885,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/admin/homework-remove": async (req, res) => {
       sameSite(req);
       const h = teacherHomework((await json(req)).id), files = db.prepare("SELECT files FROM handins WHERE homework = ?").all(h.id).flatMap((w) => JSON.parse(w.files));
+      if (files.length) record(req, "marks", `Deleted the homework ${h.title}, Grade ${h.grade}, with the work and marks`);
       db.prepare("DELETE FROM homework WHERE id = ?").run(h.id);
       dropFiles([h.file, ...files]);
       send(res, 200, { ok: true });
@@ -1655,7 +1910,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (!w) throw new Refuse(404, "That student has not sent this homework.");
       if (input.version !== w.files[0]) throw new Refuse(409, "The student has sent new work since you opened this. Close it and open it again.");
       if (!decimal(input.mark, 0, h.total)) throw new Refuse(400, `Write the mark, from 0 to ${h.total}.`);
-      db.prepare("UPDATE handins SET mark = ?, comment = ? WHERE homework = ? AND student = ?").run(input.mark, lines(input.comment, 1000, "comment"), h.id, w.student);
+      const comment = lines(input.comment, 1000, "comment");
+      if (w.mark !== input.mark) record(req, "marks", `${input.mark} out of ${h.total} for the homework ${h.title}, Grade ${h.grade}`, w.student);
+      db.prepare("UPDATE handins SET mark = ?, comment = ? WHERE homework = ? AND student = ?").run(input.mark, comment, h.id, w.student);
       send(res, 200, { ok: true });
     },
 
@@ -1751,9 +2008,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       csv(res, "students", [["Name", "Town", "Age", "WhatsApp", "Grades", "Joined"], ...rows.map((s) => [s.name, s.town, s.age, phoneText(s.phone), gradesOf.all(s.id).map((g) => `Grade ${g.grade}`).join(", "), timeText(s.created)])]);
     },
     "GET /api/admin/payments.csv": (req, res) => {
-      const states = { paid: "Paid", review: "Slip to check", rejected: "Slip refused", failed: "Card failed", started: "Card not finished" };
+      const states = { paid: "Paid", review: "Slip to check", rejected: "Slip refused", failed: "Card failed", started: "Card not finished", cancelled: "Cancelled" };
       const rows = db.prepare("SELECT * FROM orders ORDER BY created DESC").all();
-      csv(res, "payments", [["Payment", "Date", "Name", "WhatsApp", "For", "Month", "Amount (LKR)", "Method", "Status", "Real or test"], ...rows.map((o) => [o.id, timeText(o.created), o.name, phoneText(o.phone), o.kind === "enrol" ? "Enrolment fee" : `Grade ${o.grade}`, o.month, (o.cents / 100).toFixed(2), o.method === "card" ? "Card" : "Bank transfer", states[o.status] || o.status, o.mode === "live" ? "Real" : "Test"])]);
+      csv(res, "payments", [["Payment", "Date", "Name", "WhatsApp", "For", "Month", "Amount (LKR)", "Method", "Status", "Real or test", "Cash given on", "Recorded by", "Reason cancelled"], ...rows.map((o) => [o.id, timeText(o.created), o.name, phoneText(o.phone), o.kind === "enrol" ? "Enrolment fee" : `Grade ${o.grade}`, o.month, (o.cents / 100).toFixed(2), { card: "Card", cash: "Cash" }[o.method] || "Bank transfer", states[o.status] || o.status, o.mode === "live" ? "Real" : "Test", o.day, o.who, o.status === "cancelled" ? o.note : ""])]);
     },
     // A whole, clean copy of the database, made while the site runs. The copy on the server is removed at once.
     "GET /api/admin/backup": (req, res) => {
@@ -1792,10 +2049,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     try {
       const url = new URL(req.url, "http://x");
       const place = url.pathname.replace(/(.)\/$/, "$1");
-      if ((place === "/admin" || place.startsWith("/api/admin")) && !isTeacher(req)) {
-        if (place !== "/admin") throw new Refuse(401, "Log in as the teacher first.");
-        res.writeHead(302, { Location: "/account.html", "Cache-Control": "no-store" });
-        return res.end();
+      if (place === "/admin" || place.startsWith("/api/admin")) {
+        const staff = staffOf(req);
+        if (!staff && place !== "/admin") throw new Refuse(401, "Log in as the teacher first.");
+        if (!staff) {
+          res.writeHead(302, { Location: "/account.html", "Cache-Control": "no-store" });
+          return res.end();
+        }
+        if (!mayUse(staff, `${req.method} ${place}`)) throw new Refuse(403, "Sir has not turned this on for you.");
       }
       const route = routes[`${req.method} ${place}`];
       if (route) return await route(req, res, url);

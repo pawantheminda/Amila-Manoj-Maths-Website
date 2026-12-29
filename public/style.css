@@ -318,12 +318,37 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .report li:last-child { padding-bottom: 0; }
 .report .text { margin-top: 4px; line-height: 1.6; }
 .report .bad { color: #A34700; }
-/* Paper gets the report and nothing around it */
+/* QR cards and the check-in page */
+.qr-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px; border: 1px solid #C9C6E0; border-radius: 14px; background: #fff; color: #000; }
+.qr-card svg { flex: none; width: 170px; }
+.qr-card div { flex: 1 1 110px; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.qr-card b { font-size: 19px; line-height: 1.25; font-weight: 600; }
+.qr-card small { font-size: 14px; }
+details.add { max-width: 520px; }
+details.add summary { min-height: 44px; display: list-item; padding: 8px 0; font-weight: 600; cursor: pointer; }
+details.add > div { display: grid; gap: 12px; }
+details.add > div:empty { display: none; }
+.result { border-top: 12px solid #C9C6E0; text-align: center; }
+.result.good { border-color: #0B7A3E; }
+.result.good h1 { color: #0B7A3E; }
+.result.bad { border-color: #B01F39; }
+.result.bad h1 { color: #B01F39; }
+.result .name { font-size: 32px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
+.result .class { font-size: 20px; }
+.result .fee { padding: 14px; border-radius: 12px; background: #F6F5FD; font-size: 24px; font-weight: 700; }
+.result .fee.good { background: #0B7A3E; color: #fff; }
+.result .fee.warn { background: #FFF0C7; color: #7A3A00; }
+.result .fee.bad { background: #B01F39; color: #fff; }
+.result .btn { display: inline-block; }
+/* Paper gets the report or the cards, and nothing around them */
 @media print {
   @page { size: A4; margin: 12mm 14mm; }
   body, .plain { background: none; font-size: 13px; line-height: 1.4; }
   header, .side, .foot, .crumbs, .screen { display: none !important; }
   .test, .admin { max-width: none; margin: 0; padding: 0; }
+  #cards { grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .qr-card { break-inside: avoid; flex-wrap: nowrap; }
+  .qr-card svg { width: 38mm; }
   .panel.report { margin: 0; padding: 0; border-radius: 0; box-shadow: none; }
   .report h2 { font-size: 24px; }
   .report h3 { margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--ink); font-size: 15px; break-after: avoid; }

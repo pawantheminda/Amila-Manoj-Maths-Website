@@ -79,6 +79,17 @@
   .filters label { flex: 1 1 140px; }
   .filters select, .filters input { width: 100%; }
 }
+/* Attendance */
+#hall .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+#hall .check input { flex: none; width: 24px; min-height: 24px; height: 24px; margin: 0; accent-color: #0B7A3E; }
+#hall-said { font-weight: 600; }
+#hall-said:empty { display: none; }
+#hall-sum { margin-top: 16px; }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+#assistant-new[hidden] { display: none; }
+#assistant-new .edit { padding-top: 22px; }
+#assistants .edit, #list .edit { flex: 1 1 100%; padding: 8px 0 0; }
+
 /* Papers and monthly reports */
 :is([data-page="papers"], [data-page="students"]) .top h2 { margin: 0; }
 .edit .ticks { display: flex; flex-wrap: wrap; gap: 6px 22px; }

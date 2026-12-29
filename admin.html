@@ -16,6 +16,7 @@
     <a href="#/home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11 L12 3 L21 11 M5.5 9.5 V20 H18.5 V9.5"></path></svg>Home</a>
     <a href="#/payments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6 H21 V18 H3 Z M3 10 H21 M6.5 14.5 H11"></path></svg>Payments</a>
     <a href="#/classes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6 H20 V20 H4 Z M4 10.5 H20 M8 3 V7 M16 3 V7"></path></svg>Classes</a>
+    <a href="#/attendance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M13.5 17 L16 19.5 L20.5 14.5"></path></svg>Attendance</a>
     <a href="#/homework"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4 H15 V20 H5 Z M8 8.5 H12 M8 12 H12 M18 5 H21 V16 L19.5 19.5 L18 16 Z"></path></svg>Homework</a>
     <a href="#/questions"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4 H21 V17 H12 L7 21 V17 H3 Z M9.5 8.8 C9.5 6 14.5 6 14.5 8.8 C14.5 10.6 12 10.4 12 12 M12 14.2 V14.4"></path></svg>Questions</a>
     <a href="#/quizzes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3 H19 V21 H5 Z M8.5 8.5 L10 10 L12.5 7 M15 9 H16 M8.5 15 L10 16.5 L12.5 13.5 M15 15.5 H16"></path></svg>Quizzes</a>
@@ -28,15 +29,17 @@
 </div>
 <main class="admin">
   <section data-page="home" hidden>
-    <h1 tabindex="-1">Hello, sir</h1>
+    <h1 tabindex="-1" id="hello">Hello, sir</h1>
     <h2>To do</h2>
     <ul class="rows" id="todo"></ul>
+    <div data-can="classes">
     <h2>Next classes</h2>
     <ul class="rows" id="next"></ul>
     <h2>Notices</h2>
     <p>Students see a notice at the top of their page until the end of the last day.</p>
     <form id="notice" class="edit box" novalidate></form>
     <ul class="rows" id="notices"></ul>
+    </div>
   </section>
 
   <section data-page="payments" hidden>
@@ -44,10 +47,13 @@
     <div class="filters">
       <label>Month <select id="month"></select></label>
       <label>Grade <select id="grade"><option value="">All grades</option></select></label>
-      <label>Show <select id="status"><option value="">Paid and to check</option><option value="review">Slips to check</option><option value="paid">Paid</option><option value="other">Not finished</option></select></label>
+      <label>Show <select id="status"><option value="">Paid and to check</option><option value="review">Slips to check</option><option value="paid">Paid</option><option value="other">Not finished, refused or cancelled</option></select></label>
     </div>
     <p class="sum" id="sum" aria-live="polite"></p>
     <ul class="rows" id="list"></ul>
+    <h2 id="at-cash">Cash</h2>
+    <p>For money given by hand. It counts as paid everywhere. A mistake can be cancelled with a reason, and stays in the list.</p>
+    <form id="cash" class="edit box" novalidate></form>
     <h2 id="at-unpaid">Not paid this month</h2>
     <p>The WhatsApp button opens a chat with the reminder already written. Nothing is sent until you press send there.</p>
     <div class="filters"><label>Grade <select id="unpaid-grade"></select></label></div>
@@ -57,7 +63,7 @@
 
   <section data-page="classes" hidden>
     <h1 tabindex="-1">Classes</h1>
-    <p class="jump"><a href="#/classes/change">Cancel or move a class</a><a href="#/classes/details">Class details</a><a href="#/classes/zoom">Zoom links</a><a href="#/classes/files">Recordings and tutes</a><a href="#/classes/attendance">Attendance</a></p>
+    <p class="jump"><a href="#/classes/change">Cancel or move a class</a><a href="#/classes/details">Class details</a><a href="#/classes/zoom">Zoom links</a><a href="#/classes/files">Recordings and tutes</a></p>
     <h2 id="at-change">Cancel or move a class</h2>
     <p>This changes one date only. The countdown and the Zoom button follow it, and the next week goes back to normal.</p>
     <form id="change" class="edit box" novalidate></form>
@@ -73,7 +79,24 @@
     <form id="material" class="edit box" novalidate></form>
     <div class="filters"><label>Show <select id="material-grade"><option value="">All grades</option></select></label></div>
     <ul class="rows" id="materials"></ul>
-    <h2 id="at-attendance">Attendance</h2>
+  </section>
+
+  <section data-page="attendance" hidden>
+    <div class="screen">
+    <h1 tabindex="-1">Attendance</h1>
+    <p class="jump"><a href="#/attendance/hall">Physical class</a><a href="#/attendance/online">Online class</a><a href="#/attendance/cards">QR cards</a></p>
+    <h2 id="at-hall">Physical class</h2>
+    <p>Pick the grade and date and press Start scanning. Then scan each card with the phone's camera, or tick the names here.</p>
+    <div class="filters">
+      <label>Grade <select id="hall-grade"></select></label>
+      <label>Date <input id="hall-date" type="date"></label>
+      <label>Earlier classes <select id="hall-dates"></select></label>
+    </div>
+    <div class="acts"><button class="yes" id="hall-scan" type="button">Start scanning</button><button id="hall-refresh" type="button">Refresh the names</button></div>
+    <p class="after" id="hall-said" role="status"></p>
+    <p class="sum" id="hall-sum" aria-live="polite"></p>
+    <ul class="rows" id="hall"></ul>
+    <h2 id="at-online">Online class</h2>
     <p>A student is marked when they press the Zoom button. It does not show how long they stayed.</p>
     <div class="filters">
       <label>Grade <select id="attend-grade"></select></label>
@@ -81,6 +104,14 @@
     </div>
     <p class="sum" id="attend-sum" aria-live="polite"></p>
     <ul class="rows" id="attend"></ul>
+    <h2 id="at-cards">QR cards</h2>
+    <p>Print a card for each student. The code is random and has no name or number in it. If a card is lost, make a new one and the old one stops working.</p>
+    <div class="filters"><label>Grade <select id="cards-grade"></select></label></div>
+    <div class="acts"><button id="cards-show" type="button">Show the cards</button><button class="yes" id="cards-print" type="button" hidden>Print the cards</button></div>
+    <p class="note after" id="cards-local" hidden>These cards have the address of this computer, so a phone cannot open them. Put the site online and write its address after SITE_URL in .env before you print.</p>
+    <p class="sum after" id="cards-sum" aria-live="polite"></p>
+    </div>
+    <div id="cards"></div>
   </section>
 
   <section data-page="homework" hidden>
@@ -207,19 +238,33 @@
     <h2>Login details</h2>
     <p>Changes the user name and password for this page. All other devices are logged out. This one stays logged in.</p>
     <form id="login-details" class="edit box" novalidate></form>
+    <h2 id="at-assistants">Assistants</h2>
+    <p>Up to 5 people who help you. Each logs in on the Login page with their own user name and password, and sees only what you tick. They can never open Students or Settings, change prices, or delete a student. Turning one off logs them out at once.</p>
+    <ul class="rows" id="assistants"></ul>
+    <div class="box" id="assistant-new"></div>
+    <h2 id="at-records">Who recorded what</h2>
+    <p>The last 200 payments, marks and attendance recorded by you and your assistants.</p>
+    <div class="filters"><label>Show <select id="record-kind"><option value="">Everything</option><option value="payment">Payments</option><option value="marks">Marks</option><option value="attendance">Attendance</option></select></label></div>
+    <ul class="rows" id="records"></ul>
     <h2>Backup</h2>
     <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private. Bank slip photos, PDF files, quiz pictures, homework photos and question photos are not in it. Copy the <b>data</b> folder to keep those too.</p>
     <p class="after"><a class="get" href="/api/admin/backup" download>Download backup</a></p>
   </section>
   <footer class="foot"><a href="/privacy.html">Privacy</a></footer>
 </main>
+<script src="/api/admin/staff.js"></script>
 <script src="/quiz-tools.js"></script>
 <script src="/photo-tools.js"></script>
 <script src="/report-tools.js"></script>
+<script src="/qr-lib.js"></script>
+<script src="/qr-tools.js"></script>
 <script src="/admin.js"></script>
 <script src="/admin-tests.js"></script>
 <script src="/admin-work.js"></script>
 <script src="/admin-papers.js"></script>
 <script src="/admin-report.js"></script>
+<script src="/admin-attendance.js"></script>
+<script src="/admin-cash.js"></script>
+<script src="/admin-staff.js"></script>
 </body>
 </html>

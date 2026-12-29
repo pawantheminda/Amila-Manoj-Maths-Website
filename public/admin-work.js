@@ -1,6 +1,6 @@
 // Sir's Homework and Questions pages. The server checks everything again.
 {
-  const { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, phoneText, saver, loadWaiting } = window.adminTools;
+  const { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, phoneText, saver, loadWaiting, can } = window.adminTools;
   const { when, maths } = QuizTools;
   const button = (text, click, cls) => { const b = make("button", text, cls); b.type = "button"; b.onclick = click; return b; };
   const offline = "That did not work. Check your internet and try again.";
@@ -13,6 +13,7 @@
   };
   let works = [], now = 0;
   const loadWorks = async () => {
+    if (!can("homework")) return;
     const res = await api("/api/admin/homework").catch(() => null);
     if (!res?.ok) { $("#works").replaceChildren(make("li", "Could not load the homework. Refresh the page.")); return; }
     ({ homework: works, now } = await res.json());
@@ -217,6 +218,7 @@
   // Questions
   let asks = [];
   const loadAsks = async () => {
+    if (!can("questions")) return;
     const res = await api("/api/admin/questions").catch(() => null);
     if (!res?.ok) { $("#asks").replaceChildren(make("li", "Could not load the questions. Refresh the page.")); return; }
     asks = (await res.json()).questions;

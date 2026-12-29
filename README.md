@@ -25,10 +25,13 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
-| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Homework, Questions, Quizzes, Marks, Papers, Students, Settings |
+| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Attendance, Homework, Questions, Quizzes, Marks, Papers, Students, Settings |
 | `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
 | `public/admin-work.js` | The Homework and Questions parts of sir's page |
 | `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly report under Students |
+| `public/admin-attendance.js`, `public/admin-cash.js`, `public/admin-staff.js` | Physical attendance and QR cards, cash payments, and assistants on sir's page |
+| `public/checkin.html` | Opens when a QR card is scanned |
+| `public/qr-tools.js` | Draws the QR cards, with the `qrcode-generator` library from our own server |
 | `public/papers.html` | Past papers with search and filters. Anyone can open it |
 | `public/report.html` | A student's monthly reports, for the family |
 | `public/report-tools.js` | Draws the report and writes the WhatsApp summary, for the family and sir |
@@ -46,21 +49,50 @@ The menu is on the left, or at the bottom on a phone.
 | Menu | What sir does there |
 | --- | --- |
 | Home | Sees what needs doing, with the number of homework and questions waiting, and the next classes. Adds notices |
-| Payments | Checks slips, sees who has not paid this month, downloads payments |
-| Classes | Cancels or moves one class, changes class details and Zoom links, adds recordings and tutes, sees attendance |
+| Payments | Checks slips, records cash, sees who has not paid this month, downloads payments |
+| Classes | Cancels or moves one class, changes class details and Zoom links, adds recordings and tutes |
+| Attendance | Marks physical classes by QR card or by hand, sees who joined online, prints QR cards |
 | Homework | Sets homework, sees who sent it, marks it |
 | Questions | Answers students' questions, shares an answer with the grade |
 | Quizzes | Makes, previews, publishes and copies quizzes |
 | Marks | Sees quiz and homework marks, adds marks of paper tests, downloads marks |
 | Papers | Adds past papers and marking schemes |
 | Students | Finds students, makes monthly reports, gives new passwords, downloads the list |
-| Settings | Contact and bank, enrolment fee, login details, backup |
+| Settings | Contact and bank, enrolment fee, login details, assistants, who recorded what, backup |
 
 - **Cancel or move a class** changes one date for one grade. The student's countdown and Zoom button follow it, and the next week is normal again. **Back to normal** undoes it. The weekly time on the home page does not change.
 - **Notices** are for one grade or all grades. They show on the student's page until the end of the last day.
 - **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
-- **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Money paid by hand is not known to the site. The WhatsApp button only writes the reminder; sir presses send.
-- **Attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
+- **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Record money given by hand as cash, or the student stays in this list. The WhatsApp button only writes the reminder; sir presses send.
+- **Online attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
+
+## Cash payments
+
+Under **Payments > Record cash payment**, or **Record cash payment** on a student, choose the grade, student, month, amount and date. It counts as paid at once: in Not paid, reports, totals, the student's page and the CSV. It is for class fees only, not the enrolment fee.
+
+A mistake is not deleted. Press **Cancel payment** and write the reason. It stays in the list as cancelled and does not count any more.
+
+## Physical classes and QR cards
+
+1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work.
+2. Under **Attendance > QR cards**, choose a grade, press **Show the cards**, then **Print the cards**. **QR card** on a student shows one card. Students also have it on the My classes page.
+3. At the class, log in on the phone. Under **Attendance**, choose the grade and date and press **Start scanning**.
+4. Scan each card with the phone's normal camera and open the link. The page shows the name, the grade, and paid or not paid. It must open in the browser where you logged in.
+
+- The code is random. A scan marks a student only when sir, or an assistant with Attendance turned on, is logged in. Anyone else sees no name.
+- A student who is not in the chosen grade is not marked, and the page says so.
+- The chosen class ends after 12 hours, or when the site restarts. Press **Start scanning** again.
+- Names can also be ticked by hand, and a tick can be taken away.
+- **Lost? Make a new card** stops the old card at once.
+- Physical and online classes are separate, on this page and in the monthly report. A physical class counts only if at least one student was marked.
+
+## Assistants
+
+Under **Settings > Assistants**, sir can add up to 5 people. Each logs in on the Login page with their own user name and password. Everything is off until sir ticks it: attendance, payments, homework, questions, quizzes and marks, papers, classes and notices.
+
+- An assistant can never open Students, reports, Settings, login details, assistants or the backup, delete a student, or change a price. The server checks this for every address. The list is `ACCESS` in `server.js`; an address that is not in it is for sir only.
+- **Turn off**, a new password or **Delete** logs the assistant out at once. A part that is unticked closes at once too.
+- **Who recorded what** shows the last 200 payments, marks and attendance, with who recorded them and when. A deleted student's name goes from this list.
 
 ## Homework
 
@@ -122,9 +154,9 @@ Students open **Papers** in the menu. PDFs are in `data/files`, never in `public
 3. **Print or save as PDF** opens the print window. **Send on WhatsApp** opens a chat to the family's number with a short summary. Sir presses send.
 
 - The numbers are read fresh each time, so a report that is ready changes when sir marks more homework or a payment comes in.
-- Online classes count only if at least one student pressed the Zoom button. Physical classes are not in the report.
+- Online classes count only if at least one student pressed the Zoom button. Physical classes are shown separately.
 - Homework is in the month it was due. A quiz is in the month the student finished it, or the month it closed if they did not try.
-- **Not paid on the website** can be wrong if the family paid by hand, because the site does not know about that money.
+- **Not paid** can be wrong if the family paid by hand and it is not recorded. Record the cash first.
 - Classes, quizzes and homework from before the student enrolled are left out. If a student leaves a class, only what they did in it stays in the report.
 
 ## Change class details
@@ -189,6 +221,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk.
+`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.
