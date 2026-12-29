@@ -11,8 +11,8 @@
   said("");
   const load = async () => {
     const mine = ++turn, res = await api(`/api/admin/presence?grade=${grade.value}&date=${date.value}`).catch(() => null), a = await res?.json().catch(() => null);
-    if (mine !== turn) return; // another class was picked meanwhile
-    if (!res?.ok) { $("#hall-sum").textContent = a?.error || ""; return failed($("#hall"), "the names"); }
+    if (mine !== turn) return false; // another class was picked meanwhile
+    if (!res?.ok) { $("#hall-sum").textContent = a?.error || ""; failed($("#hall"), "the names"); return false; }
     date.max = a.today;
     date.value = a.date;
     $("#hall-dates").replaceChildren(new Option(a.dates.length ? "Pick a date" : "None yet", ""), ...a.dates.map((d) => new Option(`${dayText(d.date)} (${d.count})`, d.date, false, d.date === a.date)));
@@ -34,6 +34,7 @@
       li.append(...(s.fee ? [chip(...fees[s.fee])] : []), tick);
       return li;
     }), "No students are enrolled in this grade yet.", { hint: "Search by name or number" });
+    return true;
   };
   for (const el of [grade, date]) el.addEventListener("change", () => { said(""); load(); });
   $("#hall-dates").addEventListener("change", (e) => { if (e.target.value) { date.value = e.target.value; said(""); load(); } });
@@ -42,17 +43,21 @@
     if (res?.ok) said(`Ready for Grade ${a.grade}, ${dayText(a.date)}. Now scan the cards with your phone's camera. Log in on that phone first.`); else tell(a?.error || offline, true);
   };
   $("#hall-refresh").onclick = load;
-  openers.attendance = ([asked]) => {
+  openers.attendance = async ([asked], still) => {
     show();
     // From Today: the class of this grade, now
     if ([...grade.options].some((o) => o.value === asked)) { grade.value = asked; date.value = ""; said(""); }
-    return load();
+    const scan = hall.scanNext;
+    hall.scanNext = false;
+    const loaded = await load();
+    if (scan && still()) { if (loaded) hall.scan(); else tell(offline, true); }
   };
   // Back from scanning in another tab
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$('[data-page="attendance"]').hidden) load(); });
 
   // For the scanner, in admin-scan.js
-  window.adminTools.hall = { fees, portrait, load, picked: () => ({ grade: Number(grade.value), date: date.value }) };
+  // scanNext: the scanner was asked for on Today, and opens when the names are here
+  const hall = window.adminTools.hall = { scanNext: false, fees, portrait, load, picked: () => ({ grade: Number(grade.value), date: date.value }) };
 
   // Online: marked when a student presses the Zoom button
   const loadOnline = async (starts = "") => {

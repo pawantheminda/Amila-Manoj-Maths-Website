@@ -70,8 +70,9 @@ The menu is on the left. On a phone it is at the bottom, and **More** has every 
 
 | Menu | Screens |
 | --- | --- |
-| Today | Today's classes with a **Start** button, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in |
-| Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings and tutes, Attendance, Online attendance, QR cards |
+| Today | **Scan QR cards** at the top, which opens the scanner for today's physical class, or asks which one. Today's classes with **Start** and **Scan QR** buttons, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in. It can be closed, and that browser remembers it |
+| Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings and tutes |
+| Attendance | Attendance with **Scan QR cards**, Online attendance, QR cards. Only for people with Attendance turned on |
 | Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password, adding a brother or sister, and delete |
 | Payments | Payments and slips to check, Not paid, Cash |
 | Learning | Quizzes, Marks, Homework, Questions, Papers |
@@ -111,8 +112,8 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 ## Physical classes and QR cards
 
 1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work. While it is still the address of your computer, the QR cards page shows a warning.
-2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students have it in the menu of the profile button, at the top right of their pages.
-3. At the class, log in on the phone. Under **Classes > Attendance**, choose the grade and date and press **Scan QR cards**. The first time, the browser asks to use the camera: press **Allow**.
+2. Under **Attendance > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students have it in the menu of the profile button, at the top right of their pages.
+3. At the class, log in on the phone. Press **Scan QR cards** on Today, or choose the grade and date under **Attendance** and press it there. The first time, the browser asks to use the camera: press **Allow**.
 4. Hold each card in the frame, one after another. Nothing has to be pressed. Each result shows for about 2 seconds with the photo, name, grade, and paid or not paid. **Green:** marked present. **Yellow:** already marked. **Red:** not in this grade, an old card or an unknown code, and nobody is marked.
 5. Press **Close** at the end. The camera goes off.
 

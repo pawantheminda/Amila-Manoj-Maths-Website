@@ -203,11 +203,12 @@
     } catch (err) { if (mine === turn) { stopCamera(); explain(err); } }
   };
 
+  // Sound is allowed only from a press of a button
+  const wakeSound = () => { try { speaker ??= new AudioContext(); speaker.resume(); } catch { /* no sound on this device */ } };
   const open = async () => {
     const at = hall.picked();
     if (!at.date) return tell("Pick the date of the class first.", true);
-    // Sound is allowed only from a press of a button
-    try { speaker ??= new AudioContext(); speaker.resume(); } catch { /* no sound on this device */ }
+    wakeSound();
     isOpen = true;
     klass = at;
     $("#scan-title").textContent = `Grade ${at.grade}, ${dayText(at.date)}`;
@@ -232,6 +233,9 @@
   }
   drawSound();
   $("#scan-open").onclick = open;
+  // From Today: the class of this grade today, with the scanner open
+  hall.scan = open;
+  Object.assign(window.adminTools, { scanSound: wakeSound, scan: (grade) => { wakeSound(); hall.scanNext = true; window.adminTools.open(`#/attendance/${grade}`); } });
   $("#scan-close").onclick = () => { close(); hall.load(); $("#scan-open").focus({ preventScroll: true }); };
   // Another screen, another page, or another app: the camera goes off. Back in this one it goes on again.
   addEventListener("hashchange", close);

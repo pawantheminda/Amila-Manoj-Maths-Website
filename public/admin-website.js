@@ -7,16 +7,16 @@
   const photo = (name) => `/api/photo?name=${name}&small`;
   const inHall = (c) => Boolean(c.hall && c.hall !== "none"), and = (words) => words.join(", ").replace(/, ([^,]*)$/, " and $1");
 
-  // What is still empty, for this screen and for Finish setting up on Today: name, what is missing (or false), address
+  // What is still empty, for this screen and for Finish setting up on Today: name, what is missing (or false), address, and the same in a few words for Today
   const parts = (web, classes) => {
     const empty = [["the photo", !web.photo], ["degree", !web.degree], ["university", !web.university], ["year teaching started", !web.startYear], ["number of students", !web.students], ["reasons to join", !web.reasons.length]].filter(([, no]) => no).map(([name]) => name);
     const noLessons = GRADES.filter((g) => !web.about[g]?.lessons.length), noMap = classes.filter((c) => inHall(c) && !web.about[c.grade]?.map).map((c) => c.grade);
     return [
-      ["Why Us", empty.length > 0 && `Add ${and(empty)}`, "#/website/why"],
-      ["Results", !web.results.length && "Add the results of past exams", "#/website/results"],
-      ["Lessons", noLessons.length > 0 && `Missing for Grade ${noLessons.join(", ")}`, `#/website/grades/${noLessons[0]}`],
-      ["Maps", noMap.length > 0 && `Missing for Grade ${noMap.join(", ")}`, `#/website/grades/${noMap[0]}`],
-      ["Photo albums", !web.albums.some((a) => a.shown && a.photos.length) && (web.albums.length ? "Add photos to an album and show it" : "Add an album with photos"), "#/website/albums"],
+      ["Why Us", empty.length > 0 && `Add ${and(empty)}`, "#/website/why", empty.length === 1 ? "1 thing left" : `${empty.length} things left`],
+      ["Results", !web.results.length && "Add the results of past exams", "#/website/results", "Add exam results"],
+      ["Lessons", noLessons.length > 0 && `Missing for Grade ${noLessons.join(", ")}`, `#/website/grades/${noLessons[0]}`, count(noLessons.length, "grade") + " left"],
+      ["Maps", noMap.length > 0 && `Missing for Grade ${noMap.join(", ")}`, `#/website/grades/${noMap[0]}`, count(noMap.length, "grade") + " left"],
+      ["Photo albums", !web.albums.some((a) => a.shown && a.photos.length) && (web.albums.length ? "Add photos to an album and show it" : "Add an album with photos"), "#/website/albums", "Add photos"],
       ["Contact page", !web.place ? "Add the place" : !web.placeMap && "Add the map link", "#/website/contact"]
     ];
   };

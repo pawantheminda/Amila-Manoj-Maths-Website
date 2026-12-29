@@ -652,7 +652,7 @@ test("admin page: every screen in the menu is there once, and has a script that 
   const html = await (await get("/admin", auth)).text(), scripts = [...html.matchAll(/<script src="(\/admin[\w-]*\.js)"/g)].map((m) => m[1]);
   const code = (await Promise.all(scripts.map(async (p) => { const res = await get(p); assert.equal(res.status, 200, p); return res.text(); }))).join("\n");
   const screens = [...code.split("const SCREENS = [")[1].split("].map(")[0].matchAll(/^    \["([\w/]+)", "([^"]+)"/gm)], ids = screens.map((m) => m[1]);
-  assert.deepEqual([...new Set(screens.map((m) => m[2]))], ["Today", "Classes", "Students", "Payments", "Learning", "Messages and reports", "Website pages", "Assistants", "Settings"]);
+  assert.deepEqual([...new Set(screens.map((m) => m[2]))], ["Today", "Classes", "Attendance", "Students", "Payments", "Learning", "Messages and reports", "Website pages", "Assistants", "Settings"]);
   assert.deepEqual([...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]).sort(), [...ids].sort());
   for (const id of ids.filter((x) => x !== "settings/backup")) assert.ok(code.includes(`openers.${id} = `) || code.includes(`openers["${id}"] = `), id);
   // An id that is used twice, or that the script looks for and is not there, breaks a screen
@@ -661,6 +661,35 @@ test("admin page: every screen in the menu is there once, and has a script that 
   for (const [, id] of code.matchAll(/\$\("#([\w-]+)"\)/g)) assert.ok(all.includes(id), id);
   // Only sir's words in the list: an assistant's menu is made from these
   for (const id of ["students", "reports", "assistants", "settings/bank", "settings/login", "settings/backup"]) assert.match(code, new RegExp(`\\["${id}", "[^"]+", "[^"]+", "sir"`), id);
+});
+test("admin page: the scanner is easy to find", async () => {
+  const html = await (await get("/admin", auth)).text(), code = await (await get("/admin.js")).text();
+  const list = vm.runInNewContext(`[${code.split("const SCREENS = [")[1].split("  ].map(")[0]}]`);
+  // The first four parts are at the bottom on a phone
+  assert.deepEqual([...new Set(list.map((s) => s[1]))].slice(0, 4), ["Today", "Classes", "Attendance", "Students"]);
+  for (const word of ["qr", "scan", "scanner", "card", "attendance"]) assert.ok([...list.find((s) => s[0] === "attendance")].join(" ").toLowerCase().includes(word), word);
+  for (const s of list.filter((x) => x[1] === "Attendance")) assert.equal(s[3], "attendance", s[0]);
+  assert.match(html, /<button[^>]*id="scan-today"[^>]*data-can="attendance"/);
+});
+test("admin page: today's physical classes, for the Scan button", async () => {
+  const s = await clockSite("hall-today", "2027-04-20T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("Hall Kid", "0771234567", [8]), see = async (c = sir) => s.send("/api/admin/hall-today", null, c); // a Tuesday
+  const set = async (grade, hallDay, hallTime, hall) => assert.equal((await s.send("/api/admin/class", { grade, day: "Friday", start: "16:00", end: "18:00", hallDay, hallTime, hall, price: "2,000" }, sir)).status, 200);
+  for (const g of [6, 7, 8]) await set(g, "", "", "");
+  assert.deepEqual((await see()).value, { today: "2027-04-20", classes: [] });
+  await set(8, "Tuesday", "4.00 PM", "Town Hall, Galle");
+  await set(7, "Friday", "5.00 PM", "Town Hall, Galle");
+  await set(6, "", "", "none");
+  assert.deepEqual((await see()).value.classes, [{ grade: 8, time: "4.00 PM", hall: "Town Hall, Galle" }]);
+  await set(7, "Tuesday", "6.00 PM", "Town Hall, Galle");
+  assert.deepEqual((await see()).value.classes.map((c) => c.grade), [7, 8]);
+  for (const [user, can, status] of [["door", ["attendance"], 200], ["money", ["payments"], 403]]) {
+    assert.equal((await s.send("/api/admin/assistant", { user, password: "green-lamp-42", can }, sir)).status, 200);
+    assert.equal((await see((await s.send("/api/login", { user, password: "green-lamp-42" })).cookie)).status, status, user);
+  }
+  assert.deepEqual([(await see(kid)).status, (await see("")).status], [401, 401]);
+  // Midnight in Sri Lanka, not in London
+  s.now = Date.parse("2027-04-21T00:30:00+05:30");
+  assert.deepEqual((await see(await s.sir())).value, { today: "2027-04-21", classes: [] });
 });
 // Sir adds a brother or sister. The family changes to the new one, and this gives back their id.
 const addTo = async (id, value, headers) => post("/api/admin/sibling", { id, name: "Bad", town: "Matara", age: 11, ...value }, headers ?? await sirNow());
@@ -1361,7 +1390,7 @@ test("monthly report: a slip is being checked, then the fee is paid", async () =
 });
 // Every admin address and the part an assistant needs for it. Anything new in server.js must be put here too.
 const PARTS_OF = {
-  attendance: ["GET attendance", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
+  attendance: ["GET attendance", "GET hall-today", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
   payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
   homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
   questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],

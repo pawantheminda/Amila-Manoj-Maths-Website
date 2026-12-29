@@ -21,9 +21,9 @@
   <a class="back screen" id="back" hidden></a>
 
   <section data-page="today" hidden>
-    <div class="hi"><span id="hello-face"></span><div><h1 tabindex="-1" id="hello">Hello, sir</h1><p id="hello-day"></p></div></div>
+    <div class="hi"><span id="hello-face"></span><div><h1 tabindex="-1" id="hello">Hello, sir</h1><p id="hello-day"></p></div><button class="yes" id="scan-today" type="button" data-can="attendance">Scan QR cards</button></div>
     <p class="note" id="no-parts" hidden>Sir has not turned anything on for you yet. Ask sir to do it under Assistants, then refresh this page.</p>
-    <details class="plate setup" id="setup" hidden><summary><b>Finish setting up</b> <span id="setup-left"></span></summary><div id="setup-list"></div></details>
+    <details class="plate setup" id="setup" hidden><summary><b>Finish setting up</b> <span id="setup-left"></span><span class="fold" aria-hidden="true"></span></summary><div id="setup-list"></div></details>
     <div data-can="classes"><h2>Classes today</h2><div class="today-cards" id="today-classes"></div></div>
     <div id="waiting-part"><h2>Waiting for you</h2><ul class="rows" id="waiting-list"></ul></div>
     <div data-can="payments"><h2 id="money-title">This month</h2><div class="money" id="money"></div></div>

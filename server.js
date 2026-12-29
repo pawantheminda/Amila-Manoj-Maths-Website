@@ -73,7 +73,7 @@ export async function resetLogin(env) {
 // students, reports, settings, login details, assistants and backup.
 const ASSISTANTS = 5;
 const ACCESS = {
-  attendance: ["GET attendance", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
+  attendance: ["GET attendance", "GET hall-today", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
   payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
   homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
   questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
@@ -1964,6 +1964,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
 
     // Physical classes: everyone in the grade, with a tick for who came
+    // The physical classes of today, for the Scan button on Today. An assistant with only Attendance cannot open the class details.
+    "GET /api/admin/hall-today": (req, res) => {
+      const today = dateOf(clock()), day = DAYS[new Date(today).getUTCDay()];
+      send(res, 200, { today, classes: Object.entries(details().classes).filter(([, c]) => dayName(c.hallDay) === day && c.hall !== "none").map(([g, c]) => ({ grade: Number(g), time: String(c.hallTime || ""), hall: String(c.hall || "") })) });
+    },
     "GET /api/admin/presence": (req, res, url) => {
       const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d), today = dateOf(clock()), date = url.searchParams.get("date") ? hallDate(url.searchParams.get("date")) : today;
       const rows = db.prepare("SELECT p.id, shown_name(p.name) AS name, p.phone, a.how, a.who, a.marked FROM people p LEFT JOIN presence a ON a.student = p.id AND a.grade = ? AND a.date = ? WHERE a.date IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(grade, date, grade);

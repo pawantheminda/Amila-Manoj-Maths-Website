@@ -5,15 +5,15 @@
   // What this person may use. An assistant gets only the parts sir turned on. The server checks every address itself.
   const can = (part) => STAFF.sir || STAFF.can.includes(part);
 
-  // Address, group in the menu, name, who can open it (a part, "sir", or "" for everyone), and more words for the search box
+  // Address, group in the menu, name, who can open it (a part, "sir", or "" for everyone), more words for the search box, and what else it does, to show there
   const SCREENS = [
     ["today", "Today", "Today", "", "home start waiting to do income finish setting up"],
     ["classes", "Classes", "Class times", "classes", "day time zoom link fee price place edit details grade"],
     ["classes/change", "Classes", "Cancel or move", "classes", "class date holiday change postpone"],
     ["classes/files", "Classes", "Recordings and tutes", "classes", "video youtube drive pdf upload"],
-    ["attendance", "Classes", "Attendance", "attendance", "physical class hall scan present tick"],
-    ["attendance/online", "Classes", "Online attendance", "attendance", "zoom joined"],
-    ["attendance/cards", "Classes", "QR cards", "attendance", "print card lost"],
+    ["attendance", "Attendance", "Attendance", "attendance", "physical class hall scanner camera code present tick", "Scan QR cards"],
+    ["attendance/online", "Attendance", "Online attendance", "attendance", "zoom joined"],
+    ["attendance/cards", "Attendance", "QR cards", "attendance", "print card lost"],
     ["students", "Students", "Students", "sir", "find name phone number password delete edit list download"],
     ["payments", "Payments", "Payments", "payments", "bank slips check card income paid waiting money download"],
     ["payments/unpaid", "Payments", "Not paid", "payments", "reminder whatsapp owe fees"],
@@ -38,8 +38,8 @@
     ["settings/bank", "Settings", "Bank details", "sir", "account number branch transfer"],
     ["settings/login", "Settings", "Login details", "sir", "password user name change"],
     ["settings/backup", "Settings", "Backup", "sir", "download copy database save"]
-  ].map(([id, group, name, part, words]) => ({ id, group, name, part, words })).filter((s) => !s.part || can(s.part));
-  const ICONS = { Today: "home", Classes: "classes", Students: "students", Payments: "payments", Learning: "quizzes", "Messages and reports": "messages", "Website pages": "web", Assistants: "assistants", Settings: "settings" };
+  ].map(([id, group, name, part, words, also = ""]) => ({ id, group, name, part, words, also })).filter((s) => !s.part || can(s.part));
+  const ICONS = { Today: "home", Classes: "classes", Attendance: "qr", Students: "students", Payments: "payments", Learning: "quizzes", "Messages and reports": "messages", "Website pages": "web", Assistants: "assistants", Settings: "settings" };
   // Addresses from before, for old links and bookmarks
   const OLD = { home: "today", "classes/details": "classes", "classes/zoom": "classes", "attendance/hall": "attendance", settings: "settings/rules" };
   for (const el of document.querySelectorAll("[data-can]")) el.hidden = !can(el.dataset.can);
@@ -233,12 +233,12 @@
     field.setAttribute("aria-label", "Find a screen");
     const hits = () => {
       const words = field.value.toLowerCase().split(/\s+/).filter(Boolean), all = (text) => words.every((w) => text.toLowerCase().includes(w));
-      return words.length ? SCREENS.filter((s) => all(`${s.group} ${s.name} ${s.words}`)).sort((a, b) => all(b.name) - all(a.name)) : null;
+      return words.length ? SCREENS.filter((s) => all(`${s.group} ${s.name} ${s.also} ${s.words}`)).sort((a, b) => all(`${b.name} ${b.also}`) - all(`${a.name} ${a.also}`)) : null;
     };
     field.oninput = () => {
       const list = hits();
       rest.hidden = Boolean(list);
-      found.replaceChildren(...(list || []).map((s) => { const a = screenLink(s); if (s.name !== s.group) a.append(make("small", s.group)); return a; }), ...(list && !list.length ? [make("p", "No screen has that name.")] : []));
+      found.replaceChildren(...(list || []).map((s) => { const a = screenLink(s); if (s.also || s.name !== s.group) a.append(make("small", s.also || s.group)); return a; }), ...(list && !list.length ? [make("p", "No screen has that name.")] : []));
     };
     const clear = () => { field.value = ""; field.oninput(); };
     field.onkeydown = (e) => {

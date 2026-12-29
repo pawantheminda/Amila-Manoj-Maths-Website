@@ -1,12 +1,35 @@
 // The first screen: today's classes, what is waiting, this month's money, and what is left to set up. Everything on it comes from the other screens.
 {
-  const { $, make, get, row, chip, go, outside, fillList, failed, count, rupees, dayText, timeOf, local, whenText, monthName, can, openers, loadWaiting } = window.adminTools;
-  const { face, colour } = Shell;
+  const { $, make, button, get, tell, offline, row, chip, go, outside, fillList, failed, count, rupees, dayText, timeOf, local, whenText, monthName, can, openers, loadWaiting } = window.adminTools;
+  const { face, colour, icon, box } = Shell;
   $("#hello").textContent = `Hello, ${STAFF.sir ? "sir" : STAFF.name}`;
   $("#hello-face").append(face("pi"));
   $("#hello-day").textContent = dayText(local(Date.now()).slice(0, 10));
   $("#no-parts").hidden = STAFF.sir || STAFF.can.length > 0;
   $("#waiting-part").hidden = !["payments", "questions", "homework"].some(can);
+
+  // Opens the scanner for today's physical class. With more than one, asks which. With none, sir picks the grade and date on the Attendance page.
+  const scan = (grade) => window.adminTools.scan(grade);
+  $("#scan-today").prepend(icon("qr"));
+  $("#scan-today").onclick = async (e) => {
+    const press = e.currentTarget;
+    window.adminTools.scanSound(); // only while the button is pressed may a page turn its sound on
+    press.disabled = true;
+    const now = await get("/api/admin/hall-today");
+    press.disabled = false;
+    if (!now) return tell(offline, true);
+    if ($('[data-page="today"]').hidden) return; // another screen was opened meanwhile
+    if (!now.classes.length) { tell("No physical class today. Pick the grade and date."); location.hash = "#/attendance"; return; }
+    if (now.classes.length === 1) return scan(now.classes[0].grade);
+    const list = make("div", "", "which"), ask = box("Which class?", [list]);
+    list.append(...now.classes.map((c) => {
+      const b = button("", () => { ask.close(); scan(c.grade); }), words = make("span");
+      b.style.setProperty("--c", colour(c.grade));
+      words.append(make("b", `Grade ${c.grade}`), make("small", `${c.time}, ${c.hall}`));
+      b.append(face(c.grade), words);
+      return b;
+    }));
+  };
 
   const card = (grade, title, time, notes, ...buttons) => {
     const box = make("div", "", "today-card"), words = make("div"), acts = make("div", "", "acts");
@@ -26,7 +49,7 @@
           url ? outside("Start", url, "yes") : go("Add Zoom link", `#/classes/edit/${g.grade}`), go("Cancel or move", `#/classes/change/${g.grade}`))]);
       } else if (change) cards.push([Date.parse(today), card(g.grade, name, change.day ? `Moved to ${dayText(change.day)}` : "Cancelled today", [chip("Online", "late")], go("See the change", "#/classes/change"))]);
       else if (d.day === weekday) cards.push([now - 1, card(g.grade, name, "Finished for today", [chip("Online")])]);
-      if (d.hallDay === weekday) cards.push([Date.parse(today) + 1, card(g.grade, name, d.hallTime, [chip("Physical class"), " ", make("span", d.hall)], ...(can("attendance") ? [go("Take attendance", `#/attendance/${g.grade}`)] : []))]);
+      if (d.hallDay === weekday) cards.push([Date.parse(today) + 1, card(g.grade, name, d.hallTime, [chip("Physical class"), " ", make("span", d.hall)], ...(can("attendance") ? [button("Scan QR", () => scan(g.grade), "yes"), go("Take attendance", `#/attendance/${g.grade}`)] : []))]);
     }
     cards.sort((a, b) => a[0] - b[0]);
     $("#today-classes").replaceChildren(...(cards.length ? cards.map(([, c]) => c) : [make("p", "No classes today.", "plate quiet-day")]));
@@ -39,22 +62,24 @@
     }), "No other classes are planned. Add the days and times under Class times.");
   };
 
-  // What a new site needs, and the website pages. Gone when all are done.
+  // What a new site needs, and the website pages. Gone when all are done. This browser remembers if sir closed it.
+  const kept = () => { try { return localStorage.getItem("setup"); } catch { return null; } };
+  $("#setup > summary").onclick = () => { try { localStorage.setItem("setup", $("#setup").open ? "closed" : "open"); } catch { /* storage is off */ } };
   const drawSetup = ({ details, links }, web) => {
-    const { classes, contact } = details, gone = (list) => list.map((c) => c.grade), names = (list) => `Missing for Grade ${list.join(", ")}`, bank = contact.bank;
+    const { classes, contact } = details, gone = (list) => list.map((c) => c.grade), names = (list) => `${count(list.length, "grade")} left`, bank = contact.bank;
     const times = gone(classes.filter((c) => !c.day && !c.hallDay)), fees = gone(classes.filter((c) => !c.price)), zoom = gone(classes.filter((c) => (c.day || !c.hallDay) && !links.find((l) => l.grade === c.grade)?.url));
     const items = [
       ["Class times", times.length && names(times), `#/classes/edit/${times[0]}`], ["Fees", fees.length && names(fees), `#/classes/edit/${fees[0]}`], ["Zoom links", zoom.length && names(zoom), `#/classes/edit/${zoom[0]}`],
-      ["Contact details", !contact.whatsapp && "Add the WhatsApp number", "#/settings/contact"], ["Bank details", !(bank.bankName && bank.accountName && bank.accountNumber) && "Add the bank account", "#/settings/bank"],
+      ["Contact details", !contact.whatsapp && "Add WhatsApp", "#/settings/contact"], ["Bank details", !(bank.bankName && bank.accountName && bank.accountNumber) && "Add the account", "#/settings/bank"],
       ...window.adminTools.webParts(web, classes)
     ], left = items.filter(([, missing]) => missing);
     const first = $("#setup").hidden;
     $("#setup").hidden = !left.length;
-    if (first) $("#setup").open = innerWidth > 860;
+    if (first) $("#setup").open = kept() === "open" || (!kept() && innerWidth > 860);
     $("#setup-left").textContent = `${items.length - left.length} of ${items.length} done`;
-    $("#setup-list").replaceChildren(...items.map(([name, missing, href]) => {
+    $("#setup-list").replaceChildren(...items.map(([name, missing, href, few = missing]) => {
       const a = missing ? go("", href, "todo-item") : make("span", "", "todo-item done");
-      a.append(make("b", name), make("span", missing || "Done"));
+      a.append(make("b", name), make("span", missing ? few : "Done"));
       return a;
     }));
   };
