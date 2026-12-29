@@ -21,10 +21,10 @@
   const checks = {
     name: [(v) => v.trim().length >= 2, "Write the student's name."],
     town: [(v) => v.trim().length >= 2, "Write your town."],
-    age: [(v) => /^\d+$/.test(v.trim()) && v >= 8 && v <= 25, "Write the student's age as a number."],
+    age: [(v) => /^\d+$/.test(v.trim()) && v >= 8 && v <= 25, "Write the student's age, from 8 to 25."],
     user: [(v) => v.trim(), "Write your WhatsApp number or user name."],
     phone: [phoneOk, "Write a Sri Lankan phone number, for example 077 123 4567."],
-    password: [(v, id) => (id === "#create" ? v.length >= 8 : v.length > 0), "Use a password with 8 letters or numbers, or more."]
+    password: [(v, id) => (id === "#create" ? v.length >= 6 : v.length > 0), "Use a password with 6 letters or numbers, or more."]
   };
   for (const [id, form] of Object.entries(forms)) {
     const complain = (text, field) => {

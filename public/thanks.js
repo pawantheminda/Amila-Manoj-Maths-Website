@@ -18,7 +18,7 @@
       $("#facts").append(dt, dd);
     }
   };
-  const again = (o) => ["Try again", o.kind === "enrol" ? "pay.html#enrol" : `pay.html#grade-${o.grade}`];
+  const again = (o) => ["Try again", `pay.html${o.student ? `?student=${o.student}` : ""}#${o.kind === "enrol" ? "enrol" : `grade-${o.grade}`}`];
 
   const check = async (tries) => {
     let o;

@@ -63,6 +63,13 @@ const classTime = (c) => [c.start, c.end].map((v) => {
   // The enrolment fee, on the Classes page while sir has it on
   if ($("#enrol-fee")) put($("#enrol-fee"), D.enrolFeeOn && D.enrolFee ? `New students pay an enrolment fee of LKR ${D.enrolFee} once.` : "");
 
+  // WhatsApp button on the Privacy page. Until there is a number, it goes to the contact section.
+  const sirNumber = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94");
+  if ($("#ask") && sirNumber) {
+    $("#ask").href = `https://wa.me/${sirNumber}?text=${encodeURIComponent("Hello sir, please correct or delete these details: ")}`;
+    $("#ask").textContent = "Message sir on WhatsApp";
+  }
+
   // The rest is only on the home page
   if ($("#classes")) {
     // Top of the page

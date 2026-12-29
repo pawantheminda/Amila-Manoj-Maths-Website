@@ -127,14 +127,24 @@
     $("#count").textContent = `${rows.length} ${rows.length === 1 ? "student" : "students"}`;
     $("#students").replaceChildren(...rows.map((s) => {
       const li = document.createElement("li"), who = make("div", "", "who"), acts = make("div", "", "acts");
-      who.append(make("b", s.name), make("span", `Age ${s.age}, ${s.town}, 0${s.phone.slice(2)}`));
+      who.append(make("b", s.name), make("span", `Age ${s.age}, ${s.town}, 0${s.phone.slice(2)}`), ...(s.shares.length ? [make("span", `Shares this number with ${s.shares.join(", ")}`)] : []));
       const chat = make("a", "WhatsApp");
       chat.href = `https://wa.me/${s.phone}`;
       chat.target = "_blank";
       chat.rel = "noopener";
-      const reset = make("button", "New password"), remove = make("button", "Delete");
+      const change = make("button", "Edit"), reset = make("button", "New password"), remove = make("button", "Delete");
+      change.onclick = () => {
+        const form = make("form", "", "edit");
+        form.noValidate = true;
+        form.append(group(s.shares.length ? "Correct the details. A new number is for everyone who shares it." : "Correct the details", input("name", "Name", { maxLength: 80 }), input("town", "Town", { maxLength: 60 }), input("age", "Age", { inputMode: "numeric", maxLength: 2 }), input("phone", "WhatsApp", { type: "tel", maxLength: 20 })));
+        fill(form, { ...s, phone: phoneText(s.phone) });
+        saver(form, "/api/admin/student", () => ({ id: s.id, ...read(form, ["name", "town", "age", "phone"]) }), () => { loadStudents(); loadUnpaid(); loadAttendance(); });
+        change.disabled = true;
+        li.append(form);
+        form.elements.name.focus();
+      };
       reset.onclick = async () => {
-        if (!reset.dataset.sure) { reset.dataset.sure = "1"; reset.textContent = "Yes, make a new one"; return; }
+        if (!reset.dataset.sure) { reset.dataset.sure = "1"; reset.textContent = s.shares.length ? "Yes, a new one for all who share it" : "Yes, make a new one"; return; }
         const res = await post("/api/admin/password", { id: s.id });
         if (!res.ok) { reset.textContent = "Did not work"; return; }
         const { password } = await res.json();
@@ -143,11 +153,11 @@
         chat.href = `https://wa.me/${s.phone}?text=${encodeURIComponent(`Hello ${s.name}, your new password for the maths website is ${password}`)}`;
       };
       remove.onclick = async () => {
-        if (!remove.dataset.sure) { remove.dataset.sure = "1"; remove.textContent = "Yes, delete for good"; return; }
+        if (!remove.dataset.sure) { remove.dataset.sure = "1"; remove.textContent = `Yes, delete ${s.name}`; return; }
         const res = await post("/api/admin/remove", { id: s.id });
         if (res.ok) { loadStudents(); loadUnpaid(); loadAttendance(); } else remove.textContent = "Did not work";
       };
-      acts.append(chat, reset, remove);
+      acts.append(chat, change, reset, remove);
       li.append(who, make("span", s.grades.length ? `Grade ${s.grades.join(", ")}` : "Not enrolled", "state"), acts);
       return li;
     }));

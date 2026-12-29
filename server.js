@@ -25,6 +25,16 @@ const MIN = 60_000, DAY = 1440 * MIN, LOCAL = 330 * MIN;
 const dateOf = (ms) => new Date(ms + LOCAL).toISOString().slice(0, 10);
 const WEEKS = 8; // how many coming classes sir can cancel or move
 
+const FAMILY_MAX = 5; // students on one WhatsApp number
+const STUDENT_MIN = 6, TEACHER_MIN = 8;
+// Passwords people try first: well-known ones, one character again and again, and runs like 123456 or fedcba
+const EASY = new Set(["password", "password1", "password12", "password123", "password1234", "passw0rd", "p@ssword", "p@ssw0rd", "qwerty", "qwerty1", "qwerty12", "qwerty123", "qwertyuiop", "asdfgh", "asdfghjkl", "zxcvbn", "zxcvbnm", "1q2w3e", "1q2w3e4r", "1qaz2wsx", "abc123", "abcd1234", "a1b2c3", "123abc", "1234abcd", "iloveyou", "letmein", "welcome", "welcome1", "admin123", "admin1234", "teacher", "teacher1", "teacher123", "student", "student1", "student123", "srilanka", "123123", "123123123", "12341234", "112233", "11223344", "121212", "12121212", "123321", "654321", "696969", "147258", "147258369", "123654", "159753"]);
+const RUNS = ["01234567890123456789", "abcdefghijklmnopqrstuvwxyz"].flatMap((r) => [r, [...r].reverse().join("")]);
+const isEasy = (password) => {
+  const p = password.trim().toLowerCase();
+  return EASY.has(p) || /^(.)\1*$/u.test(p) || RUNS.some((r) => r.includes(p));
+};
+
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -40,15 +50,49 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   for (const dir of [slipDir, fileDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const db = new DatabaseSync(path.join(dataDir, "site.db"));
+  // A family is one WhatsApp number and password. A session is a family's login, and which of its students is chosen.
+  const tables = {
+    families: "(id INTEGER PRIMARY KEY, created TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, password TEXT NOT NULL)",
+    students: "(id INTEGER PRIMARY KEY, family INTEGER NOT NULL REFERENCES families (id) ON DELETE CASCADE, created TEXT NOT NULL, name TEXT NOT NULL, town TEXT NOT NULL, age INTEGER NOT NULL)",
+    sessions: "(token TEXT PRIMARY KEY, family INTEGER NOT NULL REFERENCES families (id) ON DELETE CASCADE, student INTEGER REFERENCES students (id) ON DELETE SET NULL, until INTEGER NOT NULL)"
+  };
+  // Older databases had the number and password on each student. Each of those students becomes a family of one, with the same id.
+  if (db.prepare("SELECT 1 FROM pragma_table_info('students') WHERE name = 'phone'").get()) {
+    const backups = path.join(dataDir, "backups"), copy = path.join(backups, `before-families-${new Date().toISOString().replace(/[:.]/g, "-")}.db`);
+    fs.mkdirSync(backups, { recursive: true, mode: 0o700 });
+    db.prepare("VACUUM INTO ?").run(copy);
+    const check = new DatabaseSync(copy, { readOnly: true });
+    const good = check.prepare("PRAGMA integrity_check").get().integrity_check === "ok";
+    check.close();
+    if (!good) throw new Error("The database backup did not work, so nothing was changed.");
+    db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE");
+    try {
+      db.exec(`CREATE TABLE families ${tables.families};
+        INSERT INTO families SELECT id, created, phone, password FROM students;
+        CREATE TABLE new_students ${tables.students};
+        INSERT INTO new_students SELECT id, id, created, name, town, age FROM students;
+        CREATE TABLE new_sessions ${tables.sessions};
+        INSERT INTO new_sessions SELECT token, student, student, until FROM sessions;
+        DROP TABLE sessions; DROP TABLE students;
+        ALTER TABLE new_students RENAME TO students;
+        ALTER TABLE new_sessions RENAME TO sessions;`);
+      if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Error("The database could not be changed for families.");
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      db.close();
+      throw e;
+    }
+    log.log(`Database changed for families. The old one is kept in ${copy}`);
+  }
   db.exec(`PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS students (
-      id INTEGER PRIMARY KEY, created TEXT NOT NULL, name TEXT NOT NULL, town TEXT NOT NULL, age INTEGER NOT NULL,
-      phone TEXT NOT NULL UNIQUE, password TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS sessions (
-      token TEXT PRIMARY KEY, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, until INTEGER NOT NULL
-    );
+    CREATE TABLE IF NOT EXISTS families ${tables.families};
+    CREATE TABLE IF NOT EXISTS students ${tables.students};
+    CREATE TABLE IF NOT EXISTS sessions ${tables.sessions};
+    CREATE INDEX IF NOT EXISTS by_family ON students (family);
+    -- Each student with the family's number
+    CREATE VIEW IF NOT EXISTS people AS SELECT s.id, s.family, s.created, s.name, s.town, s.age, f.phone FROM students s JOIN families f ON f.id = s.family;
     CREATE TABLE IF NOT EXISTS enrolments (
       student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL, created TEXT NOT NULL,
       PRIMARY KEY (student, grade)
@@ -89,7 +133,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const setCheckout = db.prepare("UPDATE orders SET checkout = ? WHERE id = ?");
   // A student's payments that count: real ones, and test ones only while the site is in test mode.
   const counted = db.prepare("SELECT kind, grade, month, status FROM orders WHERE student = ? AND status IN ('paid', 'review') AND mode IN ('live', ?)");
-  const byPhone = db.prepare("SELECT * FROM students WHERE phone = ?");
+  const byPhone = db.prepare("SELECT * FROM families WHERE phone = ?");
   const gradesOf = db.prepare("SELECT grade FROM enrolments WHERE student = ? ORDER BY grade");
   const now = () => new Date(clock()).toISOString();
 
@@ -235,8 +279,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   // Passwords are stored stretched and salted, never as typed.
   const hash = async (password, salt = randomBytes(16).toString("hex")) => `${salt}:${(await stretch(password, salt, 32)).toString("hex")}`;
   const matches = async (password, stored) => same(await hash(password, stored.split(":")[0]), stored);
-  const passwordOf = (value) => {
-    if (typeof value !== "string" || value.length < 8 || value.length > 100) throw new Refuse(400, "Use a password with 8 letters or numbers, or more.");
+  // Only for a new password. Logging in never checks these rules, so older passwords keep working.
+  const passwordOf = (value, phone) => {
+    if (typeof value !== "string" || value.length < STUDENT_MIN) throw new Refuse(400, `Use a password with ${STUDENT_MIN} letters or numbers, or more.`);
+    if (value.length > 100) throw new Refuse(400, "Use a password with 100 letters or numbers, or less.");
+    // The number counts however it is written: 077..., 94 77..., +94 77... or 77...
+    const number = /^[\d\s+()-]+$/.test(value) && value.replace(/\D/g, "").replace(/^(00)?94(?=\d{9}$)|^0(?=\d{9}$)/, "");
+    if (number === phone.slice(2)) throw new Refuse(400, "Do not use your phone number as the password.");
+    if (isEasy(value)) throw new Refuse(400, "That password is too easy to guess. Pick another one.");
     return value;
   };
   const nobody = `${"0".repeat(32)}:${"0".repeat(64)}`;
@@ -268,19 +318,38 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     db.prepare("INSERT INTO devices VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET until = excluded.until").run(print(device), clock() + DEVICE_DAYS * 86_400_000);
     return { "Set-Cookie": [cookie("teacher", token, TEACHER_HOURS * 3600), cookie("session", "", 0), cookie("device", device, DEVICE_DAYS * 86_400)] };
   };
-  const startSession = (req, id) => {
+  const startSession = (req, family) => {
     endLogins(req);
     const token = randomBytes(32).toString("hex");
     db.prepare("DELETE FROM sessions WHERE until < ?").run(Date.now());
-    db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(print(token), id, Date.now() + SESSION_DAYS * 86_400_000);
+    db.prepare("INSERT INTO sessions (token, family, until) VALUES (?, ?, ?)").run(print(token), family, Date.now() + SESSION_DAYS * 86_400_000);
     return { "Set-Cookie": [cookie("session", token, SESSION_DAYS * 86_400), cookie("teacher", "", 0)] };
   };
-  const visitor = (req) => db.prepare("SELECT students.* FROM sessions JOIN students ON students.id = sessions.student WHERE sessions.token = ? AND sessions.until > ?").get(print(codeIn(req, "session")), Date.now());
-  const student = (req) => {
-    const s = visitor(req);
-    if (!s) throw new Refuse(401, "Please log in first.");
+  // The students in the logged-in family, and the chosen one. Every student page and action gets its student from here.
+  const familyOf = db.prepare("SELECT * FROM people WHERE family = ? ORDER BY id");
+  const household = (req) => {
+    const login = db.prepare("SELECT family, student FROM sessions WHERE token = ? AND until > ?").get(print(codeIn(req, "session")), Date.now());
+    const all = login ? familyOf.all(login.family) : [];
+    return { all, chosen: all.find((s) => s.id === login.student) || all[0] };
+  };
+  // A page says which student it is showing, so a second tab that switched cannot pay or enrol for the wrong one.
+  const student = (req, id) => {
+    const { all, chosen } = household(req);
+    if (!chosen) throw new Refuse(401, "Please log in first.");
+    if (id === undefined || id === null) return chosen;
+    const s = all.find((x) => x.id === id);
+    if (!s) throw new Refuse(403, "That student is not in your account.");
     return s;
   };
+  const studentIn = (req, url) => student(req, url.searchParams.has("student") ? Number(url.searchParams.get("student")) : null);
+  const personOf = (input) => {
+    const age = Number(input.age);
+    const person = { name: text(input.name, 2, 80, "Write the student's name."), town: text(input.town, 2, 60, "Write your town."), age };
+    if (!Number.isInteger(age) || age < 8 || age > 25) throw new Refuse(400, "Write the student's age, from 8 to 25.");
+    return person;
+  };
+  const addStudent = (family, { name, town, age }) => Number(db.prepare("INSERT INTO students (family, created, name, town, age) VALUES (?, ?, ?, ?, ?)").run(family, now(), name, town, age).lastInsertRowid);
+  const choose = (req, id) => db.prepare("UPDATE sessions SET student = ? WHERE token = ?").run(id, print(codeIn(req, "session")));
   // Another website cannot make someone's browser do things here.
   const sameSite = (req) => {
     const origin = req.headers.origin;
@@ -390,7 +459,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
 
   const same = (a, b) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
   const teacherLogin = (req, password) => {
-    if ((env.ADMIN_PASSWORD || "").length < 12) throw new Refuse(503, "Set ADMIN_PASSWORD (12 letters or more) in .env first.");
+    if ((env.ADMIN_PASSWORD || "").length < TEACHER_MIN) throw new Refuse(503, `Set ADMIN_PASSWORD (${TEACHER_MIN} letters or more) in .env first, then restart the site.`);
+    if (isEasy(env.ADMIN_PASSWORD)) throw new Refuse(503, "ADMIN_PASSWORD in .env is too easy to guess. Pick another one, then restart the site.");
     // Strangers share a count by network. Sir's own browsers each have their own, so nobody else can use it up.
     const device = knownDevice(req), who = device ? `device ${device}` : `admin ${ip(req)}`;
     limit(who, 10, 15);
@@ -413,8 +483,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
 
     // Who is logged in, their classes and what they have paid
-    "GET /api/me": (req, res) => {
-      const s = visitor(req);
+    "GET /api/me": (req, res, url) => {
+      const { all, chosen } = household(req), s = all.find((x) => x.id === Number(url.searchParams.get("student"))) || chosen;
       if (!s) return send(res, 200, { student: null, teacher: isTeacher(req) });
       const d = details(), grades = gradesOf.all(s.id).map((g) => g.grade);
       const each = (make) => Object.fromEntries(grades.map((g) => [g, make(g)]));
@@ -424,7 +494,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
         changes: each((g) => coming(d, g).changes),
         materials: each((g) => materialsOf.all(g)),
         notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
-        student: { name: s.name, town: s.town, age: s.age, phone: s.phone },
+        students: all.map(({ id, name }) => ({ id, name })),
+        canAdd: all.length < FAMILY_MAX,
+        student: { id: s.id, name: s.name, town: s.town, age: s.age, phone: s.phone },
         grades,
         payments: counted.all(s.id, mode),
         feeDue: feeDue(d, s)
@@ -434,15 +506,32 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       sameSite(req);
       limit(`signup ${ip(req)}`, 60, 60);
       const input = await json(req);
-      const name = text(input.name, 2, 80, "Write the student's name.");
-      const town = text(input.town, 2, 60, "Write your town.");
-      const age = Number(input.age);
-      if (!Number.isInteger(age) || age < 8 || age > 25) throw new Refuse(400, "Write the student's age as a number.");
+      const person = personOf(input);
       const phone = phoneOf(input.phone);
-      const password = await hash(passwordOf(input.password));
-      if (byPhone.get(phone)) throw new Refuse(409, "This number already has an account. Log in instead.");
-      const { lastInsertRowid } = db.prepare("INSERT INTO students (created, name, town, age, phone, password) VALUES (?, ?, ?, ?, ?, ?)").run(now(), name, town, age, phone, password);
-      send(res, 200, { ok: true }, startSession(req, lastInsertRowid));
+      const password = await hash(passwordOf(input.password, phone));
+      if (byPhone.get(phone)) throw new Refuse(409, "This number already has an account. Log in instead. You can add a brother or sister there.");
+      const family = Number(db.prepare("INSERT INTO families (created, phone, password) VALUES (?, ?, ?)").run(now(), phone, password).lastInsertRowid);
+      addStudent(family, person);
+      send(res, 200, { ok: true }, startSession(req, family));
+    },
+    // Brothers and sisters on the same number and password
+    "POST /api/student/add": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const person = personOf(await json(req)), { all, chosen } = household(req);
+      if (!chosen) throw new Refuse(401, "Please log in first.");
+      if (all.length >= FAMILY_MAX) throw new Refuse(409, `One account can have ${FAMILY_MAX} students. Ask sir on WhatsApp if you need more.`);
+      if (all.some((s) => s.name.toLowerCase() === person.name.toLowerCase())) throw new Refuse(409, "A student with that name is already in your account.");
+      const id = addStudent(chosen.family, person);
+      choose(req, id);
+      send(res, 200, { id });
+    },
+    "POST /api/student/switch": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const { id } = await json(req);
+      choose(req, student(req, Number(id)).id);
+      send(res, 200, { ok: true });
     },
     "POST /api/login": async (req, res) => {
       sameSite(req);
@@ -465,8 +554,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
     "POST /api/enrol": async (req, res) => {
       sameSite(req);
-      const s = student(req);
-      const input = await json(req);
+      student(req);
+      const input = await json(req), s = student(req, input.student);
       const d = details();
       if (typeof input.grade !== "number" || !Object.hasOwn(d.classes, input.grade)) throw new Refuse(400, "Pick a grade.");
       if (feeDue(d, s)) throw new Refuse(402, "Pay the enrolment fee first.");
@@ -475,7 +564,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
     // The Zoom link is given only here, only to enrolled students, and only once the class is open.
     "GET /api/join": (req, res, url) => {
-      const s = student(req);
+      const s = studentIn(req, url);
       const grade = Number(url.searchParams.get("grade"));
       if (!gradesOf.all(s.id).some((g) => g.grade === grade)) throw new Refuse(403, "Enrol in that class first.");
       const next = lesson(details(), s, grade), link = linkOf.get(grade);
@@ -489,23 +578,23 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
     // Recordings and tutes: the link or PDF is given only here, only to students enrolled in that grade now.
     "GET /api/material": (req, res, url) => {
-      const s = student(req), m = material(url);
+      const s = studentIn(req, url), m = material(url);
       if (!gradesOf.all(s.id).some((g) => g.grade === m.grade)) throw new Refuse(403, "Enrol in that class first.");
       openMaterial(res, m);
     },
     "POST /api/leave": async (req, res) => {
       sameSite(req);
-      const s = student(req);
-      db.prepare("DELETE FROM enrolments WHERE student = ? AND grade = ?").run(s.id, Number((await json(req)).grade) || 0);
+      student(req);
+      const input = await json(req);
+      db.prepare("DELETE FROM enrolments WHERE student = ? AND grade = ?").run(student(req, input.student).id, Number(input.grade) || 0);
       send(res, 200, { ok: true });
     },
 
     "POST /api/pay/card": async (req, res) => {
       if (!lk) throw new Refuse(503, "Card payment is not switched on yet.");
       sameSite(req);
-      const s = student(req);
-      limit(`pay ${s.id}`, 20, 10);
-      const order = newOrder(s, await json(req), "card", "started", null);
+      limit(`pay ${student(req).family}`, 20, 10);
+      const input = await json(req), order = newOrder(student(req, input.student), input, "card", "started", null);
       const back = `order=${order.id}&key=${order.token}`;
       let checkout;
       try {
@@ -529,9 +618,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/pay/bank": async (req, res) => {
       if (!bankReady(details())) throw new Refuse(503, "Bank transfer is not switched on yet.");
       sameSite(req);
-      const s = student(req);
-      limit(`pay ${s.id}`, 20, 10);
-      const input = await json(req, SLIP_LIMIT * 1.4 + 5000);
+      limit(`pay ${student(req).family}`, 20, 10);
+      const input = await json(req, SLIP_LIMIT * 1.4 + 5000), s = student(req, input.student);
       const file = Buffer.from(String(input.slip || ""), "base64");
       if (!file.length) throw new Refuse(400, "Add a photo of the bank slip.");
       if (file.length > SLIP_LIMIT) throw new Refuse(413, "That file is too big. Use one under 5 MB.");
@@ -554,7 +642,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
           log.error(`Could not check ${order.id}: ${e.code || e.name}`);
         }
       }
-      send(res, 200, { id: order.id, name: order.name, kind: order.kind, grade: order.grade, month: order.month, cents: order.cents, method: order.method, status: order.status, test: order.mode === "test" });
+      send(res, 200, { id: order.id, student: order.student, name: order.name, kind: order.kind, grade: order.grade, month: order.month, cents: order.cents, method: order.method, status: order.status, test: order.mode === "test" });
     },
 
     "POST /api/webhook": async (req, res) => {
@@ -628,24 +716,37 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
     "GET /api/admin/students": (req, res) => {
-      const students = db.prepare("SELECT id, created, name, town, age, phone FROM students ORDER BY name COLLATE NOCASE").all();
-      send(res, 200, { students: students.map((s) => ({ ...s, grades: gradesOf.all(s.id).map((g) => g.grade) })) });
+      const students = db.prepare("SELECT * FROM people ORDER BY name COLLATE NOCASE").all();
+      send(res, 200, { students: students.map(({ family, ...s }) => ({ ...s, shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => x.name), grades: gradesOf.all(s.id).map((g) => g.grade) })) });
     },
-    // For a forgotten password: sir gets a new one to send, and old logins stop working.
+    // For a detail that is wrong. The number belongs to the whole family. Payment records keep what they were made with.
+    "POST /api/admin/student": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), person = personOf(input), phone = phoneOf(input.phone);
+      const s = db.prepare("SELECT * FROM people WHERE id = ?").get(Number(input.id) || 0);
+      if (!s) throw new Refuse(404, "We could not find that student.");
+      const other = byPhone.get(phone);
+      if (other && other.id !== s.family) throw new Refuse(409, "Another account already uses that number.");
+      db.prepare("UPDATE families SET phone = ? WHERE id = ?").run(phone, s.family);
+      db.prepare("UPDATE students SET name = ?, town = ?, age = ? WHERE id = ?").run(person.name, person.town, person.age, s.id);
+      send(res, 200, { ok: true });
+    },
+    // For a forgotten password, one for the whole family: sir gets a new one to send, and old logins stop working.
     "POST /api/admin/password": async (req, res) => {
       sameSite(req);
       const id = Number((await json(req)).id);
       const password = Array.from({ length: 10 }, () => "23456789abcdefghjkmnpqrstuvwxyz"[randomInt(31)]).join("");
-      const { changes } = db.prepare("UPDATE students SET password = ? WHERE id = ?").run(await hash(password), id);
+      const { changes } = db.prepare("UPDATE families SET password = ? WHERE id = (SELECT family FROM students WHERE id = ?)").run(await hash(password), id);
       if (!changes) throw new Refuse(404, "We could not find that student.");
-      db.prepare("DELETE FROM sessions WHERE student = ?").run(id);
+      db.prepare("DELETE FROM sessions WHERE family = (SELECT family FROM students WHERE id = ?)").run(id);
       send(res, 200, { password });
     },
-    // Removes the account and its details. Payment records stay, for sir's accounts.
+    // Removes one student and their details. The number and password go with the last student. Payment records stay, for sir's accounts.
     "POST /api/admin/remove": async (req, res) => {
       sameSite(req);
-      const { changes } = db.prepare("DELETE FROM students WHERE id = ?").run(Number((await json(req)).id));
-      if (!changes) throw new Refuse(404, "We could not find that student.");
+      const gone = db.prepare("DELETE FROM students WHERE id = ? RETURNING family").get(Number((await json(req)).id) || 0);
+      if (!gone) throw new Refuse(404, "We could not find that student.");
+      if (!familyOf.all(gone.family).length) db.prepare("DELETE FROM families WHERE id = ?").run(gone.family);
       send(res, 200, { ok: true });
     },
     "GET /api/admin/slip": (req, res, url) => {
@@ -750,7 +851,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/admin/unpaid": (req, res) => {
       const d = details(), month = months()[0];
       const rows = db.prepare(`SELECT e.grade, s.id, s.name, s.phone, (SELECT MIN(o.status) FROM orders o WHERE o.student = s.id AND o.kind = 'fee' AND o.grade = e.grade
-        AND o.month = ? AND o.status IN ('paid', 'review') AND o.mode IN ('live', ?)) AS fee FROM enrolments e JOIN students s ON s.id = e.student ORDER BY s.name COLLATE NOCASE`).all(month, mode);
+        AND o.month = ? AND o.status IN ('paid', 'review') AND o.mode IN ('live', ?)) AS fee FROM enrolments e JOIN people s ON s.id = e.student ORDER BY s.name COLLATE NOCASE`).all(month, mode);
       send(res, 200, {
         month,
         grades: Object.keys(d.classes).map(Number).map((grade) => {
@@ -764,15 +865,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const dates = db.prepare("SELECT starts, COUNT(*) AS count FROM attendance WHERE grade = ? GROUP BY starts ORDER BY starts DESC").all(grade);
       const starts = (dates.find((x) => x.starts === Number(url.searchParams.get("starts"))) || dates[0])?.starts;
       if (!starts) return send(res, 200, { dates, starts: null, joined: [], missed: [] });
-      const joined = db.prepare("SELECT s.name, s.phone, a.joined FROM attendance a JOIN students s ON s.id = a.student WHERE a.grade = ? AND a.starts = ? ORDER BY s.name COLLATE NOCASE").all(grade, starts);
+      const joined = db.prepare("SELECT s.name, s.phone, a.joined FROM attendance a JOIN people s ON s.id = a.student WHERE a.grade = ? AND a.starts = ? ORDER BY s.name COLLATE NOCASE").all(grade, starts);
       // Only students who were already in the class when it started
-      const missed = db.prepare(`SELECT s.name, s.phone FROM enrolments e JOIN students s ON s.id = e.student WHERE e.grade = ? AND e.created <= ?
+      const missed = db.prepare(`SELECT s.name, s.phone FROM enrolments e JOIN people s ON s.id = e.student WHERE e.grade = ? AND e.created <= ?
         AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student = s.id AND a.grade = e.grade AND a.starts = ?) ORDER BY s.name COLLATE NOCASE`).all(grade, new Date(starts).toISOString(), starts);
       send(res, 200, { dates, starts, joined, missed });
     },
 
     "GET /api/admin/students.csv": (req, res) => {
-      const rows = db.prepare("SELECT * FROM students ORDER BY name COLLATE NOCASE").all();
+      const rows = db.prepare("SELECT * FROM people ORDER BY name COLLATE NOCASE").all();
       csv(res, "students", [["Name", "Town", "Age", "WhatsApp", "Grades", "Joined"], ...rows.map((s) => [s.name, s.town, s.age, phoneText(s.phone), gradesOf.all(s.id).map((g) => `Grade ${g.grade}`).join(", "), timeText(s.created)])]);
     },
     "GET /api/admin/payments.csv": (req, res) => {

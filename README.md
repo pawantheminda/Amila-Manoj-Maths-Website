@@ -5,7 +5,7 @@
 1. Install Node.js 22.13 or newer from https://nodejs.org.
 2. In VS Code choose **File > Open Folder** and pick this folder.
 3. Open **Terminal > New Terminal** and type `npm install`. This is needed only once.
-4. Copy `.env.example` to a new file named `.env` and write a password of 12 letters or more after `ADMIN_PASSWORD=`.
+4. Copy `.env.example` to a new file named `.env` and write a password of 8 letters or more after `ADMIN_PASSWORD=`.
 5. Type `npm start` (or press F5), then open http://localhost:3000.
 
 Everyone logs in at http://localhost:3000/account.html. Students use their WhatsApp number. Sir types the user name `sir` and the password from step 4, and goes to his page, http://localhost:3000/admin.
@@ -23,6 +23,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/courses.html` | All classes. Anyone can see it without logging in |
 | `public/classes.html` | A student's classes, countdowns and Zoom buttons |
 | `public/pay.html`, `public/thanks.html` | Payment |
+| `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
 | `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Students, Settings |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
@@ -58,9 +59,11 @@ Sir logs in, opens `/admin` and uses **Class details** under Classes (days, time
 ## How it works
 
 - Sir's login ends after 12 hours, when he presses **Log out**, or when the site restarts. A student login never opens `/admin`.
+- A student's password has 6 letters or numbers or more, and sir's has 8 or more. Very easy ones like `123456` or `password`, and the student's own phone number, are refused. Student passwords made before this rule still work.
 - After 10 wrong tries for `sir`, that network waits 15 minutes. A browser where sir has logged in during the last year has its own count, so a stranger's wrong tries cannot lock it, even on the same Wi-Fi. A browser sir has never used, on the same network as the stranger, still has to wait. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
-- One WhatsApp number makes one account. A student can enrol in as many grades as they like.
+- One WhatsApp number and password is one family account, for up to 5 students. **Add another student** is on the My classes page, with a button for each student to switch. Classes, countdowns, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
+- On `/admin`, **Delete** removes one student only. The number and password go when the last student is deleted. **New password** is for everyone who shares the number. **Edit** corrects a name, town, age or number.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
 - Settings in `public/details.js`: `openMinutesBefore` and `feeBeforeZoom` (off).
 - If a student forgets their password, sir presses **New password** on `/admin` and sends it on WhatsApp.
@@ -80,7 +83,7 @@ payments.lk does not document bank transfer, so the site does it. The student se
 
 ## Put it online
 
-The host must run Node.js, use https and keep the `data` folder between restarts. HTML-only hosting is not enough. Back up `data` often. If the host puts a proxy in front of the site (most do), set `TRUST_PROXY=1` in `.env`, or all visitors look like one network and share the same limit on wrong passwords. Never put `data` or `.env` on GitHub (`.gitignore` already keeps them out).
+Say on `public/privacy.html` which company hosts the site, because the details are then kept on its computers. The host must run Node.js, use https and keep the `data` folder between restarts. HTML-only hosting is not enough. Back up `data` often. If the host puts a proxy in front of the site (most do), set `TRUST_PROXY=1` in `.env`, or all visitors look like one network and share the same limit on wrong passwords. Never put `data` or `.env` on GitHub (`.gitignore` already keeps them out).
 
 ## Backup
 
@@ -88,8 +91,10 @@ The host must run Node.js, use https and keep the `data` folder between restarts
 
 To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
 
+The first start after family accounts were added changes the database. Before that, the site saves the old one in `data/backups`. It has students' details in it, so delete it once you see that everything works.
+
 ## Tests
 
-`npm test` checks accounts, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, the not paid list, downloads and payments against a stand-in for payments.lk.
+`npm test` checks accounts, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, the not paid list, downloads and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.

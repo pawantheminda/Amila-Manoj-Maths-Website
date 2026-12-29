@@ -30,7 +30,7 @@
       state = next;
       if (next === "open") {
         const a = make("a", "Join the Zoom class", "go");
-        a.href = `api/join?grade=${grade}`;
+        a.href = `api/join?grade=${grade}&student=${me.student.id}`;
         a.target = "_blank";
         a.rel = "noopener";
         button.replaceChildren(a);
@@ -55,7 +55,7 @@
     box.open = list.length <= 5;
     box.append(make("summary", `Recordings and tutes (${list.length})`), ...list.map((m) => {
       const a = make("a", m.title);
-      a.href = `api/material?id=${m.id}`;
+      a.href = `api/material?id=${m.id}&student=${me.student.id}`;
       a.target = "_blank";
       a.rel = "noopener";
       a.append(make("small", `${m.kind === "tute" ? "Tute" : "Recording"}${m.pdf ? ", PDF" : ""}`));
@@ -67,11 +67,11 @@
   const send = async (path, grade) => {
     $("#say").textContent = "";
     try {
-      const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade }) });
+      const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade, student: me.student.id }) });
       const answer = await res.json();
       if (!res.ok) throw new Error(answer.error);
       await load();
-      if (path === "api/enrol") $("#say").textContent = `You are enrolled in Grade ${grade}.`;
+      if (path === "api/enrol") $("#say").textContent = `${me.student.name} is enrolled in Grade ${grade}.`;
     } catch (err) {
       $("#say").textContent = err instanceof TypeError || err instanceof SyntaxError ? "The connection dropped. Check your internet and try again." : err.message;
     }
@@ -98,7 +98,7 @@
       if (paid) li.append(make("p", paid === "paid" ? `${monthName(month)} fee paid` : `${monthName(month)} slip is being checked`, paid === "paid" ? "ok" : ""));
       if (options.grades.some((g) => g.grade === grade) && (options.card || options.bank)) {
         const pay = make("a", paid ? "Pay another month" : `Pay ${monthName(month)} fee`, "go");
-        pay.href = `pay.html#grade-${grade}`;
+        pay.href = `pay.html?student=${me.student.id}#grade-${grade}`;
         acts.append(pay);
       }
       const leave = make("button", "Leave class", "quiet");
@@ -136,6 +136,7 @@
     ahead = me.now - Date.now();
     $("#hello").textContent = `Hello, ${me.student.name}`;
     $("#logout").hidden = false;
+    drawFamily();
 
     $("#notices").replaceChildren(...me.notices.map((n) => {
       const p = make("p", "", "note news");
@@ -146,7 +147,7 @@
     if (me.feeDue) {
       const waiting = me.payments.some((p) => p.kind === "enrol");
       const pay = make("a", "Pay now", "go");
-      pay.href = "pay.html#enrol";
+      pay.href = `pay.html?student=${me.student.id}#enrol`;
       $("#fee").replaceChildren(make("span", waiting ? "Sir is checking your enrolment fee slip. You can enrol after that." : `Pay the enrolment fee of LKR ${(me.feeDue / 100).toLocaleString("en-LK")} once, then pick your classes.`), ...(waiting ? [] : [pay]));
     }
     const all = Object.keys(D.classes).map(Number);
@@ -155,6 +156,48 @@
     $("#more").hidden = $("#more-text").hidden = !others.length;
     $("#open").replaceChildren(...others.map((g) => card(g, false)));
   };
+
+  // Brothers and sisters: one button for each, and a form to add one more
+  const form = $("#add"), problem = form.querySelector(".problem");
+  const tell = async (path, value) => {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+    if (!res.ok) throw new Error((await res.json()).error);
+  };
+  const why = (err) => (err instanceof TypeError || err instanceof SyntaxError ? "The connection dropped. Check your internet and try again." : err.message);
+  const drawFamily = () => {
+    const buttons = me.students.length < 2 ? [] : me.students.map((s) => {
+      const b = make("button", s.name, "who");
+      b.type = "button";
+      b.setAttribute("aria-pressed", s.id === me.student.id);
+      b.onclick = async () => {
+        $("#say").textContent = "";
+        try { await tell("api/student/switch", { id: s.id }); await load(); $("#family [aria-pressed=true]")?.focus(); } catch (err) { $("#say").textContent = why(err); }
+      };
+      return b;
+    });
+    if (me.canAdd) {
+      const more = make("button", "Add another student", "quiet");
+      more.type = "button";
+      more.onclick = () => { form.hidden = false; form.elements.name.focus(); };
+      buttons.push(more);
+    } else form.hidden = true;
+    $("#family").replaceChildren(...buttons);
+  };
+  $("#add-close").onclick = () => { form.hidden = true; problem.textContent = ""; };
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = form.querySelector(".go");
+    button.disabled = true;
+    problem.textContent = "";
+    try {
+      await tell("api/student/add", Object.fromEntries(new FormData(form)));
+      form.reset();
+      form.hidden = true;
+      await load();
+      $("#say").textContent = `${me.student.name} is added. Pick a class below.`;
+    } catch (err) { problem.textContent = why(err); }
+    button.disabled = false;
+  });
 
   $("#logout").addEventListener("click", async () => {
     await fetch("api/logout", { method: "POST" }).catch(() => {});

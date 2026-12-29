@@ -79,6 +79,7 @@
     button.textContent = bank ? "Sending the slip" : "Opening the card page";
     try {
       const data = enrolling ? { kind: "enrol" } : { grade: Number($("#grade").value), month: $("#month").value };
+      data.student = me?.student.id;
       data.shown = price(); // so a price that changed meanwhile is noticed
       if (bank) data.slip = await read(slip);
       const res = await fetch(`api/pay/${method()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -95,7 +96,7 @@
   addEventListener("pageshow", (e) => { if (e.persisted) { $("#go").disabled = false; draw(); } });
 
   const get = (path) => fetch(path).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  Promise.all([get("api/options"), get("api/me")]).then(([o, m]) => {
+  Promise.all([get("api/options"), get(`api/me?student=${encodeURIComponent(new URLSearchParams(location.search).get("student") || "")}`)]).then(([o, m]) => {
     if (m && !m.student) return location.replace("account.html");
     options = o;
     me = m;
