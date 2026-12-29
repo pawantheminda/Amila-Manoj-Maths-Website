@@ -14,6 +14,7 @@ const PUBLIC = path.join(HERE, "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 const SLIP_LIMIT = 5 * 1024 * 1024;
 const PDF_LIMIT = 10 * 1024 * 1024;
+const PICTURE_LIMIT = 2 * 1024 * 1024;
 
 const stretch = promisify(scrypt);
 const SESSION_DAYS = 30;
@@ -35,6 +36,29 @@ const isEasy = (password) => {
   return EASY.has(p) || /^(.)\1*$/u.test(p) || RUNS.some((r) => r.includes(p));
 };
 
+// Passwords are stored stretched and salted, never as typed.
+const hash = async (password, salt = randomBytes(16).toString("hex")) => `${salt}:${(await stretch(password, salt, 32)).toString("hex")}`;
+const easyCode = (length) => Array.from({ length }, () => "23456789abcdefghjkmnpqrstuvwxyz"[randomInt(31)]).join("");
+// The teacher's own login, once it is set on /admin or by the recovery command. Until then the table is empty and .env is used.
+// It has its own table because everything in "settings" goes to the public pages.
+const TEACHER_TABLE = "CREATE TABLE IF NOT EXISTS teacher (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, password TEXT NOT NULL)";
+const saveTeacher = (db, name, password) => db.prepare("INSERT INTO teacher VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, password = excluded.password").run(name, password);
+
+// npm run reset-login: a new random password for the teacher. It works while the site is running, and ends the teacher's logins.
+export async function resetLogin(env) {
+  const file = path.join(env.DATA_DIR || path.join(HERE, "data"), "site.db");
+  if (!fs.existsSync(file)) throw new Error("There is no database yet. Start the site once with npm start.");
+  const db = new DatabaseSync(file), password = easyCode(12);
+  try {
+    db.exec(`PRAGMA busy_timeout = 5000; ${TEACHER_TABLE}`);
+    const user = db.prepare("SELECT name FROM teacher").get()?.name || "sir";
+    saveTeacher(db, user, await hash(password));
+    return { user, password };
+  } finally {
+    db.close();
+  }
+}
+
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
@@ -47,7 +71,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const dataDir = env.DATA_DIR || path.join(HERE, "data");
   const slipDir = path.join(dataDir, "slips");
   const fileDir = path.join(dataDir, "files"); // sir's PDFs, never inside public
-  for (const dir of [slipDir, fileDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const pictureDir = path.join(dataDir, "pictures"); // pictures in quiz questions
+  for (const dir of [slipDir, fileDir, pictureDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const db = new DatabaseSync(path.join(dataDir, "site.db"));
   // A family is one WhatsApp number and password. A session is a family's login, and which of its students is chosen.
@@ -98,6 +123,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       PRIMARY KEY (student, grade)
     );
     CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    ${TEACHER_TABLE};
     CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS links (grade INTEGER PRIMARY KEY, url TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS orders (
@@ -122,6 +148,28 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL, starts INTEGER NOT NULL, joined TEXT NOT NULL,
       PRIMARY KEY (student, grade, starts)
     );
+    -- Times are in milliseconds. A draft may still have gaps.
+    CREATE TABLE IF NOT EXISTS quizzes (
+      id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, title TEXT NOT NULL, opens INTEGER, closes INTEGER, minutes INTEGER, status TEXT NOT NULL
+    );
+    -- answers is a JSON list. correct is a place in it, or -1 when it is not chosen yet.
+    CREATE TABLE IF NOT EXISTS questions (
+      id INTEGER PRIMARY KEY, quiz INTEGER NOT NULL REFERENCES quizzes (id) ON DELETE CASCADE, place INTEGER NOT NULL, text TEXT NOT NULL,
+      answers TEXT NOT NULL, correct INTEGER NOT NULL, marks INTEGER NOT NULL, picture TEXT, explanation TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS by_quiz ON questions (quiz);
+    -- One row is one student's only try. answers is {question: place}. ends never changes after the start.
+    CREATE TABLE IF NOT EXISTS attempts (
+      student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, quiz INTEGER NOT NULL REFERENCES quizzes (id) ON DELETE CASCADE,
+      started INTEGER NOT NULL, ends INTEGER NOT NULL, answers TEXT NOT NULL, submitted INTEGER, score INTEGER, total INTEGER, PRIMARY KEY (student, quiz)
+    );
+    CREATE INDEX IF NOT EXISTS by_attempt ON attempts (quiz);
+    CREATE TABLE IF NOT EXISTS papers (id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, name TEXT NOT NULL, date TEXT NOT NULL, total REAL NOT NULL);
+    -- An empty mark is absent. No row is not marked yet.
+    CREATE TABLE IF NOT EXISTS marks (
+      paper INTEGER NOT NULL REFERENCES papers (id) ON DELETE CASCADE, student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, mark REAL, PRIMARY KEY (paper, student)
+    );
+    CREATE INDEX IF NOT EXISTS by_marked ON marks (student);
     CREATE INDEX IF NOT EXISTS by_class ON attendance (grade, starts);
     CREATE INDEX IF NOT EXISTS by_month ON orders (month, grade);
     CREATE INDEX IF NOT EXISTS by_student ON orders (student);`);
@@ -276,8 +324,6 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     };
   };
 
-  // Passwords are stored stretched and salted, never as typed.
-  const hash = async (password, salt = randomBytes(16).toString("hex")) => `${salt}:${(await stretch(password, salt, 32)).toString("hex")}`;
   const matches = async (password, stored) => same(await hash(password, stored.split(":")[0]), stored);
   // Only for a new password. Logging in never checks these rules, so older passwords keep working.
   const passwordOf = (value, phone) => {
@@ -296,8 +342,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const cookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${site.startsWith("https:") ? "; Secure" : ""}`;
   const codeIn = (req, name) => new RegExp(`(?:^|;\\s*)${name}=([0-9a-f]{64})`).exec(req.headers.cookie || "")?.[1] || "";
   // The teacher's logins are kept apart from the students', and only in memory: a restart, and so a new ADMIN_PASSWORD, ends them.
+  // Each one also remembers which password it was made with, so a new password ends all older logins at once.
   const teachers = new Map();
-  const isTeacher = (req) => (teachers.get(print(codeIn(req, "teacher"))) || 0) > clock();
+  const ownLogin = db.prepare("SELECT name, password FROM teacher");
+  const teacherName = () => ownLogin.get()?.name || "sir";
+  const teacherKey = () => ownLogin.get()?.password || "";
+  const isTeacher = (req) => { const t = teachers.get(print(codeIn(req, "teacher"))); return Boolean(t) && t.until > clock() && t.key === teacherKey(); };
   // One browser is either a student or the teacher, never both. So a shared computer does not stay logged in as sir.
   const endLogins = (req) => {
     db.prepare("DELETE FROM sessions WHERE token = ?").run(print(codeIn(req, "session")));
@@ -310,9 +360,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
   const startTeacher = (req) => {
     endLogins(req);
-    for (const [k, until] of teachers) if (until <= clock()) teachers.delete(k);
+    for (const [k, t] of teachers) if (t.until <= clock() || t.key !== teacherKey()) teachers.delete(k);
     const token = randomBytes(32).toString("hex");
-    teachers.set(print(token), clock() + TEACHER_HOURS * 3_600_000);
+    teachers.set(print(token), { until: clock() + TEACHER_HOURS * 3_600_000, key: teacherKey() });
     const device = knownDevice(req) ? codeIn(req, "device") : randomBytes(32).toString("hex");
     db.prepare("DELETE FROM devices WHERE until <= ?").run(clock());
     db.prepare("INSERT INTO devices VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET until = excluded.until").run(print(device), clock() + DEVICE_DAYS * 86_400_000);
@@ -418,6 +468,186 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const phoneText = (phone) => `0${phone.slice(2, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}`;
   const timeText = (iso) => new Date(Date.parse(iso) + LOCAL).toISOString().slice(0, 16).replace("T", " ");
 
+  // Text that may have several lines
+  const lines = (value, max, label) => {
+    const clean = typeof value === "string" ? value.toWellFormed().replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : null;
+    if (clean === null || clean.length > max) throw new Refuse(400, `Check the ${label}. It is missing or too long.`);
+    return clean;
+  };
+  // Several changes that must all happen or none
+  const together = (work) => {
+    db.exec("BEGIN");
+    try { const value = work(); db.exec("COMMIT"); return value; } catch (e) { db.exec("ROLLBACK"); throw e; }
+  };
+
+  // Quizzes
+  const quizOf = db.prepare("SELECT * FROM quizzes WHERE id = ?");
+  const questionRows = db.prepare("SELECT * FROM questions WHERE quiz = ? ORDER BY place");
+  const questionsOf = (quiz) => questionRows.all(quiz).map((q) => ({ ...q, answers: JSON.parse(q.answers) }));
+  const attemptOf = db.prepare("SELECT * FROM attempts WHERE student = ? AND quiz = ?");
+  const hasStarted = db.prepare("SELECT 1 FROM attempts WHERE quiz = ?");
+  const isClosed = (quiz) => quiz.status === "published" && clock() >= quiz.closes;
+  // Marks a try and closes it. Only the server knows the correct answers.
+  const finish = (a, when) => {
+    const all = questionsOf(a.quiz), given = JSON.parse(a.answers);
+    const score = all.reduce((n, q) => n + (given[q.id] === q.correct ? q.marks : 0), 0);
+    db.prepare("UPDATE attempts SET submitted = ?, score = ?, total = ? WHERE student = ? AND quiz = ? AND submitted IS NULL").run(when, score, all.reduce((n, q) => n + q.marks, 0), a.student, a.quiz);
+  };
+  // Time is up for these, even if the student's page was closed. Run before anything reads tries or marks.
+  const late = db.prepare("SELECT * FROM attempts WHERE submitted IS NULL AND ends <= ?");
+  const finishLate = () => { for (const a of late.all(clock())) finish(a, a.ends); };
+  // Adds the answers from the browser to the saved ones
+  const keepAnswers = (a, given) => {
+    if (given === undefined) return a;
+    if (!given || typeof given !== "object" || Array.isArray(given)) throw new Refuse(400, "That answer did not arrive properly.");
+    const all = questionsOf(a.quiz), answers = JSON.parse(a.answers);
+    for (const [id, place] of Object.entries(given)) {
+      const q = all.find((x) => String(x.id) === id);
+      if (!q || !(place === null || (Number.isInteger(place) && place >= 0 && place < q.answers.length))) throw new Refuse(400, "That answer is not in this quiz.");
+      if (place === null) delete answers[id]; else answers[id] = place;
+    }
+    const kept = JSON.stringify(answers);
+    db.prepare("UPDATE attempts SET answers = ? WHERE student = ? AND quiz = ? AND submitted IS NULL").run(kept, a.student, a.quiz);
+    return { ...a, answers: kept };
+  };
+  // A student may open a published quiz of their own grade, or one they have already started
+  const quizFor = (s, id) => {
+    finishLate();
+    const quiz = quizOf.get(Number(id) || 0);
+    if (quiz?.status !== "published") throw new Refuse(404, "We could not find that quiz.");
+    const attempt = attemptOf.get(s.id, quiz.id);
+    if (!attempt && !gradesOf.all(s.id).some((g) => g.grade === quiz.grade)) throw new Refuse(403, "Enrol in that class first.");
+    return { quiz, attempt };
+  };
+  const quizState = (quiz, a) => (a ? (a.submitted === null ? "going" : "done") : clock() < quiz.opens ? "soon" : clock() < quiz.closes ? "open" : "missed");
+  const quizFacts = (quiz, a) => {
+    const { count, total } = db.prepare("SELECT COUNT(*) AS count, SUM(marks) AS total FROM questions WHERE quiz = ?").get(quiz.id);
+    return { id: quiz.id, grade: quiz.grade, title: quiz.title, opens: quiz.opens, closes: quiz.closes, minutes: quiz.minutes, count, total, state: quizState(quiz, a), closed: isClosed(quiz), ...(a && a.submitted !== null ? { score: a.score, total: a.total } : {}) };
+  };
+  // What the browser gets. Questions only during the try. Correct answers and explanations only after the quiz has closed.
+  const quizPage = (s, quiz) => {
+    const a = attemptOf.get(s.id, quiz.id), facts = quizFacts(quiz, a), page = { now: clock(), student: { id: s.id, name: s.name }, quiz: facts };
+    if (facts.state === "going") {
+      return { ...page, ends: a.ends, answers: JSON.parse(a.answers), questions: questionsOf(quiz.id).map((q) => ({ id: q.id, text: q.text, answers: q.answers, marks: q.marks, picture: Boolean(q.picture) })) };
+    }
+    if (!facts.closed) return page;
+    return { ...page, answers: a ? JSON.parse(a.answers) : {}, questions: questionsOf(quiz.id).map((q) => ({ id: q.id, text: q.text, answers: q.answers, marks: q.marks, picture: Boolean(q.picture), correct: q.correct, explanation: q.explanation })) };
+  };
+  // The quizzes on a student's page: coming, open, and closed in the last two weeks
+  const quizzesFor = (s, grade) => db.prepare("SELECT * FROM quizzes WHERE grade = ? AND status = 'published' AND closes > ? ORDER BY opens DESC").all(grade, clock() - 14 * DAY).map((quiz) => quizFacts(quiz, attemptOf.get(s.id, quiz.id)));
+
+  // "2027-01-31T16:00" in Sri Lanka time
+  const timeOf = (value, label) => {
+    if (value === "" || value === null || value === undefined) return null;
+    const [, date, time] = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)$/.exec(value) || [];
+    if (!realDate(date) || !time24(time)) throw new Refuse(400, `Check the ${label} date and time.`);
+    return at(date, minutesOf(time));
+  };
+  const timeField = (ms) => (ms === null ? "" : new Date(ms + LOCAL).toISOString().slice(0, 16));
+  const pictureName = /^[0-9a-f]{32}\.(jpg|png)$/;
+  // Cleans what sir typed. A draft may have gaps. whole() finds them before the quiz is published.
+  const quizFrom = (input) => {
+    const title = typed(input.title, 100, "title").toWellFormed();
+    if (!title) throw new Refuse(400, "Write a title.");
+    const opens = timeOf(input.opens, "opening"), closes = timeOf(input.closes, "closing"), minutes = input.minutes === "" || input.minutes === null ? null : input.minutes;
+    if (minutes !== null && !(Number.isInteger(minutes) && minutes >= 1 && minutes <= 300)) throw new Refuse(400, "Write the time limit in minutes, from 1 to 300.");
+    if (!Array.isArray(input.questions) || input.questions.length > 60) throw new Refuse(400, "A quiz can have up to 60 questions.");
+    const questions = input.questions.map((q, i) => {
+      const n = `question ${i + 1}`;
+      if (!q || !Array.isArray(q.answers) || q.answers.length > 5) throw new Refuse(400, `Give ${n} 2 to 5 answers.`);
+      const answers = q.answers.map((a) => typed(a, 200, `answers of ${n}`).toWellFormed());
+      if (!Number.isInteger(q.marks) || q.marks < 1 || q.marks > 100) throw new Refuse(400, `Write the marks for ${n}, from 1 to 100.`);
+      if (!Number.isInteger(q.correct) || q.correct < -1 || q.correct >= answers.length) throw new Refuse(400, `Choose the correct answer for ${n}.`);
+      const picture = q.picture || null;
+      if (picture !== null && !(typeof picture === "string" && pictureName.test(picture) && fs.existsSync(path.join(pictureDir, picture)))) throw new Refuse(400, `Add the picture for ${n} again.`);
+      return { text: lines(q.text, 1000, n), answers, correct: q.correct, marks: q.marks, picture, explanation: lines(q.explanation ?? "", 1000, `explanation of ${n}`) };
+    });
+    return { grade: gradeOf(input.grade), title, opens, closes, minutes, questions };
+  };
+  const whole = (quiz) => {
+    if (quiz.opens === null || quiz.closes === null) throw new Refuse(400, "Choose when the quiz opens and closes.");
+    if (quiz.closes <= quiz.opens) throw new Refuse(400, "The quiz must close after it opens.");
+    if (quiz.closes <= clock()) throw new Refuse(400, "The closing time has already passed. Pick a later one.");
+    if (quiz.minutes === null) throw new Refuse(400, "Write the time limit in minutes.");
+    if (!quiz.questions.length) throw new Refuse(400, "Add at least one question.");
+    quiz.questions.forEach((q, i) => {
+      if (!q.text && !q.picture) throw new Refuse(400, `Write question ${i + 1}, or add a picture.`);
+      if (q.answers.length < 2 || q.answers.some((a) => !a)) throw new Refuse(400, `Give question ${i + 1} 2 to 5 answers, with none empty.`);
+      if (new Set(q.answers).size < q.answers.length) throw new Refuse(400, `Question ${i + 1} has the same answer twice.`);
+      if (q.correct < 0) throw new Refuse(400, `Choose the correct answer for question ${i + 1}.`);
+    });
+  };
+  const storeQuestions = (quiz, questions) => {
+    db.prepare("DELETE FROM questions WHERE quiz = ?").run(quiz);
+    const add = db.prepare("INSERT INTO questions (quiz, place, text, answers, correct, marks, picture, explanation) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    questions.forEach((q, i) => add.run(quiz, i, q.text, JSON.stringify(q.answers), q.correct, q.marks, q.picture, q.explanation));
+  };
+  const plainQuestions = (quiz) => questionsOf(quiz).map(({ text, answers, correct, marks, picture, explanation }) => ({ text, answers, correct, marks, picture, explanation }));
+  const newQuiz = (q) => together(() => {
+    const id = Number(db.prepare("INSERT INTO quizzes (created, grade, title, opens, closes, minutes, status) VALUES (?, ?, ?, ?, ?, ?, 'draft')").run(now(), q.grade, q.title, q.opens, q.closes, q.minutes).lastInsertRowid);
+    storeQuestions(id, q.questions);
+    return id;
+  });
+  const teacherQuiz = (id) => {
+    finishLate();
+    const quiz = quizOf.get(Number(id) || 0);
+    if (!quiz) throw new Refuse(404, "We could not find that quiz.");
+    return quiz;
+  };
+  // Pictures no question uses any more. A day old, so one just added to an unsaved quiz stays.
+  const sweepPictures = () => {
+    const used = new Set(db.prepare("SELECT picture FROM questions WHERE picture IS NOT NULL").all().map((q) => q.picture));
+    for (const name of fs.readdirSync(pictureDir)) {
+      const full = path.join(pictureDir, name);
+      if (!used.has(name) && fs.statSync(full).mtimeMs < Date.now() - DAY) fs.rmSync(full, { force: true });
+    }
+  };
+  // Looks inside the file. The size in pixels is read too, so a tiny file cannot unpack into a huge picture.
+  const pictureType = (b) => {
+    const wrong = new Refuse(400, "Add the picture as a JPG or PNG.");
+    let width = 0, height = 0, type;
+    if (b.length > 45 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && b.toString("latin1", 12, 16) === "IHDR") {
+      [type, width, height] = ["png", b.readUInt32BE(16), b.readUInt32BE(20)];
+    } else if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+      type = "jpg";
+      for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+        const mark = b[i + 1];
+        if (mark === 0xff) { i++; continue; }
+        if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) { [height, width] = [b.readUInt16BE(i + 5), b.readUInt16BE(i + 7)]; break; }
+        i += 2 + b.readUInt16BE(i + 2);
+      }
+    }
+    if (!type || !width || !height) throw wrong;
+    if (width > 5000 || height > 5000) throw new Refuse(400, "That picture is too big. Use one under 5000 pixels wide and high.");
+    return type;
+  };
+  const sendPicture = (res, name) => {
+    if (!pictureName.test(name || "")) throw new Refuse(404, "There is no picture.");
+    privateFile(res, path.join(pictureDir, name), name.endsWith("png") ? "image/png" : "image/jpeg", `picture${path.extname(name)}`);
+  };
+
+  // Marks. A test is a quiz or a paper. Each gives rows of { id, name, phone, mark, state }: mark, absent or none.
+  const testOf = (kind, id) => {
+    finishLate();
+    const t = (kind === "quiz" ? quizOf : kind === "paper" ? db.prepare("SELECT * FROM papers WHERE id = ?") : { get() {} }).get(Number(id) || 0);
+    if (!t || (kind === "quiz" && t.status !== "published")) throw new Refuse(404, "We could not find that test.");
+    const list = kind === "quiz"
+      ? db.prepare("SELECT p.id, p.name, p.phone, a.score AS mark, a.submitted, a.total FROM people p LEFT JOIN attempts a ON a.student = p.id AND a.quiz = ? WHERE a.quiz IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade)
+      : db.prepare("SELECT p.id, p.name, p.phone, m.mark, m.paper FROM people p LEFT JOIN marks m ON m.student = p.id AND m.paper = ? WHERE m.paper IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(t.id, t.grade);
+    const closed = kind === "quiz" && isClosed(t);
+    const rows = list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, mark: x.mark, state: x.mark !== null ? "mark" : (kind === "quiz" ? closed && x.submitted === null : x.paper !== null) ? "absent" : "none" }));
+    const got = rows.filter((x) => x.state === "mark").map((x) => x.mark);
+    const total = kind === "quiz" ? db.prepare("SELECT SUM(marks) AS n FROM questions WHERE quiz = ?").get(t.id).n : t.total;
+    return {
+      test: { kind, id: t.id, grade: t.grade, name: kind === "quiz" ? t.title : t.name, date: kind === "quiz" ? dateOf(t.opens) : t.date, total, count: got.length, absent: rows.filter((x) => x.state === "absent").length, average: got.length ? Math.round((got.reduce((a, b) => a + b, 0) / got.length) * 100) / 100 : null, highest: got.length ? Math.max(...got) : null, lowest: got.length ? Math.min(...got) : null },
+      rows
+    };
+  };
+  const testsOf = (grade) => [
+    ...db.prepare("SELECT id FROM quizzes WHERE grade = ? AND status = 'published' AND opens <= ?").all(grade, clock()).map((q) => testOf("quiz", q.id)),
+    ...db.prepare("SELECT id FROM papers WHERE grade = ?").all(grade).map((p) => testOf("paper", p.id))
+  ].sort((a, b) => b.test.date.localeCompare(a.test.date) || b.test.id - a.test.id);
+
   // The price is always ours, never the browser's.
   const newOrder = (s, input, method, status, slip) => {
     const d = details();
@@ -458,13 +688,16 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
 
   const same = (a, b) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
-  const teacherLogin = (req, password) => {
-    if ((env.ADMIN_PASSWORD || "").length < TEACHER_MIN) throw new Refuse(503, `Set ADMIN_PASSWORD (${TEACHER_MIN} letters or more) in .env first, then restart the site.`);
-    if (isEasy(env.ADMIN_PASSWORD)) throw new Refuse(503, "ADMIN_PASSWORD in .env is too easy to guess. Pick another one, then restart the site.");
+  const isTeacherPassword = async (password) => { const own = ownLogin.get(); return own ? matches(password, own.password) : same(password, env.ADMIN_PASSWORD || ""); };
+  const teacherLogin = async (req, password) => {
+    const key = teacherKey();
+    if (!key && (env.ADMIN_PASSWORD || "").length < TEACHER_MIN) throw new Refuse(503, `Set ADMIN_PASSWORD (${TEACHER_MIN} letters or more) in .env first, then restart the site.`);
+    if (!key && isEasy(env.ADMIN_PASSWORD)) throw new Refuse(503, "ADMIN_PASSWORD in .env is too easy to guess. Pick another one, then restart the site.");
     // Strangers share a count by network. Sir's own browsers each have their own, so nobody else can use it up.
-    const device = knownDevice(req), who = device ? `device ${device}` : `admin ${ip(req)}`;
+    // A new password starts a new count.
+    const device = knownDevice(req), who = `${device ? `device ${device}` : `admin ${ip(req)}`} ${key.slice(-16)}`;
     limit(who, 10, 15);
-    if (!same(password, env.ADMIN_PASSWORD)) throw new Refuse(401, "The number, user name or password is wrong.");
+    if (!(await isTeacherPassword(password)) || key !== teacherKey()) throw new Refuse(401, "The number, user name or password is wrong.");
     hits.delete(who);
     return startTeacher(req);
   };
@@ -486,6 +719,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/me": (req, res, url) => {
       const { all, chosen } = household(req), s = all.find((x) => x.id === Number(url.searchParams.get("student"))) || chosen;
       if (!s) return send(res, 200, { student: null, teacher: isTeacher(req) });
+      finishLate();
       const d = details(), grades = gradesOf.all(s.id).map((g) => g.grade);
       const each = (make) => Object.fromEntries(grades.map((g) => [g, make(g)]));
       send(res, 200, {
@@ -493,6 +727,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
         lessons: each((g) => lesson(d, s, g)),
         changes: each((g) => coming(d, g).changes),
         materials: each((g) => materialsOf.all(g)),
+        quizzes: each((g) => quizzesFor(s, g)),
         notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
         students: all.map(({ id, name }) => ({ id, name })),
         canAdd: all.length < FAMILY_MAX,
@@ -537,8 +772,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       sameSite(req);
       const input = await json(req);
       const user = String(input.user ?? "").trim();
-      if (user.toLowerCase() === "sir") return send(res, 200, { ok: true, teacher: true }, teacherLogin(req, String(input.password ?? "")));
+      if (user.toLowerCase() === teacherName().toLowerCase()) return send(res, 200, { ok: true, teacher: true }, await teacherLogin(req, String(input.password ?? "")));
       limit(`login ${ip(req)}`, 100, 15);
+      // The same answer as for a wrong password, so nobody can find out the teacher's user name
+      if (/\p{L}/u.test(user)) throw new Refuse(401, "The number, user name or password is wrong.");
       const phone = phoneOf(user);
       limit(`login ${phone}`, 10, 15);
       const s = byPhone.get(phone);
@@ -581,6 +818,55 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const s = studentIn(req, url), m = material(url);
       if (!gradesOf.all(s.id).some((g) => g.grade === m.grade)) throw new Refuse(403, "Enrol in that class first.");
       openMaterial(res, m);
+    },
+    // Quizzes. The start, the end and the marks are all decided here, never by the browser.
+    "GET /api/quiz": (req, res, url) => {
+      const s = studentIn(req, url), { quiz } = quizFor(s, url.searchParams.get("id"));
+      send(res, 200, quizPage(s, quiz));
+    },
+    "POST /api/quiz/start": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const input = await json(req), s = student(req, input.student), { quiz, attempt } = quizFor(s, input.quiz);
+      if (!attempt) {
+        if (clock() < quiz.opens) throw new Refuse(403, "This quiz is not open yet.");
+        if (isClosed(quiz)) throw new Refuse(403, "This quiz has closed.");
+        db.prepare("INSERT INTO attempts (student, quiz, started, ends, answers) VALUES (?, ?, ?, ?, '{}')").run(s.id, quiz.id, clock(), Math.min(clock() + quiz.minutes * MIN, quiz.closes));
+      }
+      send(res, 200, quizPage(s, quiz));
+    },
+    // Each answer is saved as it is chosen
+    "POST /api/quiz/answer": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const input = await json(req), s = student(req, input.student), { attempt } = quizFor(s, input.quiz);
+      if (!attempt) throw new Refuse(409, "Start the quiz first.");
+      if (attempt.submitted !== null) throw new Refuse(409, "This quiz is already finished.");
+      keepAnswers(attempt, input.answers);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/quiz/submit": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const input = await json(req), s = student(req, input.student), { quiz, attempt } = quizFor(s, input.quiz);
+      if (!attempt) throw new Refuse(409, "Start the quiz first.");
+      if (attempt.submitted === null) finish(keepAnswers(attempt, input.answers), clock());
+      send(res, 200, quizPage(s, quiz));
+    },
+    "GET /api/quiz/picture": (req, res, url) => {
+      const s = studentIn(req, url), q = db.prepare("SELECT quiz, picture FROM questions WHERE id = ?").get(Number(url.searchParams.get("question")) || 0);
+      if (!q) throw new Refuse(404, "There is no picture.");
+      const { quiz, attempt } = quizFor(s, q.quiz);
+      if (!attempt && !isClosed(quiz)) throw new Refuse(403, "Start the quiz first.");
+      sendPicture(res, q.picture);
+    },
+    // One student's own marks, and nothing about anyone else
+    "GET /api/marks": (req, res, url) => {
+      const s = studentIn(req, url);
+      finishLate();
+      const quizzes = db.prepare("SELECT 'quiz' AS kind, q.id, q.grade, q.title AS name, a.submitted, a.score AS mark, a.total FROM attempts a JOIN quizzes q ON q.id = a.quiz WHERE a.student = ? AND a.submitted IS NOT NULL AND q.status = 'published'").all(s.id).map(({ submitted, ...q }) => ({ ...q, date: dateOf(submitted) }));
+      const papers = db.prepare("SELECT 'paper' AS kind, p.id, p.grade, p.name, p.date, m.mark, p.total FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ?").all(s.id);
+      send(res, 200, { student: { id: s.id, name: s.name }, marks: [...quizzes, ...papers].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
     },
     "POST /api/leave": async (req, res) => {
       sameSite(req);
@@ -704,6 +990,34 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       save("settings", value);
       send(res, 200, value);
     },
+    "GET /api/admin/login": (req, res) => send(res, 200, { user: teacherName(), own: Boolean(teacherKey()) }),
+    "POST /api/admin/login": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), word = (v) => (typeof v === "string" ? v : ""), key = teacherKey();
+      const current = word(input.current), password = word(input.password), user = word(input.user).trim();
+      limit("change login", 10, 15);
+      // Not 401: the page takes that as "logged out"
+      if (!(await isTeacherPassword(current))) throw new Refuse(403, "The current password is wrong.");
+      hits.delete("change login"); // only wrong passwords count
+      if (!/^[a-z0-9]{3,30}$/i.test(user)) throw new Refuse(400, "Use 3 to 30 English letters or numbers for the user name, with no spaces.");
+      if (/^(0|94|0094)?\d{9}$/.test(user)) throw new Refuse(400, "Do not use a phone number as the user name.");
+      if (password !== word(input.again)) throw new Refuse(400, "The two new passwords are not the same.");
+      if (!password && !key) throw new Refuse(400, "Write a new password too.");
+      if (password) {
+        if (password.length < TEACHER_MIN) throw new Refuse(400, `Use a password with ${TEACHER_MIN} letters or numbers, or more.`);
+        if (isEasy(password)) throw new Refuse(400, "That password is too easy to guess. Pick another one.");
+        if (password === current || same(password, env.ADMIN_PASSWORD || "")) throw new Refuse(400, "Pick a password you have not used here before.");
+      }
+      // A new salt each time, so even a new user name alone ends the other logins
+      const stored = await hash(password || current);
+      if (key !== teacherKey() || !isTeacher(req)) throw new Refuse(409, "The login was changed somewhere else. Log in again.");
+      saveTeacher(db, user, stored);
+      const mine = teachers.get(print(codeIn(req, "teacher")));
+      teachers.clear();
+      teachers.set(print(codeIn(req, "teacher")), { ...mine, key: stored });
+      db.prepare("DELETE FROM devices WHERE token <> ?").run(print(codeIn(req, "device")));
+      send(res, 200, { user, own: true });
+    },
     "GET /api/admin/links": (req, res) => {
       send(res, 200, { links: Object.keys(details().classes).map((g) => ({ grade: Number(g), url: linkOf.get(Number(g))?.url || "" })) });
     },
@@ -735,7 +1049,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/admin/password": async (req, res) => {
       sameSite(req);
       const id = Number((await json(req)).id);
-      const password = Array.from({ length: 10 }, () => "23456789abcdefghjkmnpqrstuvwxyz"[randomInt(31)]).join("");
+      const password = easyCode(10);
       const { changes } = db.prepare("UPDATE families SET password = ? WHERE id = (SELECT family FROM students WHERE id = ?)").run(await hash(password), id);
       if (!changes) throw new Refuse(404, "We could not find that student.");
       db.prepare("DELETE FROM sessions WHERE family = (SELECT family FROM students WHERE id = ?)").run(id);
@@ -805,8 +1119,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "POST /api/admin/notice": async (req, res) => {
       sameSite(req);
       const input = await json(req), grade = input.grade === 0 ? 0 : gradeOf(input.grade);
-      const words = typeof input.text === "string" ? input.text.toWellFormed().replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : "";
-      if (!words || words.length > 500) throw new Refuse(400, "Write the notice, in 500 letters or less.");
+      const words = lines(input.text, 500, "notice");
+      if (!words) throw new Refuse(400, "Write the notice, in 500 letters or less.");
       const until = realDate(input.until);
       if (!until || until < dateOf(clock())) throw new Refuse(400, "Pick the last day to show it, today or later.");
       db.prepare("INSERT INTO notices (created, grade, text, until) VALUES (?, ?, ?, ?)").run(now(), grade, words, until);
@@ -870,6 +1184,115 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const missed = db.prepare(`SELECT s.name, s.phone FROM enrolments e JOIN people s ON s.id = e.student WHERE e.grade = ? AND e.created <= ?
         AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student = s.id AND a.grade = e.grade AND a.starts = ?) ORDER BY s.name COLLATE NOCASE`).all(grade, new Date(starts).toISOString(), starts);
       send(res, 200, { dates, starts, joined, missed });
+    },
+
+    "GET /api/admin/quizzes": (req, res) => {
+      finishLate();
+      const quizzes = db.prepare(`SELECT q.id, q.grade, q.title, q.opens, q.closes, q.minutes, q.status, (SELECT COUNT(*) FROM questions WHERE quiz = q.id) AS count,
+        (SELECT COUNT(*) FROM attempts WHERE quiz = q.id) AS started, (SELECT COUNT(*) FROM attempts WHERE quiz = q.id AND submitted IS NOT NULL) AS done FROM quizzes q ORDER BY q.id DESC`).all();
+      send(res, 200, { now: clock(), quizzes });
+    },
+    "GET /api/admin/quiz": (req, res, url) => {
+      const quiz = teacherQuiz(url.searchParams.get("id"));
+      send(res, 200, { id: quiz.id, grade: quiz.grade, title: quiz.title, opens: timeField(quiz.opens), closes: timeField(quiz.closes), minutes: quiz.minutes, status: quiz.status, started: Boolean(hasStarted.get(quiz.id)), closed: isClosed(quiz), questions: plainQuestions(quiz.id) });
+    },
+    // Saves a quiz. publish: true also publishes it.
+    "POST /api/admin/quiz": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, 1_000_000, "1 MB"), value = quizFrom(input), old = input.id === undefined || input.id === null ? null : teacherQuiz(input.id);
+      if (old && isClosed(old)) throw new Refuse(409, "This quiz has closed, so it cannot be changed. Copy it to use it again.");
+      if (old && hasStarted.get(old.id)) {
+        const same = value.grade === old.grade && value.opens === old.opens && value.minutes === old.minutes && JSON.stringify(value.questions) === JSON.stringify(plainQuestions(old.id));
+        if (!same) throw new Refuse(409, "A student has started this quiz. Now only the title and a later closing time can be changed.");
+        if (value.closes === null || value.closes < old.closes) throw new Refuse(409, "A student has started this quiz, so it can only close later, not earlier.");
+        db.prepare("UPDATE quizzes SET title = ?, closes = ? WHERE id = ?").run(value.title, value.closes, old.id);
+        return send(res, 200, { id: old.id });
+      }
+      const publish = input.publish === true || old?.status === "published";
+      if (publish) whole(value);
+      const id = old ? old.id : newQuiz(value);
+      together(() => {
+        db.prepare("UPDATE quizzes SET grade = ?, title = ?, opens = ?, closes = ?, minutes = ?, status = ? WHERE id = ?").run(value.grade, value.title, value.opens, value.closes, value.minutes, publish ? "published" : "draft", id);
+        if (old) storeQuestions(id, value.questions);
+      });
+      sweepPictures();
+      send(res, 200, { id });
+    },
+    "POST /api/admin/quiz-status": async (req, res) => {
+      sameSite(req);
+      const { id, publish } = await json(req), quiz = teacherQuiz(id);
+      if (typeof publish !== "boolean") throw new Refuse(400, "Choose to publish or not.");
+      if (isClosed(quiz)) throw new Refuse(409, "This quiz has closed. Copy it to use it again.");
+      if (publish) whole({ ...quiz, questions: questionsOf(quiz.id) });
+      else if (hasStarted.get(quiz.id)) throw new Refuse(409, "A student has started this quiz, so it cannot go back to a draft.");
+      db.prepare("UPDATE quizzes SET status = ? WHERE id = ?").run(publish ? "published" : "draft", quiz.id);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/quiz-copy": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), grade = gradeOf(input.grade), quiz = teacherQuiz(input.id);
+      send(res, 200, { id: newQuiz({ ...quiz, grade, questions: plainQuestions(quiz.id) }) });
+    },
+    "POST /api/admin/quiz-remove": async (req, res) => {
+      sameSite(req);
+      const quiz = teacherQuiz((await json(req)).id);
+      db.prepare("DELETE FROM quizzes WHERE id = ?").run(quiz.id);
+      sweepPictures();
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/picture": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, PICTURE_LIMIT * 1.4 + 5000, "2 MB"), picture = Buffer.from(typeof input.picture === "string" ? input.picture : "", "base64");
+      if (picture.length > PICTURE_LIMIT) throw new Refuse(413, "That file is too big. Use one under 2 MB.");
+      const name = `${randomBytes(16).toString("hex")}.${pictureType(picture)}`;
+      fs.writeFileSync(path.join(pictureDir, name), picture, { mode: 0o600 });
+      send(res, 200, { name });
+    },
+    "GET /api/admin/picture": (req, res, url) => sendPicture(res, url.searchParams.get("name")),
+
+    "GET /api/admin/marks": (req, res, url) => send(res, 200, { today: dateOf(clock()), tests: testsOf(gradeOf(Number(url.searchParams.get("grade")))).map((t) => t.test) }),
+    // The students of one test, or of a new paper for a grade
+    "GET /api/admin/mark-sheet": (req, res, url) => {
+      if (url.searchParams.has("id")) return send(res, 200, testOf(url.searchParams.get("kind"), url.searchParams.get("id")));
+      const grade = gradeOf(Number(url.searchParams.get("grade")));
+      send(res, 200, { test: { kind: "paper", grade, name: "", date: dateOf(clock()), total: "" }, rows: db.prepare("SELECT id, name, phone, NULL AS mark, 'none' AS state FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY name COLLATE NOCASE").all(grade) });
+    },
+    // marks is [{ student, mark }]: a number, "absent", or "" for not marked yet
+    "POST /api/admin/paper": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, 500_000, "500 KB"), name = typed(input.name, 100, "name of the test").toWellFormed(), date = realDate(input.date), total = input.total;
+      const number = (v, min, max) => typeof v === "number" && v >= min && v <= max && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+      if (!name) throw new Refuse(400, "Write the name of the test.");
+      if (!date) throw new Refuse(400, "Pick the date of the test.");
+      if (!number(total, 1, 1000)) throw new Refuse(400, "Write the total marks, from 1 to 1000.");
+      if (!Array.isArray(input.marks)) throw new Refuse(400, "The marks did not arrive properly.");
+      const old = input.id === undefined || input.id === null ? null : testOf("paper", input.id), grade = old ? old.test.grade : gradeOf(input.grade);
+      const allowed = new Map((old ? old.rows : db.prepare("SELECT id, name FROM people WHERE id IN (SELECT student FROM enrolments WHERE grade = ?)").all(grade)).map((x) => [x.id, x.name]));
+      for (const m of input.marks) {
+        if (!allowed.has(m?.student)) throw new Refuse(400, "One of these students is not in this class. Refresh the page.");
+        if (m.mark !== "" && m.mark !== "absent" && !number(m.mark, 0, total)) throw new Refuse(400, `Check the mark for ${allowed.get(m.student)}. It must be from 0 to ${total}.`);
+      }
+      const id = together(() => {
+        if (old) db.prepare("UPDATE papers SET name = ?, date = ?, total = ? WHERE id = ?").run(name, date, total, old.test.id);
+        const paper = old ? old.test.id : Number(db.prepare("INSERT INTO papers (created, grade, name, date, total) VALUES (?, ?, ?, ?, ?)").run(now(), grade, name, date, total).lastInsertRowid);
+        for (const m of input.marks) {
+          if (m.mark === "") db.prepare("DELETE FROM marks WHERE paper = ? AND student = ?").run(paper, m.student);
+          else db.prepare("INSERT INTO marks VALUES (?, ?, ?) ON CONFLICT (paper, student) DO UPDATE SET mark = excluded.mark").run(paper, m.student, m.mark === "absent" ? null : m.mark);
+        }
+        if (db.prepare("SELECT 1 FROM marks WHERE paper = ? AND mark > ?").get(paper, total)) throw new Refuse(400, "A mark is more than the new total. Refresh the page and check the marks.");
+        return paper;
+      });
+      send(res, 200, { id });
+    },
+    "POST /api/admin/paper-remove": async (req, res) => {
+      sameSite(req);
+      const { changes } = db.prepare("DELETE FROM papers WHERE id = ?").run(Number((await json(req)).id) || 0);
+      if (!changes) throw new Refuse(404, "We could not find that test.");
+      send(res, 200, { ok: true });
+    },
+    "GET /api/admin/marks.csv": (req, res, url) => {
+      const grade = gradeOf(Number(url.searchParams.get("grade"))), rows = testsOf(grade).flatMap(({ test, rows }) => rows.filter((x) => x.state !== "none").map((x) => [test.date, test.name, test.kind === "quiz" ? "Quiz" : "Paper", x.name, phoneText(x.phone), x.state === "absent" ? (test.kind === "quiz" ? "Did not try" : "Absent") : x.mark, test.total, x.state === "absent" ? "" : Math.round((x.mark / test.total) * 1000) / 10]));
+      csv(res, `marks-grade-${grade}`, [["Date", "Test", "Type", "Name", "WhatsApp", "Mark", "Out of", "Percent"], ...rows]);
     },
 
     "GET /api/admin/students.csv": (req, res) => {
@@ -938,7 +1361,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   }).on("close", () => db.close());
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "reset-login") {
+  try {
+    const { user, password } = await resetLogin(process.env);
+    console.log(`User name: ${user}\nNew password: ${password}\nLog in with these, then change the password under Settings > Login details.`);
+  } catch (e) {
+    console.error(e.message);
+    process.exitCode = 1;
+  }
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   createApp(process.env, { apiBase: process.env.PAYMENTS_LK_API_BASE }).listen(port, () => console.log(`Website running at http://localhost:${port}`));
 }

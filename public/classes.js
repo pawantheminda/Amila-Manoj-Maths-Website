@@ -64,6 +64,21 @@
     return [box];
   };
 
+  const quizzes = (grade) => me.quizzes[grade].map((q) => {
+    const box = make("div", "", "quiz"), words = make("div"), a = make("a", { open: "Open quiz", going: "Continue quiz", done: q.closed ? "See answers" : "", missed: "See answers" }[q.state] || "", q.state === "open" || q.state === "going" ? "go" : "");
+    words.append(make("b", q.title), make("span", {
+      soon: `Quiz opens ${QuizTools.when(q.opens)}`,
+      open: `Quiz, ${q.minutes} minutes. Closes ${QuizTools.when(q.closes)}`,
+      going: "You have started. The time is running.",
+      done: `Your mark: ${q.score} out of ${q.total}`,
+      missed: "This quiz has closed"
+    }[q.state]));
+    a.href = `quiz.html?id=${q.id}&student=${me.student.id}`;
+    box.append(words);
+    if (a.textContent) box.append(a);
+    return box;
+  });
+
   const send = async (path, grade) => {
     $("#say").textContent = "";
     try {
@@ -92,7 +107,7 @@
     const acts = make("div", "", "acts");
     li.append(h, times);
     if (mine) {
-      li.append(...changed(grade), countdown(grade), ...files(grade));
+      li.append(...changed(grade), countdown(grade), ...quizzes(grade), ...files(grade));
       const month = options.months[0];
       const paid = me.payments.find((p) => p.kind === "fee" && p.grade === grade && p.month === month)?.status;
       if (paid) li.append(make("p", paid === "paid" ? `${monthName(month)} fee paid` : `${monthName(month)} slip is being checked`, paid === "paid" ? "ok" : ""));
@@ -135,7 +150,8 @@
     try { sessionStorage.removeItem("grade"); } catch { /* storage is off */ }
     ahead = me.now - Date.now();
     $("#hello").textContent = `Hello, ${me.student.name}`;
-    $("#logout").hidden = false;
+    $("#logout").hidden = $("#marks-link").hidden = false;
+    $("#marks-link").href = `marks.html?student=${me.student.id}`;
     drawFamily();
 
     $("#notices").replaceChildren(...me.notices.map((n) => {

@@ -7,11 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { createHash, createHmac, scryptSync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { createApp } from "../server.js";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { createApp, resetLogin } from "../server.js";
 
 const SECRET = "whsec_test", PASS = "a-long-password";
 const quiet = { error() {}, log() {} };
-const checkouts = new Map();
+const checkouts = new Map(), extra = []; // extra: sites a test started itself
 let gateway, app, base, dir, env, again, lastBody, down = false, time = 0;
 const write = (more) => fs.writeFileSync(path.join(dir, "details.js"), `const DETAILS = ${JSON.stringify({
   classes: { 6: { price: "" }, 7: { price: "" }, 8: { price: "2,000", day: "Friday", start: "16:00", end: "18:00" } },
@@ -45,7 +47,7 @@ before(async () => {
   base = await listen(app);
   auth.Cookie = await teacher();
 });
-after(async () => { const closed = new Promise((r) => app.close(r)); app.closeAllConnections(); await closed; gateway.close(); gateway.closeAllConnections(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => { for (const s of extra) if (s.listening) await close(s); const closed = new Promise((r) => app.close(r)); app.closeAllConnections(); await closed; gateway.close(); gateway.closeAllConnections(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const post = (p, v, headers = {}) => fetch(base + p, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/json", ...headers }, body: typeof v === "string" ? v : JSON.stringify(v) });
 const get = (p, headers = {}) => fetch(base + p, { redirect: "manual", headers });
@@ -54,7 +56,7 @@ let phones = 770000000;
 // Makes an account and gives back what the browser would send with each request.
 const join = async (name, grades = [8], more = {}) => {
   const phone = `0${++phones}`;
-  const res = await post("/api/signup", { name, town: "Galle", age: 13, phone, password: "secret-123", ...more });
+  const res = await post("/api/signup", { name, town: "Galle", age: 13, phone, password: "secret-123", ...more }, { "X-Forwarded-For": `10.9.${phones % 250}.1` }); // counts only while TRUST_PROXY is on
   assert.equal(res.status, 200);
   const as = { Cookie: res.headers.get("set-cookie").split(";")[0] };
   for (const grade of grades) assert.equal((await post("/api/enrol", { grade }, as)).status, 200);
@@ -448,7 +450,7 @@ test("several grades: each has its own countdown and opens 15 minutes before its
 });
 test("Classes page: open to everyone, in every menu, and English medium is written", async () => {
   const page = async (p) => (await get(p)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="courses\.html"[^>]*>Classes<\/a>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="courses\.html"[^>]*>Classes<\/a>/, p);
   for (const p of ["/", "/courses.html", "/classes.html"]) assert.match(await page(p), /English medium/, p);
   const html = await page("/courses.html");
   for (const g of [6, 7, 8, 9, 10, 11]) for (const part of [`data-when="${g}"`, `data-hall="${g}"`, `data-price="${g}"`, `href="classes.html#grade-${g}"`]) assert.ok(html.includes(part), part);
@@ -644,9 +646,9 @@ test("downloads: CSV opens safely in Excel, and the backup is a whole database",
   copy.close();
   assert.equal(fs.readdirSync(path.join(dir, "data")).some((f) => f.startsWith("backup")), false, "no copy is left on the server");
 });
-test("admin page: the menu has five parts, and each part is there", async () => {
+test("admin page: the menu has seven parts, and each part is there", async () => {
   const html = await (await get("/admin", auth)).text(), menu = html.match(/<nav[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "students", "settings"]);
+  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "quizzes", "marks", "students", "settings"]);
   for (const [, name] of menu.matchAll(/href="#\/(\w+)"/g)) assert.ok(html.includes(`data-page="${name}"`), name);
 });
 // Adds a brother or sister and gives back their id
@@ -772,10 +774,264 @@ test("an older database is backed up, then changed, and nothing is lost", async 
 });
 test("Privacy page: linked at the bottom of every page and beside Create account", async () => {
   const page = async (p, as) => (await get(p, as)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot"><a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
   assert.match(await page("/account.html"), />Create account<\/button><a href="privacy\.html"/);
   const text = await page("/privacy.html");
-  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
+  for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "payments.lk", "Correct or delete"]) assert.ok(text.includes(word), word);
+});
+// A site of its own, so the login of the other tests stays as it is
+const ownSite = async (name) => {
+  const own = { ...env, DATA_DIR: path.join(dir, name) }, site = createApp(own, { log: quiet }), at = await listen(site);
+  extra.push(site);
+  const send = (p, v, c = "", more = {}) => fetch(at + p, { method: "POST", headers: { "Content-Type": "application/json", Cookie: c, ...more }, body: JSON.stringify(v) });
+  const login = async (user, password) => { const res = await send("/api/login", { user, password }); return { status: res.status, error: (await res.json()).error, cookie: res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") }; };
+  const open = async (c) => (await fetch(at + "/api/admin/orders", { headers: { Cookie: c } })).status;
+  return { own, site, at, send, login, open };
+};
+const NEW = { current: PASS, user: "Amila2026", password: "blue-kite-77", again: "blue-kite-77" };
+test("login details: changed with the current password, and then .env stops working", async () => {
+  const { own, site, at, send, login, open } = await ownSite("login");
+  const here = await login("sir", PASS), phone = await login("sir", PASS), change = (v, c = here.cookie, more) => send("/api/admin/login", { ...NEW, ...v }, c, more);
+  assert.equal((await change({}, "")).status, 401);
+  assert.equal((await change({}, here.cookie, { Origin: "https://evil.example" })).status, 403);
+  assert.equal((await change({ current: "wrong" })).status, 403);
+  for (const bad of [{ user: "ab" }, { user: "a".repeat(31) }, { user: "two words" }, { user: "0771234567" }, { user: "94771234567" }, { user: 5 }, { password: "short-7", again: "short-7" }, { password: "12345678", again: "12345678" }, { again: "blue-kite-78" }, { password: "", again: "" }, { password: PASS, again: PASS }]) assert.equal((await change(bad)).status, 400, JSON.stringify(bad));
+  assert.deepEqual([await open(here.cookie), await open(phone.cookie)], [200, 200], "nothing changed yet");
+  const res = await change({});
+  assert.deepEqual([res.status, await res.json()], [200, { user: "Amila2026", own: true }]);
+  assert.deepEqual([await open(here.cookie), await open(phone.cookie)], [200, 401], "only this device stays logged in");
+  assert.deepEqual([(await login("sir", PASS)).status, (await login("Amila2026", PASS)).status, (await login("sir", NEW.password)).status], [401, 401, 401]);
+  assert.equal((await login("sir", PASS)).error, (await login("Amila2026", "wrong")).error, "the answer does not give the user name away");
+  const again2 = await login(" amila2026 ", NEW.password);
+  assert.equal(again2.status, 200);
+  // The user name alone. The password stays, and other devices are logged out again.
+  assert.equal((await change({ current: NEW.password, user: "Teacher7", password: "", again: "" })).status, 200);
+  assert.deepEqual([await open(here.cookie), await open(again2.cookie)], [200, 401]);
+  assert.equal((await login("Teacher7", NEW.password)).status, 200);
+  assert.equal((await change({ current: NEW.password, password: PASS, again: PASS })).status, 400, "the .env password cannot come back");
+  // Never as plain text, and never on the public pages
+  for (const f of ["site.db", "site.db-wal"]) if (fs.existsSync(path.join(own.DATA_DIR, f))) assert.equal(fs.readFileSync(path.join(own.DATA_DIR, f)).includes(NEW.password), false);
+  const page = await (await fetch(at + "/details.js")).text();
+  assert.equal(/Teacher7|[0-9a-f]{32}:/.test(page), false);
+  for (let i = 0; i < 10; i++) assert.equal((await change({ current: "guess" })).status, 403);
+  assert.equal((await change({ current: "guess" })).status, 429, "guessing the current password is slowed down");
+  await close(site);
+  // After a restart, even with no password in .env
+  const next = createApp({ ...own, ADMIN_PASSWORD: "" }, { log: quiet }), at2 = await listen(next);
+  const back = await fetch(at2 + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user: "Teacher7", password: NEW.password }) });
+  assert.equal(back.status, 200);
+  await close(next);
+});
+test("login details: the recovery command gives a new password while the site runs", async () => {
+  await assert.rejects(resetLogin({ DATA_DIR: path.join(dir, "nothing-here") }), /Start the site once/);
+  const { own, site, send, login, open } = await ownSite("recovery"), first = await login("sir", PASS);
+  await send("/api/admin/login", NEW, first.cookie);
+  for (let i = 0; i < 11; i++) await login("Amila2026", "forgot-it");
+  assert.equal((await login("Amila2026", "forgot-it")).status, 429);
+  // The real command, as it is typed on the server
+  const out = execFileSync(process.execPath, [fileURLToPath(new URL("../server.js", import.meta.url)), "reset-login"], { env: { ...process.env, DATA_DIR: own.DATA_DIR }, encoding: "utf8" });
+  const [, user, password] = out.match(/User name: (\S+)\s+New password: (\S+)/);
+  assert.equal(user, "Amila2026");
+  assert.equal(await open(first.cookie), 401, "older logins end");
+  assert.equal((await login(user, NEW.password)).status, 401);
+  assert.equal((await login(user, password)).status, 200, "works at once, even after too many wrong tries");
+  assert.equal((await login("sir", PASS)).status, 401, "the .env password stays off");
+  await close(site);
+});
+// A quiz for Grade 8, open on 7 June 2028 from 16:00 to 18:00 in Sri Lanka (10:30 to 12:30 UTC), 30 minutes long
+const REAL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const Q = (more = {}) => ({ text: "What is 1/2 + 1/4?", answers: ["[3/4]", "[2/6]", "1"], correct: 0, marks: 2, picture: null, explanation: "SECRET-WHY", ...more });
+const QUIZ = (more = {}) => ({ grade: 8, title: "Fractions", opens: "2028-06-07T16:00", closes: "2028-06-07T18:00", minutes: 30, questions: [Q(), Q({ text: "x^2 = 9", answers: ["3 or -3", "9"], marks: 3 })], ...more });
+// More grades, and a network of their own for each new student, or the sign-up limit would stop the tests
+const quizDay = async () => { env.TRUST_PROXY = "1"; write({ classes: Object.fromEntries([6, 7, 8, 9, 10, 11].map((g) => [g, { price: "" }])) }); on("2028-06-07T04:00:00Z"); };
+const quizDayOver = async () => { delete env.TRUST_PROXY; write({}); await realTime(); };
+const saveQuiz = async (sir, more = {}) => { const res = await post("/api/admin/quiz", QUIZ(more), sir); assert.equal(res.status, 200, JSON.stringify(more)); return (await res.json()).id; };
+const quizPage = async (s, id, student) => (await get(`/api/quiz?id=${id}${student ? `&student=${student}` : ""}`, s.as)).json();
+const doQuiz = (s, step, quiz, more = {}) => post(`/api/quiz/${step}`, { quiz, ...more }, s.as);
+test("quiz: drafts may have gaps, and publishing needs a whole quiz", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Draft Reader");
+  for (const bad of [{ title: "" }, { grade: 12 }, { opens: "soon" }, { opens: "2028-02-31T10:00" }, { minutes: 0 }, { minutes: 1.5 }, { minutes: "ten" }, { questions: null }, { questions: Array(61).fill(Q()) }, { questions: [Q({ marks: 0 })] }, { questions: [Q({ correct: 3 })] }, { questions: [Q({ answers: ["1", "2", "3", "4", "5", "6"] })] }, { questions: [Q({ picture: "../site.db" })] }, { questions: [Q({ picture: `${"a".repeat(32)}.png` })] }, { questions: [Q({ text: 5 })] }]) assert.equal((await post("/api/admin/quiz", QUIZ(bad), sir)).status, 400, JSON.stringify(bad).slice(0, 90));
+  const id = await saveQuiz(sir, { opens: "", closes: "", minutes: null, questions: [Q({ text: "", answers: ["", ""], correct: -1 })] });
+  assert.equal((await get(`/api/quiz?id=${id}`, s.as)).status, 404, "a draft is not seen by students");
+  assert.deepEqual((await s.me()).quizzes[8], []);
+  assert.equal((await doQuiz(s, "start", id)).status, 404);
+  assert.equal((await post("/api/admin/quiz-status", { id, publish: true }, sir)).status, 400);
+  for (const gap of [{ opens: "" }, { closes: "2028-06-07T16:00" }, { opens: "2028-06-06T10:00", closes: "2028-06-06T11:00" }, { minutes: null }, { questions: [] }, { questions: [Q({ text: " " })] }, { questions: [Q({ answers: ["1"] })] }, { questions: [Q({ answers: ["1", ""] })] }, { questions: [Q({ answers: ["1", "1"] })] }, { questions: [Q({ correct: -1 })] }]) assert.equal((await post("/api/admin/quiz", { ...QUIZ(gap), id, publish: true }, sir)).status, 400, JSON.stringify(gap));
+  assert.equal((await post("/api/admin/quiz", { ...QUIZ(), id, publish: true }, sir)).status, 200);
+  assert.deepEqual((await s.me()).quizzes[8].map((q) => [q.title, q.state, q.count, q.total]), [["Fractions", "soon", 2, 5]]);
+  assert.equal((await doQuiz(s, "start", id)).status, 403, "not open yet");
+  assert.equal((await post("/api/admin/quiz-status", { id, publish: false }, sir)).status, 200);
+  assert.deepEqual((await s.me()).quizzes[8], []);
+  const copy = (await (await post("/api/admin/quiz-copy", { id, grade: 9 }, sir)).json()).id, full = await (await get(`/api/admin/quiz?id=${copy}`, sir)).json();
+  assert.deepEqual([full.grade, full.status, full.questions, full.opens], [9, "draft", QUIZ().questions, "2028-06-07T16:00"]);
+  for (const x of [id, copy]) assert.equal((await post("/api/admin/quiz-remove", { id: x }, sir)).status, 200);
+  await quizDayOver();
+});
+test("quiz: one try, saved answers, marked on the server, and answers only after it closes", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Quiz One"), other = await join("Quiz Two"), away = await join("Quiz Away", [6]), never = await join("Quiz Never");
+  const id = await saveQuiz(sir, { publish: true });
+  const clean = (v, who) => assert.equal(/correct|explanation|SECRET/.test(JSON.stringify(v)), false, who);
+  assert.equal((await get(`/api/quiz?id=${id}`)).status, 401);
+  assert.equal((await get(`/api/quiz?id=${id}`, away.as)).status, 403, "another grade");
+  on("2028-06-07T10:30:00Z");
+  assert.equal((await doQuiz(away, "start", id)).status, 403);
+  assert.equal((await doQuiz(s, "answer", id, { answers: {} })).status, 409, "not started");
+  const before = await quizPage(s, id);
+  assert.deepEqual([before.quiz.state, before.questions], ["open", undefined], "no questions before the start");
+  const page = await (await doQuiz(s, "start", id)).json(), [q1, q2] = page.questions;
+  clean(page, "during the quiz");
+  assert.equal(page.ends - page.now, 30 * 60_000);
+  assert.equal((await doQuiz(s, "answer", id, { answers: { [q1.id]: 1, [q2.id]: 1 } })).status, 200);
+  assert.equal((await doQuiz(s, "answer", id, { answers: { [q1.id]: 0 } })).status, 200, "changed");
+  for (const answers of [{ [q1.id]: 3 }, { [q1.id]: -1 }, { [q1.id]: "0" }, { 999999: 0 }, { __proto__x: 0 }, [0], "x", null]) assert.equal((await doQuiz(s, "answer", id, { answers })).status, 400, JSON.stringify(answers));
+  on("2028-06-07T10:50:00Z");
+  const again = await (await doQuiz(s, "start", id)).json();
+  assert.deepEqual([again.ends, again.answers], [page.ends, { [q1.id]: 0, [q2.id]: 1 }], "starting again gives no new time, and the answers are there");
+  const done = await (await doQuiz(s, "submit", id, { score: 99 })).json();
+  assert.deepEqual([done.quiz.state, done.quiz.score, done.quiz.total, done.questions], ["done", 2, 5, undefined]);
+  clean(done, "before it closes");
+  assert.equal((await doQuiz(s, "answer", id, { answers: { [q2.id]: 0 } })).status, 409, "no changes afterwards");
+  assert.equal((await (await doQuiz(s, "submit", id, { answers: { [q2.id]: 0 } })).json()).quiz.score, 2);
+  assert.equal((await (await doQuiz(s, "start", id)).json()).quiz.state, "done", "one try");
+  clean(await s.me(), "My classes");
+  // The time ends by itself, with the page closed. Starting late gives only the time that is left.
+  on("2028-06-07T12:20:00Z");
+  const late = await (await doQuiz(other, "start", id)).json();
+  assert.equal(late.ends, Date.parse("2028-06-07T12:30:00Z"));
+  await doQuiz(other, "answer", id, { answers: { [q2.id]: 0 } });
+  on("2028-06-07T12:29:59Z");
+  clean(await quizPage(other, id), "one second before");
+  on("2028-06-07T12:30:00Z");
+  assert.equal((await doQuiz(other, "answer", id, { answers: { [q1.id]: 0 } })).status, 409, "too late");
+  const end = await quizPage(other, id);
+  assert.deepEqual([end.quiz.score, end.questions.map((q) => q.correct), end.questions[0].explanation, end.answers], [3, [0, 0], "SECRET-WHY", { [q2.id]: 0 }]);
+  assert.equal((await doQuiz(never, "start", id)).status, 403, "closed");
+  assert.equal((await quizPage(never, id)).quiz.state, "missed");
+  // Sir cannot open it again now that the answers are out
+  assert.equal((await post("/api/admin/quiz", QUIZ({ id, closes: "2028-06-09T18:00" }), await sirNow())).status, 409);
+  assert.equal((await post("/api/admin/quiz-status", { id, publish: false }, await sirNow())).status, 409);
+  await post("/api/admin/quiz-remove", { id }, await sirNow());
+  assert.equal((await get(`/api/quiz?id=${id}`, s.as)).status, 404);
+  await quizDayOver();
+});
+test("quiz: questions are locked once a student has started", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Lock Student"), id = await saveQuiz(sir, { publish: true });
+  const change = (more) => post("/api/admin/quiz", QUIZ({ id, ...more }), sir);
+  assert.equal((await change({ questions: [Q({ marks: 4 })] })).status, 200, "free to change before that");
+  assert.equal((await change({ questions: [] })).status, 400, "a published quiz stays whole");
+  assert.equal((await change({})).status, 200);
+  on("2028-06-07T11:00:00Z");
+  await doQuiz(s, "start", id);
+  for (const more of [{ questions: [Q()] }, { questions: [Q({ correct: 1 }), QUIZ().questions[1]] }, { minutes: 60 }, { opens: "2028-06-07T15:00" }, { grade: 9 }, { closes: "2028-06-07T17:59" }, { closes: "" }]) assert.equal((await change(more)).status, 409, JSON.stringify(more).slice(0, 80));
+  assert.equal((await post("/api/admin/quiz-status", { id, publish: false }, sir)).status, 409);
+  assert.equal((await change({ title: "New title", closes: "2028-06-07T19:00" })).status, 200);
+  assert.deepEqual([(await quizPage(s, id)).quiz.title, (await quizPage(s, id)).questions.length], ["New title", 2]);
+  await post("/api/admin/quiz-remove", { id }, sir);
+  await quizDayOver();
+});
+test("quiz: brothers and sisters have their own try and marks", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Quiz Sister"), one = (await s.me()).student.id, two = await sibling(s, "Quiz Brother"), stranger = await join("Quiz Stranger");
+  const id = await saveQuiz(sir, { publish: true });
+  on("2028-06-07T10:40:00Z");
+  assert.equal((await doQuiz(s, "start", id, { student: two })).status, 403, "the brother is not in this grade");
+  await post("/api/enrol", { grade: 8, student: two }, s.as);
+  const page = await (await doQuiz(s, "start", id, { student: one })).json(), q = page.questions[0].id;
+  await doQuiz(s, "answer", id, { student: one, answers: { [q]: 0 } });
+  assert.equal((await quizPage(s, id, two)).quiz.state, "open");
+  assert.deepEqual((await (await doQuiz(s, "start", id, { student: two })).json()).answers, {});
+  await doQuiz(s, "submit", id, { student: one });
+  assert.deepEqual([(await quizPage(s, id, one)).quiz.score, (await quizPage(s, id, two)).quiz.state], [2, "going"]);
+  for (const step of ["start", "answer", "submit"]) assert.equal((await doQuiz(stranger, step, id, { student: one, answers: {} })).status, 403, step);
+  for (const p of [`quiz?id=${id}&student=${one}`, `marks?student=${one}`]) assert.equal((await get(`/api/${p}`, stranger.as)).status, 403, p);
+  assert.equal((await doQuiz(s, "start", id, { student: one })).status, 200);
+  assert.equal((await post("/api/quiz/start", { quiz: id }, { ...s.as, Origin: "https://evil.example" })).status, 403);
+  const marks = async (student) => (await (await get(`/api/marks?student=${student}`, s.as)).json()).marks.map((m) => [m.name, m.mark, m.total]);
+  assert.deepEqual([await marks(one), await marks(two)], [[["Fractions", 2, 5]], []]);
+  await post("/api/admin/quiz-remove", { id }, sir);
+  await quizDayOver();
+});
+test("quiz pictures: checked, kept out of the public folder, and only for students in the quiz", async () => {
+  await quizDay();
+  const sir = await sirNow(), s = await join("Picture Student"), away = await join("Picture Away", [6]), add = (b, as = sir) => post("/api/admin/picture", { picture: b.toString("base64") }, as);
+  const huge = Buffer.from(REAL_PNG);
+  huge.writeUInt32BE(60000, 16);
+  for (const bad of [Buffer.from("<svg onload=alert(1)>"), Buffer.from("%PDF-1.4"), REAL_PNG.subarray(0, 20), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from("<script>alert(1)</script>")]), huge, Buffer.alloc(0)]) assert.equal((await add(bad)).status, 400);
+  assert.equal((await add(Buffer.concat([REAL_PNG, Buffer.alloc(2 * 1024 * 1024)]))).status, 413);
+  assert.equal((await add(REAL_PNG, s.as)).status, 401);
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 20, 0, 30, 1, 1, 0x11, 0, 0xff, 0xd9]);
+  assert.match((await (await add(jpg)).json()).name, /^[0-9a-f]{32}\.jpg$/);
+  const { name } = await (await add(REAL_PNG)).json(), id = await saveQuiz(sir, { publish: true, questions: [Q({ picture: name }), Q({ text: "No picture" })] });
+  assert.equal((await get(`/api/admin/picture?name=${name}`, sir)).status, 200);
+  for (const p of ["../site.db", "..%2Fsite.db", ""]) assert.equal((await get(`/api/admin/picture?name=${p}`, sir)).status, 404, p);
+  assert.equal((await get(`/data/pictures/${name}`)).status, 404);
+  on("2028-06-07T10:40:00Z");
+  const { questions } = await (await doQuiz(await join("Picture First"), "start", id)).json(), see = (who, q = questions[0]) => get(`/api/quiz/picture?question=${q.id}`, who);
+  assert.deepEqual(questions.map((q) => q.picture), [true, false]);
+  assert.deepEqual([(await see({})).status, (await see(away.as)).status, (await see(s.as)).status], [401, 403, 403], "not before the start");
+  await doQuiz(s, "start", id);
+  const got = await see(s.as);
+  assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("x-content-type-options")], [200, "image/png", "nosniff"]);
+  assert.deepEqual(Buffer.from(await got.arrayBuffer()), REAL_PNG);
+  assert.equal((await see(s.as, questions[1])).status, 404);
+  await post("/api/admin/quiz-remove", { id }, sir);
+  await quizDayOver();
+});
+test("marks: paper tests with absent students, and each student sees only their own", async () => {
+  await quizDay();
+  const sir = await sirNow(), a = await join("Marks Anne", [11]), b = await join("Marks Ben", [11]), c = await join("Marks Cara", [11]), out = await join("Marks Out", [6]);
+  const ids = await Promise.all([a, b, c, out].map(async (s) => (await s.me()).student.id));
+  const sheet = await (await get("/api/admin/mark-sheet?grade=11", sir)).json();
+  assert.deepEqual(sheet.rows.map((x) => x.name), ["Marks Anne", "Marks Ben", "Marks Cara"]);
+  const paper = { grade: 11, name: "Term test 1", date: "2028-06-05", total: 50, marks: [{ student: ids[0], mark: 40.5 }, { student: ids[1], mark: 20 }, { student: ids[2], mark: "absent" }] };
+  const save = (more = {}, as = sir) => post("/api/admin/paper", { ...paper, ...more }, as);
+  for (const bad of [{ grade: 12 }, { name: "" }, { date: "x" }, { total: 0 }, { total: "50" }, { marks: null }, ...[51, -1, "40", null, 1.234].map((mark) => ({ marks: [{ student: ids[0], mark }] })), { marks: [{ student: ids[3], mark: 5 }] }, { marks: [null] }]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await save({}, a.as)).status, 401);
+  assert.equal((await save({}, { ...sir, Origin: "https://evil.example" })).status, 403);
+  const { id } = await (await save()).json(), tests = async () => (await (await get("/api/admin/marks?grade=11", sir)).json()).tests;
+  assert.deepEqual((await tests()).map((t) => [t.name, t.count, t.absent, t.average, t.highest, t.lowest]), [["Term test 1", 2, 1, 30.25, 40.5, 20]]);
+  const mine = async (s) => (await get("/api/marks", s.as)).text();
+  assert.deepEqual(JSON.parse(await mine(a)).marks, [{ kind: "paper", id, grade: 11, name: "Term test 1", date: "2028-06-05", mark: 40.5, total: 50 }]);
+  assert.equal(JSON.parse(await mine(c)).marks[0].mark, null, "absent");
+  assert.equal(/Ben|Cara|average|highest/.test(await mine(a)), false, "nothing about others");
+  assert.equal((await get("/api/marks")).status, 401);
+  assert.equal((await save({ id, total: 30, marks: [] })).status, 400, "a mark is more than the new total");
+  assert.equal((await tests())[0].total, 50, "and nothing changed");
+  assert.equal((await save({ id, marks: [{ student: ids[1], mark: "" }, { student: ids[2], mark: 0 }] })).status, 200);
+  assert.deepEqual((await tests()).map((t) => [t.count, t.absent, t.lowest]), [[2, 0, 0]]);
+  // A quiz comes into the same list by itself
+  const quiz = await saveQuiz(sir, { grade: 11, title: "=Quiz", publish: true });
+  on("2028-06-07T10:40:00Z");
+  const first = (await (await doQuiz(a, "start", quiz)).json()).questions[0].id;
+  await doQuiz(a, "submit", quiz, { answers: { [first]: 0 } });
+  assert.deepEqual((await tests()).map((t) => [t.name, t.kind, t.count, t.absent, t.average]), [["=Quiz", "quiz", 1, 0, 2], ["Term test 1", "paper", 2, 0, 20.25]]);
+  on("2028-06-07T12:30:00Z");
+  assert.equal((await tests())[0].absent, 2, "did not try, once it is closed");
+  assert.deepEqual(JSON.parse(await mine(a)).marks.map((m) => m.name), ["Term test 1", "=Quiz"], "oldest first, for the graph");
+  const file = await (await get("/api/admin/marks.csv?grade=11", sir)).text();
+  assert.ok(file.startsWith("\uFEFF") || file.startsWith('"Date"'));
+  assert.match(file, /"2028-06-05","Term test 1","Paper","Marks Anne","0\d\d \d{3} \d{4}","40\.5","50","81"\r\n/);
+  assert.match(file, /"'=Quiz","Quiz","Marks Ben","[\d ]+","Did not try","5",""\r\n/);
+  // Deleting a student takes their answers and marks too
+  await post("/api/admin/remove", { id: ids[0] }, sir);
+  assert.deepEqual((await tests()).map((t) => t.count), [0, 1]);
+  await post("/api/admin/quiz-remove", { id: quiz }, sir);
+  assert.equal((await post("/api/admin/paper-remove", { id }, sir)).status, 200);
+  assert.deepEqual(await tests(), []);
+  await quizDayOver();
+});
+test("simple maths: fractions, powers, roots, degrees and pi", async () => {
+  const { tree } = new Function(`${await (await get("/quiz-tools.js")).text()};return QuizTools`)();
+  assert.deepEqual(tree("2 1/2"), ["2 ", { frac: [["1"], ["2"]] }]);
+  assert.deepEqual(tree("[x^2+1/y]"), [{ frac: [["x", { sup: ["2"] }, "+1"], ["y"]] }]);
+  assert.deepEqual(tree("2^(n+1) - x^-1"), ["2", { sup: ["n+1"] }, " - x", { sup: ["-1"] }]);
+  assert.deepEqual(tree("√50 cbrt(8)"), [{ root: ["50"], cube: false }, " ", { root: ["8"], cube: true }]);
+  assert.deepEqual(tree("90 deg, 2pi"), ["90°, 2π"]);
+  for (const plain of ["1/2/2027", "km/h", "pick a pie", "[0, 1]", "(open", "a ^ b", "<img src=x onerror=alert(1)>"]) assert.deepEqual(tree(plain), [plain]);
+  tree("([".repeat(500) + "^".repeat(500)); // odd typing does not break the page
 });
 test("password guessing is slowed down", async () => {
   const s = await join("Guessed At", []);

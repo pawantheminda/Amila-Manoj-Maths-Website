@@ -16,6 +16,8 @@
     <a href="#/home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11 L12 3 L21 11 M5.5 9.5 V20 H18.5 V9.5"></path></svg>Home</a>
     <a href="#/payments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6 H21 V18 H3 Z M3 10 H21 M6.5 14.5 H11"></path></svg>Payments</a>
     <a href="#/classes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6 H20 V20 H4 Z M4 10.5 H20 M8 3 V7 M16 3 V7"></path></svg>Classes</a>
+    <a href="#/quizzes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3 H19 V21 H5 Z M8.5 8.5 L10 10 L12.5 7 M15 9 H16 M8.5 15 L10 16.5 L12.5 13.5 M15 15.5 H16"></path></svg>Quizzes</a>
+    <a href="#/marks"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20 H21 M6 20 V12 M11 20 V5 M16 20 V9"></path></svg>Marks</a>
     <a href="#/students"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 11 A3.5 3.5 0 1 0 9 4 A3.5 3.5 0 0 0 9 11 Z M2.5 20 C2.5 12.5 15.5 12.5 15.5 20 M15.5 4.5 A3.5 3.5 0 0 1 15.5 11 M18 14.5 C20.5 15.5 21.5 17.5 21.5 20"></path></svg>Students</a>
     <a href="#/settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7 H13 M19 7 H21 M3 17 H5 M11 17 H21 M16 10 A3 3 0 1 0 16 4 A3 3 0 0 0 16 10 Z M8 20 A3 3 0 1 0 8 14 A3 3 0 0 0 8 20 Z"></path></svg>Settings</a>
   </nav>
@@ -78,6 +80,39 @@
     <ul class="rows" id="attend"></ul>
   </section>
 
+  <section data-page="quizzes" hidden>
+    <div id="quiz-lists">
+      <div class="top"><h1 tabindex="-1">Quizzes</h1><button class="yes" id="quiz-new" type="button">New quiz</button></div>
+      <p>Students get one try. Marks show when they finish. Correct answers show after the quiz closes.</p>
+      <div class="filters"><label>Grade <select id="quiz-grade"><option value="">All grades</option></select></label></div>
+      <ul class="rows" id="quizzes"></ul>
+    </div>
+    <form id="quiz-edit" novalidate hidden>
+      <div class="top"><h2 id="quiz-edit-title" tabindex="-1">New quiz</h2><button class="quiz-back" type="button">Close</button></div>
+      <p class="note" id="quiz-locked" hidden>A student has started this quiz. Now you can change only the title, and close it later.</p>
+      <div class="edit box" id="quiz-about"></div>
+      <div id="maths-keys" role="toolbar" aria-label="Maths signs"></div>
+      <p id="maths-help">Tap a box, then a sign. You can also type 3/4, x^2, sqrt(50), 90 deg and pi.</p>
+      <div id="quiz-questions"></div>
+      <p class="after"><button id="quiz-add" type="button">Add question</button></p>
+      <div class="acts after"><button class="yes" id="quiz-save" type="submit">Save draft</button><button id="quiz-look" type="button">Preview</button><button id="quiz-publish" type="button">Save and publish</button><span id="quiz-said" role="status"></span></div>
+    </form>
+    <div id="quiz-view" hidden>
+      <div class="top"><h2 id="quiz-view-title" tabindex="-1">Preview</h2><button id="quiz-view-back" type="button">Close preview</button></div>
+      <p>This is what students see. The correct answers and explanations are at the bottom.</p>
+      <div id="quiz-paper"></div>
+    </div>
+  </section>
+
+  <section data-page="marks" hidden>
+    <div class="top"><h1 tabindex="-1">Marks</h1><a class="get" id="marks-csv" href="/api/admin/marks.csv?grade=6" download>Download marks (CSV)</a></div>
+    <p>Quiz marks come by themselves. Add the marks of a paper test here.</p>
+    <div class="filters"><label>Grade <select id="marks-grade"></select></label></div>
+    <p class="after"><button class="yes" id="paper-new" type="button">Add a paper test</button></p>
+    <div id="sheet" hidden></div>
+    <ul class="rows" id="tests"></ul>
+  </section>
+
   <section data-page="students" hidden>
     <div class="top"><h1 tabindex="-1">Students</h1><a class="get" href="/api/admin/students.csv" download>Download students (CSV)</a></div>
     <div class="filters">
@@ -95,12 +130,17 @@
     <h2>Enrolment fee</h2>
     <p>With the enrolment fee on, a new student pays it once, by card or bank slip, before the first enrolment. Creating an account stays free. Students already in a class do not pay it.</p>
     <form id="settings" class="edit box" novalidate></form>
+    <h2>Login details</h2>
+    <p>Changes the user name and password for this page. All other devices are logged out. This one stays logged in.</p>
+    <form id="login-details" class="edit box" novalidate></form>
     <h2>Backup</h2>
-    <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private. Bank slip photos and PDF files are not in it. Copy the <b>data</b> folder to keep those too.</p>
+    <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private. Bank slip photos, PDF files and quiz pictures are not in it. Copy the <b>data</b> folder to keep those too.</p>
     <p class="after"><a class="get" href="/api/admin/backup" download>Download backup</a></p>
   </section>
   <footer class="foot"><a href="/privacy.html">Privacy</a></footer>
 </main>
+<script src="/quiz-tools.js"></script>
 <script src="/admin.js"></script>
+<script src="/admin-tests.js"></script>
 </body>
 </html>

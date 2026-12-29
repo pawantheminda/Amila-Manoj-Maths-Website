@@ -8,7 +8,7 @@
 4. Copy `.env.example` to a new file named `.env` and write a password of 8 letters or more after `ADMIN_PASSWORD=`.
 5. Type `npm start` (or press F5), then open http://localhost:3000.
 
-Everyone logs in at http://localhost:3000/account.html. Students use their WhatsApp number. Sir types the user name `sir` and the password from step 4, and goes to his page, http://localhost:3000/admin.
+Everyone logs in at http://localhost:3000/account.html. Students use their WhatsApp number. Sir types the user name `sir` and the password from step 4 (until they are changed, see **Sir's login**), and goes to his page, http://localhost:3000/admin.
 Press Ctrl+C in the terminal to stop. After changing `server.js` or `.env`, stop and start again. Other files only need a page refresh.
 
 Live Server or double-clicking a file shows the pages, but accounts, Zoom links and payment work only with `npm start`.
@@ -25,9 +25,12 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
-| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Students, Settings |
+| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Quizzes, Marks, Students, Settings |
+| `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
+| `public/quiz.html`, `public/marks.html` | A student's quiz, and their marks with a graph |
+| `public/quiz-tools.js` | Draws questions and simple maths, for students and sir |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
-| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs (`data/files`) and what sir saved on `/admin` |
+| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs (`data/files`), quiz pictures (`data/pictures`) and what sir saved on `/admin` |
 
 ## Sir's page
 
@@ -38,14 +41,37 @@ The menu is on the left, or at the bottom on a phone.
 | Home | Sees what needs doing and the next classes. Adds notices |
 | Payments | Checks slips, sees who has not paid this month, downloads payments |
 | Classes | Cancels or moves one class, changes class details and Zoom links, adds recordings and tutes, sees attendance |
+| Quizzes | Makes, previews, publishes and copies quizzes |
+| Marks | Sees quiz marks, adds marks of paper tests, downloads marks |
 | Students | Finds students, gives new passwords, downloads the list |
-| Settings | Contact and bank, enrolment fee, backup |
+| Settings | Contact and bank, enrolment fee, login details, backup |
 
 - **Cancel or move a class** changes one date for one grade. The student's countdown and Zoom button follow it, and the next week is normal again. **Back to normal** undoes it. The weekly time on the home page does not change.
 - **Notices** are for one grade or all grades. They show on the student's page until the end of the last day.
 - **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
 - **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Money paid by hand is not known to the site. The WhatsApp button only writes the reminder; sir presses send.
 - **Attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
+
+## Quizzes and marks
+
+1. Under **Quizzes**, press **New quiz**. Choose the grade, when it opens and closes (Sri Lanka time) and the time limit.
+2. Add questions with 2 to 5 answers. Mark the correct one with the circle. A picture and an explanation can be left out.
+3. **Save draft** keeps it hidden from students, even with parts missing. **Preview** shows what students will see. **Save and publish** shows it to the students of that grade.
+
+| Type | Shows |
+| --- | --- |
+| `3/4` or `[x+1/2]` | A fraction |
+| `x^2` or `2^(n+1)` | A power |
+| `sqrt(50)` or `√50`, `cbrt(8)` | A root, a cube root |
+| `90 deg`, `pi` | 90°, π |
+
+The buttons above the questions type these signs too.
+
+- Each student gets one try. The server keeps the time. Closing the page does not stop it, and answers are saved as they are chosen. When the time ends, the quiz is handed in by itself. A student who starts late gets only the time left before it closes.
+- The mark shows after finishing. Correct answers and explanations are sent to students only after the quiz closes.
+- Once a student has started, only the title can change, and the quiz can close later. After it closes nothing can change. Use **Copy** to use it again or for another grade.
+- Under **Marks**, quiz marks come by themselves. **Add a paper test** is for marks on paper. Leave a mark empty if it is not marked yet, or tick **Absent**. Absent students are not in the average.
+- Students see only their own marks, under **Marks** on the My classes page.
 
 ## Change class details
 
@@ -85,9 +111,23 @@ payments.lk does not document bank transfer, so the site does it. The student se
 
 Say on `public/privacy.html` which company hosts the site, because the details are then kept on its computers. The host must run Node.js, use https and keep the `data` folder between restarts. HTML-only hosting is not enough. Back up `data` often. If the host puts a proxy in front of the site (most do), set `TRUST_PROXY=1` in `.env`, or all visitors look like one network and share the same limit on wrong passwords. Never put `data` or `.env` on GitHub (`.gitignore` already keeps them out).
 
+## Sir's login
+
+Sir changes the user name and password under **Settings > Login details**. All other devices are logged out. The password is kept hashed in the database. From then on, `sir` and `ADMIN_PASSWORD` in `.env` no longer work.
+
+**Forgot the password?** On the computer that runs the site, open a terminal in this folder and type:
+
+```
+npm run reset-login
+```
+
+It shows the user name and a new random password. The site can keep running, and older logins end at once. Log in with it, then set your own password under **Login details**. Anyone who can run commands on that computer can do this, so keep that computer safe.
+
+Putting back an old backup also puts back the login from that day.
+
 ## Backup
 
-**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. Slip photos and PDFs are not in it: copy `data/slips` and `data/files` too.
+**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. Slip photos, PDFs and quiz pictures are not in it: copy `data/slips`, `data/files` and `data/pictures` too.
 
 To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
 
@@ -95,6 +135,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, the not paid list, downloads and payments against a stand-in for payments.lk.
+`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), marks, the not paid list, downloads and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.

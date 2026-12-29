@@ -1,4 +1,4 @@
-// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Students, Settings.
+// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Quizzes, Marks, Students, Settings.
 {
   const $ = (q) => document.querySelector(q);
   const names = { paid: "Paid", review: "Check the slip", rejected: "Slip refused", failed: "Card failed", started: "Card not finished" };
@@ -14,7 +14,7 @@
   };
   const post = (path, value) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
   const GRADES = [6, 7, 8, 9, 10, 11];
-  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
+  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade", "#quiz-grade", "#marks-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
   const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   const clockText = (t) => { const [h, m] = t.split(":"); return `${h % 12 || 12}.${m} ${h < 12 ? "AM" : "PM"}`; };
   const whenText = (ms) => { const [date, time] = new Date(ms + 330 * 60_000).toISOString().split("T"); return `${dayText(date)}, ${clockText(time.slice(0, 5))}`; }; // Sri Lanka time
@@ -413,6 +413,25 @@
   };
   $("#material-grade").addEventListener("change", drawMaterials);
 
+  // Login details
+  const loadLogin = async () => {
+    const form = $("#login-details"), res = await api("/api/admin/login");
+    if (!res.ok) { form.textContent = "Could not load the login details. Refresh the page."; return; }
+    const secret = (name, text, autocomplete) => input(name, text, { type: "password", autocomplete });
+    const rule = make("p", "", "wide"), fields = ["current", "user", "password", "again"];
+    const show = ({ user, own }) => {
+      form.reset();
+      form.elements.user.value = user;
+      rule.textContent = `8 letters or numbers, or more. Not an easy one like 12345678.${own ? " Leave both empty to keep the password you have." : ""}`;
+    };
+    form.append(
+      group("First, your password now", secret("current", "Current password", "current-password")),
+      group("New login", input("user", "User name", { autocomplete: "username", autocapitalize: "none", spellcheck: false, maxLength: 30 }), secret("password", "New password", "new-password"), secret("again", "New password again", "new-password"), rule)
+    );
+    saver(form, "/api/admin/login", () => read(form, fields), show, "Change login");
+    show(await res.json());
+  };
+
   // Attendance
   const loadAttendance = async (starts = "") => {
     const grade = $("#attend-grade").value, res = await api(`/api/admin/attendance?grade=${grade}&starts=${starts}`);
@@ -432,6 +451,8 @@
     if (res?.ok) location.replace("/account.html");
     else $("#log-out-problem").textContent = "Could not log out. Try again.";
   };
+  // For admin-tests.js, which has Quizzes and Marks
+  window.adminTools = { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, dayText, phoneText, base64 };
   load();
   loadStudents();
   loadDetails();
@@ -440,4 +461,5 @@
   loadSchedule();
   loadNotices();
   loadMaterials();
+  loadLogin();
 }
