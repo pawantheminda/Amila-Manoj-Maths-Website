@@ -29,13 +29,14 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/classes.html` | A student's home page: next class, to do, classes, marks, and adding a class |
 | `public/student.js`, `public/shell.js` | The menu of the student pages, and the icons, question boxes and ⋯ menus they share with sir's page |
 | `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` and `public/images/icon*` hold copies of the pi sign |
+| `public/profile.html`, `public/profile.js` | A student's profile: photo, name, number, password, QR card and family |
 | `public/marks-graph.js` | The small progress graph |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
-| `public/words.js` | All the text of the public and student pages, in English and Sinhala |
+| `public/words.js` | All the text of the public and student pages, in English and Sinhala. The site shows only English now |
 | `public/language.js` | Finds the text, dates and times in the chosen language, for the pages and the server |
-| `public/app.js` | The language button, new versions, and the "Add to phone" tip |
+| `public/app.js` | The language button (off now), new versions, and the "Add to phone" tip |
 | `public/app.webmanifest`, `public/images/icon-*.png` | Name, colours and icons on a phone |
 | `public/sw.js`, `public/offline.html` | The page shown when there is no internet |
 | `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page. The list of screens, for the menu and the search box, is `SCREENS` in `admin.js` |
@@ -106,7 +107,7 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 ## Physical classes and QR cards
 
 1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work.
-2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students also have it on their home page.
+2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students also have it on their home page and profile.
 3. At the class, log in on the phone. Under **Classes > Attendance**, choose the grade and date and press **Start scanning**.
 4. Scan each card with the phone's normal camera and open the link. The page shows the name, the grade, and paid or not paid. It must open in the browser where you logged in.
 
@@ -121,6 +122,7 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 
 Under **Assistants**, press **Add assistant**. There can be up to 5 people, each with a phone number if sir wants. Each logs in on the Login page with their own user name and password. Everything is off until sir ticks it: attendance, payments, homework, questions, quizzes and marks, papers, classes and notices.
 
+- An assistant with Attendance also sees the students' photos there. Nobody else does.
 - An assistant can never open Students, reports, Settings, login details, assistants or the backup, delete a student, or change a price. The server checks this for every address. The list is `ACCESS` in `server.js`; an address that is not in it is for sir only.
 - Turning the switch off, a new password or **Delete** logs the assistant out at once. A part that is unticked closes at once too.
 - **Who recorded what** shows the last 200 payments, marks and attendance, with who recorded them and when. A deleted student's name goes from this list.
@@ -141,6 +143,17 @@ Under **Assistants**, press **Add assistant**. There can be up to 5 people, each
 Students press **Questions** in their menu. Each question is **New** until sir answers it. Only that family and sir can see it.
 
 **Share with all of Grade ...** shows the question and answer to the students of that grade, without the student's name or photo. Sir can change the question's words for the grade first. Take out any name written in the question or answer. A photo sir adds to the answer is shared.
+
+## Student profile
+
+**Profile** is in the student's menu, and under **More** on a phone. The photo at the top right opens it too.
+
+- **Photo:** the family chooses one or takes one, and moves and zooms it inside a circle. Without a photo, the maths tool of the grade shows. The browser cuts it to 400 by 400 pixels. The server takes only a small square JPG or PNG (150 KB) and removes the place, time and camera from it.
+- The photo opens only for that family, sir, and assistants with **Attendance**. It shows in **Students**, on **Edit details** of a student, in **Attendance** and when a QR card is scanned. It is never on a public page.
+- To remove a photo that is not suitable: **Students**, ⋯, **Edit details**, **Remove the photo**.
+- Photos are in the database, so the backup has them. Deleting a student deletes the photo.
+- **Name, number and password:** a family can correct a name. A new number or password needs the password used now, and is for everyone on that number. A new password logs out their other phones.
+- **Family** at the bottom lists the brothers and sisters, and has **Add a brother or sister**.
 
 ## Photos and files from students
 
@@ -192,9 +205,13 @@ Students open **Papers** in the menu. PDFs are in `data/files`, never in `public
 
 ## English and Sinhala
 
+**The site is English only now.** To bring Sinhala back, open `server.js`, change `TWO_LANGUAGES = false` to `true`, and restart the site. Then the button is back, and what each family chose before counts again. Run `npm test` after that: it lists the newer texts that have no Sinhala yet. Add them to `public/words.js`. While it is off, new text needs only English, and the WhatsApp messages are in English.
+
+The rest of this part is for when it is on.
+
 The **English / සිංහල** button in the menu changes the public and student pages. The choice is kept for a year in that browser, and with the family's account. Sir's page stays in English, and so do quizzes, papers, notices and everything sir types.
 
-**To correct a text**, open `public/words.js`, change the Sinhala on the right, save and refresh. The top of the file shows how to correct the English. For new text on a page, add it there too. `npm test` fails if a text is missing in either language.
+**To correct a text**, open `public/words.js`, change the Sinhala on the right, save and refresh. The top of the file shows how to correct the English. For new text on a page, add it there too. `npm test` then fails if a text is missing in either language.
 
 The WhatsApp messages the site writes for sir are in the language the family chose. A family that has not chosen gets English.
 
@@ -205,7 +222,7 @@ This works only when the site is online with https (see **Put it online**).
 - **Android:** open the site in Chrome, log in, and press **Add to phone** on the student's home page, or use **Add to Home screen** in the browser's menu.
 - **iPhone:** open the site in Safari, press **Share**, then **Add to Home Screen**.
 - The tip on the student's home page can be closed. It does not come back in that browser.
-- With no internet, a page says so in both languages. That page is the only thing kept for offline use. Classes, marks, payments, photos and Zoom links are never kept.
+- With no internet, a page says so. That page is the only thing kept for offline use. Classes, marks, payments, photos and Zoom links are never kept.
 - After an update, students get the new version when they open a page or come back to the app. A page where something was typed, or a running quiz, is not refreshed.
 
 ## Change class details
@@ -223,11 +240,11 @@ Sir logs in, opens `/admin` and presses **Edit** on a grade under Classes (days,
 - A student's password has 6 letters or numbers or more, and sir's has 8 or more. Very easy ones like `123456` or `password`, and the student's own phone number, are refused. Student passwords made before this rule still work.
 - After 10 wrong tries for `sir`, that network waits 15 minutes. A browser where sir has logged in during the last year has its own count, so a stranger's wrong tries cannot lock it, even on the same Wi-Fi. A browser sir has never used, on the same network as the stranger, still has to wait. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
-- One WhatsApp number and password is one family account, for up to 5 students. **Add a brother or sister** is at the top of the student's home page, with a button for each student to switch. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
+- One WhatsApp number and password is one family account, for up to 5 students. **Add a brother or sister** is on the Profile page. A family with more than one student has a button for each one on the home page. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
 - On `/admin`, **Delete** removes one student only. The number and password go when the last student is deleted. **New password** is for everyone who shares the number. **Edit** corrects a name, town, age or number.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
 - Settings in `public/details.js`: `openMinutesBefore` and `feeBeforeZoom` (off).
-- If a student forgets their password, sir presses **New password** on `/admin` and sends it on WhatsApp.
+- A student who knows the password can change it on the Profile page. If a student forgets it, sir presses **New password** on `/admin` and sends it on WhatsApp.
 - A detail that is empty is hidden, or shows as "will be added soon".
 
 ## Card payment
@@ -262,7 +279,7 @@ Putting back an old backup also puts back the login from that day.
 
 ## Backup
 
-**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. The website pages and their photos are in it. Slip photos, PDFs, quiz pictures, homework and question photos are not in it: copy `data/slips`, `data/files`, `data/pictures` and `data/work` too.
+**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. The website pages and their photos, and the students' profile photos, are in it. Slip photos, PDFs, quiz pictures, homework and question photos are not in it: copy `data/slips`, `data/files`, `data/pictures` and `data/work` too.
 
 To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
 
@@ -270,6 +287,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, the profile page and who can open a student's photo, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.

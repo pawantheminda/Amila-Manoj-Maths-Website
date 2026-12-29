@@ -38,19 +38,8 @@
 </header>
 <main>
   <div class="wrap mine">
-    <div class="hi"><div id="faces"></div><div><h1 id="hello">My classes</h1><p>All classes are English medium maths.</p></div></div>
-    <div class="people"><div id="family"></div><button class="line" id="qr" type="button" hidden>QR card</button></div>
-    <form id="add" class="add" novalidate hidden>
-      <h2>Add another student</h2>
-      <p>For a brother or sister who uses the same WhatsApp number and password.</p>
-      <div class="fields">
-        <label>Student's name <input name="name" autocomplete="off" maxlength="80"></label>
-        <label>Town <input name="town" autocomplete="off" maxlength="60"></label>
-        <label>Age <input name="age" inputmode="numeric" autocomplete="off" maxlength="2"></label>
-      </div>
-      <p class="problem" role="alert"></p>
-      <div class="row start"><button class="go" type="submit">Add student</button><button class="quiet" id="add-close" type="button">Close</button></div>
-    </form>
+    <div class="hi"><a id="faces" href="profile.html"></a><div><h1 id="hello">My classes</h1><p>All classes are English medium maths.</p></div><button class="line" id="qr" type="button" hidden>QR card</button></div>
+    <div class="people" id="family" role="group" aria-label="Show the page of" hidden></div>
     <p id="say" role="status"></p>
     <div class="first">
       <div><section id="next"></section><div id="notices"></div></div>

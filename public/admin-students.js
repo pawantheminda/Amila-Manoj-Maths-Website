@@ -1,7 +1,8 @@
 // The Students screen, for sir only. The server checks everything again.
 {
   const { $, make, button, get, act, row, chip, whatsapp, sure, fillList, failed, input, group, fill, read, count, phoneText, monthName, saver, tell, openers, view, open } = window.adminTools;
-  const { face, box, ask, more } = Shell;
+  const { portrait, box, ask, more } = Shell;
+  const photoOf = (s) => portrait(s.photo && `/api/admin/student-photo?student=${s.id}&v=${s.photo}`, s.grades[0]);
   const FEES = { paid: ["Paid", "done"], review: ["Waiting", "late"], none: ["Not paid", "bad"] };
   let students = [];
 
@@ -26,7 +27,7 @@
       if (s.shares.length) li.firstChild.append(make("span", `Shares this number with ${s.shares.join(", ")}`));
       chips.append(...(s.grades.length ? shown(s).map((g) => { const [text, look] = FEES[s.fees[g]] || ["", ""]; return chip(`Grade ${g}${text ? `: ${text}` : ""}`, look); }) : [chip("Not enrolled")]));
       li.firstChild.append(chips);
-      li.prepend(face(s.grades[0]));
+      li.prepend(photoOf(s));
       return li;
     }), students.length ? "No students match. Change the grade, the month or what to show." : "No students yet. They make their own account on the Login page.", { search: students.length > 0, hint: "Search by name, town or number" });
   };
@@ -44,11 +45,14 @@
     view("students", what === "edit" ? "edit" : "list");
     const form = $("#student-form");
     form.replaceChildren();
+    $("#student-photo").hidden = true;
     if (!(await load())) return void (what === "edit" && form.append(make("p", "Could not load the student. Check your internet and refresh the page.")));
     if (what !== "edit" || !still()) return;
     const s = students.find((x) => x.id === Number(id));
     if (!s) return open("#/students");
     $("#student-title").textContent = s.name;
+    $("#student-photo").hidden = !s.photo;
+    if (s.photo) $("#student-photo").replaceChildren(photoOf(s), sure("Remove the photo", `Remove the photo of ${s.name}?`, "Yes, remove it", "/api/admin/student-photo-remove", { student: s.id }, () => { $("#student-photo").hidden = true; }, { words: "Removed", more: "The family can add another one." }));
     form.append(group(s.shares.length ? `Correct the details. A new number is also for ${s.shares.join(", ")}.` : "Correct the details", input("name", "Name", { maxLength: 80 }), input("town", "Town", { maxLength: 60 }), input("age", "Age", { inputMode: "numeric", maxLength: 2 }), input("phone", "WhatsApp", { type: "tel", maxLength: 20 })));
     fill(form, { ...s, phone: phoneText(s.phone) });
     saver(form, "/api/admin/student", () => ({ id: s.id, ...read(form, ["name", "town", "age", "phone"]) }), () => { tell("Saved"); open("#/students"); });

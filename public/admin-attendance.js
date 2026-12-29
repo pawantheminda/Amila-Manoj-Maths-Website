@@ -29,6 +29,7 @@
         $("#hall").querySelector(`[aria-label="${CSS.escape(`${s.name} is present`)}"]`)?.focus({ preventScroll: true });
       };
       tick.append(box, "Present");
+      li.prepend(Shell.portrait(s.photo && `/api/admin/student-photo?student=${s.id}&v=${s.photo}`, Number(at[0])));
       li.append(...(s.fee ? [chip(...fees[s.fee])] : []), tick);
       return li;
     }), "No students are enrolled in this grade yet.", { hint: "Search by name or number" });

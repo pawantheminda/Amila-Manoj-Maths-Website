@@ -263,12 +263,18 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .hi > div:nth-child(2) { flex: 1 1 200px; min-width: 0; }
 .hi h1 { font-size: clamp(27px, 3.2vw, 42px); overflow-wrap: anywhere; }
 .hi p { color: var(--soft); }
-#faces { display: flex; }
+.portrait { display: block; aspect-ratio: 1; border-radius: 50%; object-fit: cover; background: #E4E0FF; }
+#faces { flex: none; display: flex; border-radius: 40px; }
+#faces .portrait { width: 84px; }
+.me-link { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 50%; background: #E4E0FF; }
+.me-link .portrait { width: 48px; }
+.me-link .face { width: 36px; }
+.me-link:hover, #faces:hover .portrait { outline: 3px solid #C9C2FF; }
 #faces svg { width: 72px; }
 #faces svg + svg { margin-left: 2px; }
 .people { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
-#family { display: contents; }
-#qr { margin-left: auto; min-height: 44px; padding: 2px 18px; }
+#qr { min-height: 44px; padding: 2px 18px; }
+.hi #qr { flex: none; }
 .who[aria-pressed] { min-height: 44px; max-width: 100%; padding: 6px 20px; border: 2px solid var(--blue); border-radius: 24px; background: #fff; color: var(--blue); font-weight: 600; overflow-wrap: anywhere; }
 .who[aria-pressed="true"] { background: var(--blue); color: #fff; }
 .go, .line { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--c, var(--blue)); border-radius: 24px; padding: 4px 24px; background: var(--c, var(--blue)); color: #fff; font-weight: 600; line-height: 1.3; text-align: center; text-decoration: none; }
@@ -288,6 +294,33 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
 #say:empty { display: none; }
 .add { display: grid; gap: 14px; max-width: 760px; margin: 16px 0 24px; padding: 22px; background: #fff; border-radius: 16px; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); }
 .mine .add h2 { margin: 0; font-size: 24px; }
+
+/* The profile page, and the box to move and zoom a photo */
+.profile h1 { font-size: clamp(32px, 3.6vw, 46px); }
+.me-card { display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; gap: 24px 40px; }
+.me-photo { display: grid; justify-items: center; gap: 4px; }
+.me-photo :is(.portrait, .face) { display: block; width: 200px; }
+.me-photo .picks { justify-content: center; }
+.me-words h2 { overflow-wrap: anywhere; font-size: 32px; }
+.me-words dl { margin-bottom: 20px; }
+.me-words .tag { margin-right: 6px; }
+.family .portrait, .family .face { flex: none; width: 52px; }
+.panel.family li { flex-wrap: nowrap; gap: 14px; }
+.panel.family li div { flex: 1 1 0; }
+.family li > :last-child { flex: none; }
+.family li button, .family > .line { min-height: 44px; }
+.family > .line { margin-top: 14px; }
+.family .add { margin: 14px 0 0; padding: 0; box-shadow: none; }
+.crop { display: grid; justify-items: center; gap: 16px; }
+.crop canvas, .crop video { display: block; width: min(320px, 78vw); height: min(320px, 78vw); border-radius: 16px; background: #1B1A4B; touch-action: none; }
+.crop video { object-fit: cover; transform: scaleX(-1); }
+.crop canvas { cursor: grab; }
+.crop canvas:focus-visible { outline: 3px solid #E08A00; }
+.crop label { display: grid; gap: 6px; width: min(320px, 78vw); font-weight: 500; }
+.crop input { width: 100%; min-height: 32px; accent-color: var(--blue); }
+.box .small-form { display: grid; gap: 14px; }
+.small-form label { display: grid; gap: 6px; font-weight: 500; }
+.small-form input { width: 100%; min-height: 48px; padding: 10px 14px; font: inherit; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid #8E8AB5; border-radius: 10px; }
 .add .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; }
 .add label { display: grid; gap: 6px; font-weight: 500; }
 .add input { width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px; font: inherit; font-weight: 400; color: var(--ink); background: #fff; border: 2px solid #8E8AB5; border-radius: 10px; }
@@ -378,6 +411,7 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
 .ask-box p { margin-top: 10px; color: var(--soft); }
 .box-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 24px; }
 .box-acts button { flex: 1 1 160px; min-height: 48px; padding: 6px 18px; border-radius: 24px; border: 2px solid var(--blue); background: #fff; color: var(--blue); font-weight: 600; }
+.box-acts .go { background: var(--blue); color: #fff; }
 .box-acts .danger { background: #B01F39; border-color: #B01F39; color: #fff; }
 .qr-box .qr-card { display: grid; justify-items: center; text-align: center; border: 0; padding: 0; }
 .qr-box .qr-card svg { width: min(340px, 72vw); }
@@ -410,15 +444,19 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
   .student .bar { flex-wrap: nowrap; justify-content: space-between; min-height: 60px; padding-bottom: 0; }
   .student header .logo { display: block; }
   .student .lang { order: 2; width: auto; }
+  .me-link { order: 3; }
+  .me-card, .me-words dl { grid-template-columns: minmax(0, 1fr); }
+  .me-photo :is(.portrait, .face) { width: 160px; }
   .student .test { padding-top: 24px; }
   .first { grid-template-columns: minmax(0, 1fr); }
   .mine { padding-top: 20px; padding-bottom: 24px; }
   #next { min-height: 0; padding: 22px 20px; }
   #next > .face { width: 112px; right: 4px; top: 8px; }
-  #faces svg { width: 38px; }
-  #faces svg + svg { margin-left: -2px; }
+  #faces .portrait, #faces svg { width: 54px; }
+  #faces svg + svg { display: none; }
   .hi { flex-wrap: nowrap; gap: 12px; }
-  .hi h1 { font-size: 23px; }
+  .hi h1 { font-size: 20px; }
+  .hi #qr { padding: 2px 12px; font-size: 16px; }
   .hi p { display: none; }
   .people .soft { display: none; }
   .who[aria-pressed] { padding: 4px 14px; font-size: 16px; }
@@ -540,6 +578,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .result.good h1 { color: #0B7A3E; }
 .result.bad { border-color: #B01F39; }
 .result.bad h1 { color: #B01F39; }
+.result .portrait { width: 180px; justify-self: center; }
 .result .name { font-size: 32px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
 .result .class { font-size: 20px; }
 .result .fee { padding: 14px; border-radius: 12px; background: #F6F5FD; font-size: 24px; font-weight: 700; }
@@ -591,7 +630,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 
 @media (max-width: 1320px) {
   /* The language is in a line of its own above the menu. It scrolls away, and the menu stays. */
-  header { top: -44px; }
+  header:has(.lang) { top: -44px; }
   .lang { order: -1; width: 100%; text-align: right; }
   .menu-btn { display: block; }
   .btn.small { order: 1; }

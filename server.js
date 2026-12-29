@@ -19,7 +19,12 @@ const PICTURE_LIMIT = 2 * 1024 * 1024;
 const HOMEWORK_PHOTOS = 6;
 const STUDENT_SPACE = 300 * 1024 * 1024; // photos and PDFs kept for one student, homework and questions together
 const QUESTIONS_A_DAY = 10;
+const PORTRAIT_LIMIT = 150 * 1024, PORTRAIT_SIDE = 600; // a student's photo: a small square
 const WEB_SPACE = 200 * 1024 * 1024; // all photos of the website pages. They are in the database, so the backup has them.
+
+// The site is English only for now. Change false to true and restart, and the English / සිංහල button is back, with Sinhala pages and WhatsApp messages.
+// Then npm test also says which texts have no Sinhala in public/words.js.
+export const TWO_LANGUAGES = false;
 
 const stretch = promisify(scrypt);
 const SESSION_DAYS = 30;
@@ -68,7 +73,7 @@ export async function resetLogin(env) {
 // students, reports, settings, login details, assistants and backup.
 const ASSISTANTS = 5;
 const ACCESS = {
-  attendance: ["GET attendance", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new"],
+  attendance: ["GET attendance", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
   payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
   homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
   questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
@@ -92,7 +97,7 @@ const languageNow = () => {
   return language;
 };
 // A page of the public folder in one language. A text that is not in words.js stays as it is.
-export const translatePage = (html, lang) => {
+export const translatePage = (html, lang, langs = ["en", "si"]) => {
   const { WORDS, say, find } = languageNow();
   const swap = (all) => all.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before, text, after) => before + (find(text) ? say(lang, text) : text.split(" | ").map((part) => (find(part) ? say(lang, part) : part)).join(" | ")) + after);
   const words = (part) => part
@@ -100,10 +105,10 @@ export const translatePage = (html, lang) => {
     .replace(/(<(p|li|h1|label)\b[^>]*>)([\s\S]*?)(<\/\2>)/g, (all, open, tag, inside, close) => (inside.includes("<") && Object.hasOwn(WORDS, inside.trim()) ? open + say(lang, inside.trim()) + close : all))
     .replace(/>([^<>]+)</g, (all, text) => `>${swap(text)}<`)
     .replace(/ (placeholder|aria-label|alt|title|content)="([^"]+)"/g, (all, name, text) => ` ${name}="${swap(text).replace(/"/g, "&quot;")}"`);
-  // offline.html is kept on the phone once, so it is written in both languages
+  // offline.html is kept on the phone once, so it is written in every language the site has
   const both = /<section data-both>([\s\S]*?)<\/section>/, inside = both.exec(html)?.[1];
   return words(html.replace(both, "<section data-both></section>")).replace('<html lang="en">', `<html lang="${lang}">`)
-    .replace("<section data-both></section>", () => ["en", "si"].map((l) => `<section lang="${l}">${translatePage(inside, l)}</section>`).join("\n"));
+    .replace("<section data-both></section>", () => langs.map((l) => `<section lang="${l}">${translatePage(inside, l)}</section>`).join("\n"));
 };
 // Changes when any file of the public folder does
 const publicVersion = () => {
@@ -115,7 +120,7 @@ class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function createApp(env, { apiBase, log = console, clock = Date.now } = {}) {
+export function createApp(env, { apiBase, log = console, clock = Date.now, twoLanguages = TWO_LANGUAGES } = {}) {
   const site = (env.SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
   const key = env.PAYMENTS_LK_SECRET_KEY || "";
   const mode = key.startsWith("sk_live_") ? "live" : "test";
@@ -262,6 +267,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     CREATE TABLE IF NOT EXISTS reports (
       student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, month TEXT NOT NULL, comment TEXT NOT NULL, ready INTEGER NOT NULL, PRIMARY KEY (student, month)
     );
+    -- A student's photo for the profile, in the database so the backup has it. name changes with each new photo. It goes with the student.
+    CREATE TABLE IF NOT EXISTS student_photos (student INTEGER PRIMARY KEY REFERENCES students (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL);
     -- Photo albums on Our Students. place is the order sir chose. Visitors see an album only when shown is 1.
     CREATE TABLE IF NOT EXISTS albums (id INTEGER PRIMARY KEY, title TEXT NOT NULL, date TEXT NOT NULL, place INTEGER NOT NULL, shown INTEGER NOT NULL);
     -- The photos of the website pages. Sir's own photo has no album. small is the same photo for the lists.
@@ -279,7 +286,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   // The language the family chose on the site, en or si. Empty until they choose one.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('families') WHERE name = 'lang'").get()) db.exec("ALTER TABLE families ADD COLUMN lang TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('assistants') WHERE name = 'phone'").get()) db.exec("ALTER TABLE assistants ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
-  const familyLang = (phone) => db.prepare("SELECT lang FROM families WHERE phone = ?").get(phone)?.lang || "en";
+  const familyLang = (phone) => (twoLanguages && db.prepare("SELECT lang FROM families WHERE phone = ?").get(phone)?.lang) || "en";
   const find = db.prepare("SELECT * FROM orders WHERE id = ?");
   const insert = db.prepare(`INSERT INTO orders (id, token, created, student, name, phone, kind, grade, month, cents, method, mode, status, slip, updated)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -483,13 +490,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
 
   const matches = async (password, stored) => same(await hash(password, stored.split(":")[0]), stored);
+  // The number counts however it is written: 077..., 94 77..., +94 77... or 77...
+  const isOwnNumber = (value, phone) => /^[\d\s+()-]+$/.test(value) && value.replace(/\D/g, "").replace(/^(00)?94(?=\d{9}$)|^0(?=\d{9}$)/, "") === phone.slice(2);
   // Only for a new password. Logging in never checks these rules, so older passwords keep working.
   const passwordOf = (value, phone) => {
     if (typeof value !== "string" || value.length < STUDENT_MIN) throw new Refuse(400, `Use a password with ${STUDENT_MIN} letters or numbers, or more.`);
     if (value.length > 100) throw new Refuse(400, "Use a password with 100 letters or numbers, or less.");
-    // The number counts however it is written: 077..., 94 77..., +94 77... or 77...
-    const number = /^[\d\s+()-]+$/.test(value) && value.replace(/\D/g, "").replace(/^(00)?94(?=\d{9}$)|^0(?=\d{9}$)/, "");
-    if (number === phone.slice(2)) throw new Refuse(400, "Do not use your phone number as the password.");
+    if (isOwnNumber(value, phone)) throw new Refuse(400, "Do not use your phone number as the password.");
     if (isEasy(value)) throw new Refuse(400, "That password is too easy to guess. Pick another one.");
     return value;
   };
@@ -555,10 +562,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     return { "Set-Cookie": [cookie("session", token, SESSION_DAYS * 86_400), cookie("teacher", "", 0)] };
   };
   // The language of this browser, from its cookie
-  const chosenLang = (req) => /(?:^|;\s*)lang=(en|si)(?:;|$)/.exec(req.headers.cookie || "")?.[1] || "";
+  const chosenLang = (req) => (twoLanguages && /(?:^|;\s*)lang=(en|si)(?:;|$)/.exec(req.headers.cookie || "")?.[1]) || "";
   const langCookie = (lang) => cookie("lang", lang, 365 * 86_400);
   // After logging in: the language of this browser goes with the account, or a new phone gets the language of the account
   const keepLang = (req, family, headers) => {
+    if (!twoLanguages) return headers;
     const lang = chosenLang(req), old = db.prepare("SELECT lang FROM families WHERE id = ?").get(family).lang;
     if (lang) db.prepare("UPDATE families SET lang = ? WHERE id = ?").run(lang, family);
     else if (old) headers["Set-Cookie"].push(langCookie(old));
@@ -799,7 +807,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     }
   };
   // Looks inside the file. The size in pixels is read too, so a tiny file cannot unpack into a huge picture.
-  const pictureType = (b) => {
+  const pictureFacts = (b) => {
     const wrong = new Refuse(400, "Add the picture as a JPG or PNG.");
     let width = 0, height = 0, type;
     if (b.length > 45 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && b.toString("latin1", 12, 16) === "IHDR") {
@@ -815,8 +823,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     }
     if (!type || !width || !height) throw wrong;
     if (width > 5000 || height > 5000) throw new Refuse(400, "That picture is too big. Use one under 5000 pixels wide and high.");
-    return type;
+    return { type, width, height };
   };
+  const pictureType = (b) => pictureFacts(b).type;
   const sendPicture = (res, name) => {
     if (!pictureName.test(name || "")) throw new Refuse(404, "There is no picture.");
     privateFile(res, path.join(pictureDir, name), name.endsWith("png") ? "image/png" : "image/jpeg", `picture${path.extname(name)}`);
@@ -873,6 +882,21 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     const type = pictureType(b);
     return { type, data: type === "png" ? cleanPng(b) : cleanJpg(b) };
   };
+  // A student's photo. Only that family gets it, and sir and assistants with attendance. The browser cuts it out and makes it small, and that is checked here.
+  const portraitOf = db.prepare("SELECT name FROM student_photos WHERE student = ?");
+  const portraitName = (id) => portraitOf.get(id)?.name || "";
+  const portraitFrom = (value) => {
+    const b = bytesOf(value), { width, height } = pictureFacts(b);
+    if (b.length > PORTRAIT_LIMIT || width !== height || width > PORTRAIT_SIDE) throw new Refuse(400, "That photo is not the right size. Choose it again.");
+    return photoFrom(value);
+  };
+  const sendPortrait = (res, id) => {
+    const p = db.prepare("SELECT type, data FROM student_photos WHERE student = ?").get(id);
+    if (!p) throw new Refuse(404, "There is no picture.");
+    res.writeHead(200, { "Content-Type": TYPES[`.${p.type}`], "Cache-Control": "no-store" });
+    res.end(Buffer.from(p.data));
+  };
+  const dropPortrait = (id) => db.prepare("DELETE FROM student_photos WHERE student = ?").run(id);
   // Photos of the website pages. name is random, and it is the only way to reach a photo.
   const album = (id) => {
     const a = db.prepare("SELECT * FROM albums WHERE id = ?").get(Number(id) || 0);
@@ -1149,7 +1173,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
     // Only the texts this page needs: the Sinhala for a Sinhala page, and any corrected English. ?all is for sir's page, which writes to families in both.
     "GET /words.js": (req, res, url) => {
-      const { WORDS } = languageNow(), all = url.searchParams.has("all"), si = chosenLang(req) === "si";
+      const { WORDS } = languageNow(), all = twoLanguages && url.searchParams.has("all"), si = chosenLang(req) === "si";
       const script = `const WORDS = ${JSON.stringify(all || si ? WORDS : Object.fromEntries(Object.entries(WORDS).filter(([, v]) => typeof v !== "string")))};`;
       const zip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
       res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-cache", Vary: "Cookie, Accept-Encoding", ...(zip ? { "Content-Encoding": "gzip" } : {}) });
@@ -1157,6 +1181,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     },
     "POST /api/language": async (req, res) => {
       sameSite(req);
+      if (!twoLanguages) throw new Refuse(404, "Page not found.");
       const { lang } = await json(req), { chosen } = household(req);
       if (!["en", "si"].includes(lang)) throw new Refuse(400, "Pick English or Sinhala.");
       if (chosen) db.prepare("UPDATE families SET lang = ? WHERE id = ?").run(lang, chosen.family);
@@ -1198,9 +1223,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
         quizzes: each((g) => quizzesFor(s, g)),
         homework: each((g) => homeworkList(s, g)),
         notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
-        students: all.map(({ id, name }) => ({ id, name })),
+        students: all.map(({ id, name }) => ({ id, name, photo: portraitName(id), grade: gradesOf.all(id)[0]?.grade || 0 })),
         canAdd: all.length < FAMILY_MAX,
-        student: { id: s.id, name: s.name, town: s.town, age: s.age, phone: s.phone },
+        student: { id: s.id, name: s.name, town: s.town, age: s.age, phone: s.phone, photo: portraitName(s.id) },
         grades,
         payments: counted.all(s.id, mode),
         reports: readyMonths(s),
@@ -1236,6 +1261,50 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       student(req);
       const { id } = await json(req);
       choose(req, student(req, Number(id)).id);
+      send(res, 200, { ok: true });
+    },
+    // The profile page
+    "GET /api/student/photo": (req, res, url) => sendPortrait(res, studentIn(req, url).id),
+    "POST /api/student/photo": async (req, res) => {
+      sameSite(req);
+      uploadLimit(req);
+      const input = await json(req, PORTRAIT_LIMIT * 1.4 + 1000, "150 KB"), s = student(req, input.student), { type, data } = portraitFrom(input.photo);
+      db.prepare("INSERT INTO student_photos VALUES (?, ?, ?, ?) ON CONFLICT (student) DO UPDATE SET name = excluded.name, type = excluded.type, data = excluded.data").run(s.id, randomBytes(8).toString("hex"), type, data);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/student/photo-remove": async (req, res) => {
+      sameSite(req);
+      student(req);
+      dropPortrait(student(req, (await json(req)).student).id);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/student/name": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const input = await json(req), s = student(req, input.student), name = text(input.name, 2, 80, "Write the student's name.");
+      if (household(req).all.some((x) => x.id !== s.id && x.name.toLowerCase() === name.toLowerCase())) throw new Refuse(409, "A student with that name is already in your account.");
+      db.prepare("UPDATE students SET name = ? WHERE id = ?").run(name, s.id);
+      send(res, 200, { ok: true });
+    },
+    // A new number or a new password, for the whole family. Both need the password used now, so an open phone is not enough.
+    "POST /api/student/login": async (req, res) => {
+      sameSite(req);
+      student(req);
+      const input = await json(req), { family } = student(req), old = db.prepare("SELECT * FROM families WHERE id = ?").get(family), typedNow = String(input.password ?? "").slice(0, 100);
+      limit(`change ${family}`, 10, 15);
+      if (!(await matches(typedNow, old.password))) throw new Refuse(403, "The password you use now is wrong.");
+      hits.delete(`change ${family}`);
+      const changed = () => new Refuse(409, "The login changed just now. Refresh the page and try again.");
+      if (input.phone !== undefined) {
+        const phone = phoneOf(input.phone), other = byPhone.get(phone);
+        if (other && other.id !== family) throw new Refuse(409, "This number already has an account.");
+        if (isOwnNumber(typedNow, phone)) throw new Refuse(400, "Do not use your phone number as the password.");
+        if (!db.prepare("UPDATE families SET phone = ? WHERE id = ? AND password = ?").run(phone, family, old.password).changes) throw changed();
+      } else {
+        const fresh = await hash(passwordOf(input.next, old.phone));
+        if (!db.prepare("UPDATE families SET password = ? WHERE id = ? AND password = ?").run(fresh, family, old.password).changes) throw changed();
+        db.prepare("DELETE FROM sessions WHERE family = ? AND token <> ?").run(family, print(codeIn(req, "session"))); // other phones log in again
+      }
       send(res, 200, { ok: true });
     },
     "POST /api/login": async (req, res) => {
@@ -1693,8 +1762,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const feeOf = (s, grade, joined) => { const state = feeState(s.id, grade, month, d); return state === "none" && joined >= ends ? "" : state; };
       send(res, 200, { month, months: cashMonths(), students: students.map(({ family, ...s }) => {
         const mine = db.prepare("SELECT grade, created FROM enrolments WHERE student = ? ORDER BY grade").all(s.id);
-        return { ...s, lang: familyLang(s.phone), shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => x.name), grades: mine.map((g) => g.grade), fees: Object.fromEntries(mine.map((g) => [g.grade, feeOf(s, g.grade, g.created)])) };
+        return { ...s, photo: portraitName(s.id), lang: familyLang(s.phone), shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => x.name), grades: mine.map((g) => g.grade), fees: Object.fromEntries(mine.map((g) => [g.grade, feeOf(s, g.grade, g.created)])) };
       }) });
+    },
+    "GET /api/admin/student-photo": (req, res, url) => sendPortrait(res, person(url.searchParams.get("student")).id),
+    // For a photo that is not suitable
+    "POST /api/admin/student-photo-remove": async (req, res) => {
+      sameSite(req);
+      dropPortrait(person((await json(req)).student).id);
+      send(res, 200, { ok: true });
     },
     // For a detail that is wrong. The number belongs to the whole family. Payment records keep what they were made with.
     "POST /api/admin/student": async (req, res) => {
@@ -1855,7 +1931,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/admin/presence": (req, res, url) => {
       const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d), today = dateOf(clock()), date = url.searchParams.get("date") ? hallDate(url.searchParams.get("date")) : today;
       const rows = db.prepare("SELECT p.id, p.name, p.phone, a.how, a.who, a.marked FROM people p LEFT JOIN presence a ON a.student = p.id AND a.grade = ? AND a.date = ? WHERE a.date IS NOT NULL OR p.id IN (SELECT student FROM enrolments WHERE grade = ?) ORDER BY p.name COLLATE NOCASE").all(grade, date, grade);
-      send(res, 200, { today, date, dates: db.prepare("SELECT date, COUNT(*) AS count FROM presence WHERE grade = ? GROUP BY date ORDER BY date DESC LIMIT 60").all(grade), rows: rows.map((r) => ({ ...r, fee: feeState(r.id, grade, date.slice(0, 7), d) })) });
+      send(res, 200, { today, date, dates: db.prepare("SELECT date, COUNT(*) AS count FROM presence WHERE grade = ? GROUP BY date ORDER BY date DESC LIMIT 60").all(grade), rows: rows.map((r) => ({ ...r, photo: portraitName(r.id), fee: feeState(r.id, grade, date.slice(0, 7), d) })) });
     },
     "POST /api/admin/presence": async (req, res) => {
       sameSite(req);
@@ -1885,7 +1961,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const card = typeof code === "string" && /^[\w-]{22}$/.test(code) && db.prepare("SELECT student FROM cards WHERE code = ?").get(code);
       if (!card) throw new Refuse(404, "This card does not work. It may be an old one that was replaced.");
       const s = person(card.student), enrolled = isIn(s, now.grade), added = enrolled && markPresent(req, s, now.grade, now.date, "qr");
-      send(res, 200, { name: s.name, grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date) });
+      send(res, 200, { id: s.id, name: s.name, photo: portraitName(s.id), grade: now.grade, date: now.date, enrolled, grades: gradesOf.all(s.id).map((g) => g.grade), already: enrolled && !added, fee: enrolled ? feeState(s.id, now.grade, now.date.slice(0, 7)) : "", month: now.date.slice(0, 7), count: presentCount(now.grade, now.date) });
     },
     // QR cards to print: one student, or everyone in a grade
     "GET /api/admin/cards": (req, res, url) => {
@@ -2250,12 +2326,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
   };
 
+  // With one language there is no language button, and nothing about choosing one
+  const inLang = (html, lang) => translatePage(twoLanguages ? html : html.replace(/ *<(button class="lang"|p data-two-languages)[\s\S]*?<\/(?:button|p)>\n/g, ""), lang, twoLanguages ? ["en", "si"] : ["en"]);
   // grade is for the page of one grade, /grade-8.html. All six are made from grade.html, with the number in the place of {n}.
   const page = (req, res, full, grade) => {
     const lang = chosenLang(req) || "en", written = fs.readFileSync(full, "utf8");
     const html = grade ? written.replaceAll("{n}", grade).replace(`<li><a href="grade-${grade}.html">`, `<li><a href="grade-${grade}.html" aria-current="page">`) : written;
     res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", "Content-Language": lang, Vary: "Cookie" });
-    res.end(translatePage(html, lang).replace("<html ", `<html data-version="${publicVersion()}" `));
+    res.end(inLang(html, lang).replace("<html ", `<html data-version="${publicVersion()}" `));
   };
   const file = (res, full, cache = full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache") => {
     if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Refuse(404, "Page not found.");
@@ -2264,7 +2342,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
   // Someone opened an address and it did not work: a page with the reason, not the bare answer the scripts get
   const problemPage = (req, res, status, words, lang) => {
-    const safe = words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), html = translatePage(fs.readFileSync(path.join(PUBLIC, "problem.html"), "utf8"), lang).replace('<p id="why"></p>', () => `<p id="why">${safe}</p>`);
+    const safe = words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), html = inLang(fs.readFileSync(path.join(PUBLIC, "problem.html"), "utf8"), lang).replace('<p id="why"></p>', () => `<p id="why">${safe}</p>`);
     res.writeHead(status, { "Content-Type": TYPES[".html"], "Cache-Control": "no-store" });
     // The address can be /api/..., so the links need the whole path
     res.end((staffOf(req) ? html.replace(/(<a class="btn" id="onward" href=")[^"]*(">)[^<]*/, "$1/admin$2Admin page") : html).replace(/ (href|src)="(?![/#])/g, ' $1="/'));

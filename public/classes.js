@@ -168,7 +168,9 @@
     try { sessionStorage.removeItem("grade"); } catch { /* storage is off */ }
     ahead = me.now - Date.now();
     $("#hello").textContent = t("Hello, {name}", { name: me.student.name });
-    $("#faces").replaceChildren(...(me.grades.length ? me.grades.slice(0, 3) : [0]).map((g) => face(g)));
+    $("#faces").replaceChildren(...(me.student.photo ? [Student.photo(me.student, me.grades[0])] : (me.grades.length ? me.grades.slice(0, 3) : [0]).map((g) => face(g))));
+    $("#faces").href = `profile.html?student=${me.student.id}`;
+    $("#faces").setAttribute("aria-label", t("Open your profile"));
     $("#qr").hidden = false;
     drawFamily();
     $("#notices").replaceChildren(...me.notices.filter((n) => !n.grade).map(notice));
@@ -190,16 +192,9 @@
     if (!shown) { shown = true; if (location.hash === "#my-classes") $("#my-classes").scrollIntoView(); else if (wanted && others.includes(wanted)) $("#add-class").scrollIntoView(); }
   };
 
-  // The QR card, large in the middle of the screen
-  $("#qr").onclick = async () => {
-    const place = make("div", t("Loading")), id = me.student.id;
-    box(t("QR card for physical classes"), [place], "qr-box");
-    const c = await fetch(`api/card?student=${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    place.replaceChildren(...(c ? [QrTools.card(c, c.site), make("p", t("Show this at the class. Do not share a photo of it. If the card is lost, ask sir for a new one."))] : [make("p", t("The card did not load. Check your internet and refresh."))]));
-  };
+  $("#qr").onclick = () => Student.card(me.student.id);
 
-  // Brothers and sisters: one button for each, and a form to add one more
-  const form = $("#add"), problem = form.querySelector(".problem");
+  // Brothers and sisters: one button for each. More are added on the profile page.
   const tell = async (path, value) => {
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
     if (!res.ok) throw new Error((await res.json()).error);
@@ -214,25 +209,9 @@
       b.setAttribute("aria-pressed", s.id === me.student.id);
       return b;
     });
-    if (me.canAdd) buttons.push(button(`+ ${t("Add a brother or sister")}`, () => { form.hidden = false; form.elements.name.focus(); }, "quiet"));
-    else form.hidden = true;
-    $("#family").replaceChildren(...(buttons.length > 1 ? [make("span", t("Show the page of:"), "soft")] : []), ...buttons);
+    $("#family").hidden = !buttons.length;
+    $("#family").replaceChildren(...(buttons.length ? [make("span", t("Show the page of:"), "soft")] : []), ...buttons);
   };
-  $("#add-close").onclick = () => { form.hidden = true; problem.textContent = ""; };
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const save = form.querySelector(".go");
-    save.disabled = true;
-    problem.textContent = "";
-    try {
-      await tell("api/student/add", Object.fromEntries(new FormData(form)));
-      form.reset();
-      form.hidden = true;
-      await load();
-      say(t("{name} is added. Pick a class below.", { name: me.student.name }));
-    } catch (err) { problem.textContent = wrong(err); }
-    save.disabled = false;
-  });
 
   // Back on this page after a while: sir may have moved a class
   document.addEventListener("visibilitychange", () => { if (!document.hidden && me?.student) load(); });

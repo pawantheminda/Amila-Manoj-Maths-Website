@@ -1,16 +1,18 @@
-// Every text of the site must be in public/words.js, in English and in Sinhala.
+// The text of the site. While TWO_LANGUAGES in server.js is on, every text must be in public/words.js in English and in Sinhala.
+// While it is off, only the English is needed, and these tests do not look for Sinhala.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { createApp, translatePage } from "../server.js";
+import { DatabaseSync } from "node:sqlite";
+import { createApp, translatePage, TWO_LANGUAGES } from "../server.js";
 
 const PUBLIC = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, PUBLIC), "utf8");
 const { WORDS, Language } = vm.runInNewContext(`${read("words.js")}\n${read("language.js")}\n;({ WORDS, Language })`);
 const SINHALA = /[\u0D80-\u0DFF]/, LETTER = /[a-z]/i;
-const list = (what, items) => assert.deepEqual([...new Set(items)], [], `${what}. Add it to public/words.js`);
+const list = (what, items) => TWO_LANGUAGES && assert.deepEqual([...new Set(items)], [], `${what}. Add it to public/words.js`);
 
 // Names that are the same in both languages
 const SAME = ["Enjoy with Mathematics", "Enjoy with Mathematics, Amila Manoj", "Amila Manoj", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Tute", "Tutes", "Store", "O/L"];
@@ -22,7 +24,9 @@ test("words: each text has English and Sinhala, with the same {values}", () => {
   const tags = (s) => [...s.matchAll(/<[^>]+>/g)].map((m) => m[0]).sort().join();
   for (const [key, line] of Object.entries(WORDS)) {
     const [en, si] = typeof line === "string" ? [key, line] : [line.en, line.si];
-    assert.ok(en?.trim() && si?.trim(), `"${key}" needs both languages`);
+    assert.ok(en?.trim(), `"${key}" needs English`);
+    if (!TWO_LANGUAGES && !si?.trim()) continue;
+    assert.ok(si?.trim(), `"${key}" needs both languages`);
     assert.ok(!SINHALA.test(en), `"${key}": the English has Sinhala letters`);
     assert.ok(SINHALA.test(si) || SAME.includes(key) || !LETTER.test(key.replace(/\{\w+\}/g, "")), `"${key}" is not in Sinhala`);
     assert.equal(values(en), values(key), `"${key}": the English has other {values}`);
@@ -39,7 +43,7 @@ test("words: every text on the pages is there", () => {
       .replace(/(<svg\b[^>]*>)[\s\S]*?<\/svg>/g, "$1");
     for (const [, text] of [...html.matchAll(/>([^<>]+)</g), ...html.matchAll(/ (?:placeholder|aria-label|alt|title)="([^"]+)"/g), ...html.matchAll(/<meta (?:name="description"|property="og:\w+") content="([^"]+)"/g)]) {
       for (const words of text.trim().split(" | ")) {
-      if (SINHALA.test(words)) missing.push(`${f}: Sinhala written in the page: ${words}`);
+      assert.ok(!SINHALA.test(words), `${f}: Sinhala belongs in words.js: ${words}`);
       if (LETTER.test(words.replace(/&\w+;/g, "")) && !SAME.includes(words) && !Language.find(words)) missing.push(`${f}: ${words}`);
       }
     }
@@ -87,19 +91,25 @@ test("words: every message the server sends to students is there", () => {
 });
 
 // The real site, with its own empty data
-let app, base, dir;
+// app is the site as it is now. two is the same with both languages on, so they still work when sir wants them back.
+let app, base, dir, two;
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "words-"));
   app = createApp({ DATA_DIR: dir, ADMIN_PASSWORD: "a-long-password", TRUST_PROXY: "" }, { log: { error() {}, log() {} } });
-  base = await new Promise((r) => app.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.address().port}`)));
+  const listen = (s) => new Promise((r) => s.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${s.address().port}`)));
+  base = await listen(app);
+  two = { app: createApp({ DATA_DIR: path.join(dir, "two"), ADMIN_PASSWORD: "a-long-password", TRUST_PROXY: "" }, { log: { error() {}, log() {} }, twoLanguages: true }) };
+  two.base = await listen(two.app);
 });
-after(async () => { const closed = new Promise((r) => app.close(r)); app.closeAllConnections(); await closed; fs.rmSync(dir, { recursive: true, force: true }); });
-const get = (p, cookie = "") => fetch(base + p, { headers: { Cookie: cookie }, redirect: "manual" });
-const post = (p, v, cookie = "") => fetch(base + p, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(v) });
+after(async () => { for (const s of [app, two.app]) { const closed = new Promise((r) => s.close(r)); s.closeAllConnections(); await closed; } fs.rmSync(dir, { recursive: true, force: true }); });
+const get = (p, cookie = "", at = base) => fetch(at + p, { headers: { Cookie: cookie }, redirect: "manual" });
+const post = (p, v, cookie = "", at = base) => fetch(at + p, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(v) });
+const pageAt = get, sendAt = post;
 const cookies = (res) => res.headers.getSetCookie().map((c) => c.split(";")[0]);
 const PAGES = fs.readdirSync(PUBLIC).filter((f) => f.endsWith(".html"));
 
 test("language: pages come in the chosen one, and English pages are just as they are written", async () => {
+  const get = (p, cookie) => pageAt(p, cookie, two.base), post = (p, v, cookie) => sendAt(p, v, cookie, two.base), base = two.base;
   for (const f of PAGES.filter((x) => x !== "offline.html")) {
     assert.equal(translatePage(read(f), "en"), read(f), f);
     // grade.html is only the pattern for /grade-6.html to /grade-11.html
@@ -107,7 +117,7 @@ test("language: pages come in the chosen one, and English pages are just as they
     const res = await get(`/${pattern ? "grade-8.html" : f}`, "lang=si"), html = await res.text();
     assert.match(html, /<html data-version="\w+" lang="si">/, f);
     assert.equal(res.headers.get("vary"), "Cookie", "an English copy is never used for a Sinhala page");
-    assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>(?:Quiz|Tutes) \| /, f);
+    if (Language.find(/<title>([^|<]+?) \|/.exec(own)[1])) assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>(?:Quiz|Tutes) \| /, f);
     assert.match(html, /පෞද්ගලිකත්වය<\/a><\/footer>/, f);
     if (f !== "checkin.html") assert.match(html, /<button class="lang" id="lang"/, f);
     // The same links, boxes and scripts in both
@@ -119,6 +129,7 @@ test("language: pages come in the chosen one, and English pages are just as they
 });
 
 test("language: messages follow it, sir's page stays English, and it goes with the account", async () => {
+  const get = (p, cookie) => pageAt(p, cookie, two.base), post = (p, v, cookie) => sendAt(p, v, cookie, two.base), base = two.base;
   const wrong = async (p, v, cookie) => (await (await post(p, v, cookie)).json()).error;
   assert.match(await wrong("/api/login", { user: "0770000000", password: "x" }, "lang=si"), SINHALA);
   assert.doesNotMatch(await wrong("/api/login", { user: "0770000000", password: "x" }), SINHALA);
@@ -142,7 +153,30 @@ test("language: messages follow it, sir's page stays English, and it goes with t
   assert.match(await (await get("/admin", sir)).text(), /<html lang="en">[\s\S]*Log out/);
   assert.equal((await (await get("/api/admin/slip?order=x", sir)).json()).error, "There is no slip.");
   assert.doesNotMatch(await (await get("/words.js")).text(), SINHALA, "an English page does not download the Sinhala");
-  for (const p of [await get("/words.js", "lang=si"), await get("/words.js?all")]) assert.match(await p.text(), SINHALA);
+  for (const p of [await get("/words.js", "lang=si"), await get("/words.js?all", sir)]) assert.match(await p.text(), SINHALA);
+});
+
+test("language: while it is off, everyone gets English, also a family that chose Sinhala, and there is no button", { skip: TWO_LANGUAGES }, async () => {
+  for (const f of PAGES) {
+    const res = await get(`/${f === "grade.html" ? "grade-8.html" : f}`, "lang=si"), html = await res.text();
+    assert.match(html, /<html data-version="\w+" lang="en">/, f);
+    assert.ok(!SINHALA.test(html) && !html.includes('class="lang"') && !html.includes("data-two-languages"), f);
+  }
+  const problem = await (await fetch(`${base}/nothing`, { headers: { Accept: "text/html", Cookie: "lang=si" } })).text();
+  assert.ok(/lang="en"/.test(problem) && !SINHALA.test(problem) && !problem.includes('class="lang"'));
+  for (const p of ["/words.js", "/words.js?all"]) assert.doesNotMatch(await (await get(p, "lang=si")).text(), SINHALA, p);
+  assert.equal((await (await post("/api/login", { user: "0770000009", password: "x" }, "lang=si")).json()).error, "The number, user name or password is wrong.");
+  assert.equal((await post("/api/language", { lang: "si" })).status, 404);
+  const signed = await post("/api/signup", { name: "Si Family", town: "Galle", age: 12, phone: "0770000009", password: "kite-4242" }, "lang=si");
+  assert.equal(signed.status, 200);
+  const db = new DatabaseSync(path.join(dir, "site.db"));
+  db.exec("UPDATE families SET lang = 'si'"); // as chosen before
+  db.close();
+  const again = await post("/api/login", { user: "0770000009", password: "kite-4242" });
+  assert.ok(!cookies(again).some((c) => c.startsWith("lang=")));
+  const sir = cookies(await post("/api/login", { user: "sir", password: "a-long-password" })).find((c) => c.startsWith("teacher="));
+  assert.deepEqual((await (await get("/api/admin/students", sir)).json()).students.map((x) => x.lang), ["en"], "WhatsApp messages are in English");
+  assert.equal((await (await get("/api/admin/report?student=1", sir)).json()).lang, "en");
 });
 
 test("language: dates, times and the WhatsApp report are right in both", () => {
@@ -200,7 +234,8 @@ test("phone app: only the no-internet page is kept, and a new version is noticed
   for (const p of ["/api/me", "/api/marks", "/api/homework?id=1", "/api/report", "/api/join?grade=8", "/api/card", "/details.js"]) assert.equal((await get(p)).headers.get("cache-control"), "no-store", p);
 
   const page = await (await get("/offline.html")).text();
-  assert.match(page, /<h1>No internet<\/h1>[\s\S]*<section lang="si">[\s\S]*<h1>Internet නැහැ<\/h1>/);
+  assert.match(page, /<h1>No internet<\/h1>/);
+  assert.match(await (await get("/offline.html", "", two.base)).text(), /<h1>No internet<\/h1>[\s\S]*<section lang="si">[\s\S]*<h1>Internet නැහැ<\/h1>/);
   assert.doesNotMatch(page, /<script|<link|src=/, "it needs no other file");
 });
 
@@ -233,7 +268,7 @@ test("menu: every page has the same one, in the right order, and each link has a
   for (const id of ["classes", "results", "tutes", "contact", ...[6, 7, 8, 9, 10, 11].map((g) => `grade-${g}`)]) assert.ok(read("index.html").includes(` id="${id}"`), `/#${id}`);
   for (const p of ["/grade-5.html", "/grade-12.html", "/grade-06.html"]) assert.equal((await get(p)).status, 404, p);
   assert.equal((await get("/grade.html")).headers.get("location"), "/courses.html");
-  assert.match(await (await get("/grade-8.html", "lang=si")).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
+  assert.match(await (await get("/grade-8.html", "lang=si", two.base)).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
 });
 
 test("pictures: one file has a maths tool for every grade, and every page that shows one loads it", async () => {

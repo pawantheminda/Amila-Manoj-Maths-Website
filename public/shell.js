@@ -14,6 +14,7 @@ const Shell = (() => {
     messages: "M3 5 H21 V19 H3 Z M3 6 L12 13 L21 6",
     assistants: "M10 11 A3.5 3.5 0 1 0 10 4 A3.5 3.5 0 0 0 10 11 Z M3 20 C3 12.5 17 12.5 17 20 M19 6 V12 M16 9 H22",
     settings: "M3 7 H13 M19 7 H21 M3 17 H5 M11 17 H21 M16 10 A3 3 0 1 0 16 4 A3 3 0 0 0 16 10 Z M8 20 A3 3 0 1 0 8 14 A3 3 0 0 0 8 20 Z",
+    profile: "M12 11 A4 4 0 1 0 12 3 A4 4 0 0 0 12 11 Z M4 21 C4 12.5 20 12.5 20 21",
     web: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M3 12 H21 M12 3 C7 8 7 16 12 21 M12 3 C17 8 17 16 12 21",
     more: "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01"
   };
@@ -21,6 +22,16 @@ const Shell = (() => {
   const button = (text, click, cls) => { const b = make("button", text, cls); b.type = "button"; b.onclick = click; return b; };
   const drawn = (html) => { const box = document.createElement("template"); box.innerHTML = html; return box.content.firstElementChild; }; // only for the drawings above, never for typed text
   const face = (grade, cls) => drawn(Tools.svg(grade, cls)); // the maths tool of a grade, from tools.js. Without a grade it is the pi sign
+  // A student's photo in a circle, or the maths tool of the grade when there is none or it does not load
+  const portrait = (src, grade) => {
+    if (!src) return face(grade);
+    const img = make("img", "", "portrait");
+    img.alt = "";
+    img.loading = "lazy";
+    img.onerror = () => img.replaceWith(face(grade));
+    img.src = src;
+    return img;
+  };
   const icon = (name) => drawn(`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${ICONS[name]}"/></svg>`);
   const { colour } = Tools;
 
@@ -63,5 +74,5 @@ const Shell = (() => {
   };
   document.addEventListener("click", (e) => { for (const d of document.querySelectorAll(".dots[open]")) if (!d.contains(e.target)) d.open = false; });
   document.addEventListener("keydown", (e) => { const open = e.key === "Escape" && document.querySelector(".dots[open]"); if (open) { open.open = false; open.firstElementChild.focus(); } });
-  return { make, button, face, icon, colour, box, ask, more };
+  return { make, button, face, portrait, icon, colour, box, ask, more };
 })();
