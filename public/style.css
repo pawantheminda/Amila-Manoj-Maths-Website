@@ -52,30 +52,35 @@ nav path { fill: none; stroke: currentColor; stroke-width: 2; }
 .pill { display: inline-block; margin-bottom: 24px; background: #E4E0FF; color: var(--blue); font-weight: 500; padding: 7px 20px; border-radius: 22px; }
 .facts b { display: block; font-weight: 600; }
 .facts span { color: var(--soft); }
-.friends { display: block; width: 100%; max-width: 600px; margin: 0 auto; }
+.friends { display: block; width: 100%; max-width: 600px; margin: 0 auto; overflow: visible; }
 
 @media (min-width: 1041px) { .hero .split { grid-template-columns: 1.2fr 1fr; gap: 40px; } }
 
 /* Class cards */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 32px; margin-top: 40px; }
-.card { background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); }
+.card { position: relative; display: flex; flex-direction: column; background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); }
 .card:target { outline: 4px solid var(--c); outline-offset: 4px; }
 .banner { display: flex; align-items: center; justify-content: space-between; min-height: 196px; padding: 0 8px 0 26px; color: #fff; background: linear-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px) 0 0 / 28px 28px, var(--c); }
 .banner svg { width: 176px; flex: none; }
 .grade { font-size: 24px; line-height: 1; font-weight: 600; }
 .grade b { display: block; margin-top: 4px; font-size: 92px; font-weight: 700; letter-spacing: -0.04em; }
-.body { transition: transform 0.6s ease; }
-.card:hover .body { transform: rotate(var(--turn)); }
-.info { padding: 22px 26px 24px; }
+.info { flex: 1; display: flex; flex-direction: column; padding: 22px 26px 24px; }
 .info h3 { font-size: 23px; }
 .info p { color: var(--soft); }
 .info .row { margin-top: 18px; }
-.info strong { font-size: 23px; color: var(--c); }
+.info .row:last-child { margin-top: auto; padding-top: 18px; }
+.info strong { font-size: 32px; line-height: 1.2; font-weight: 700; color: var(--c); }
+.info .slot { display: grid; grid-template-columns: 84px 1fr; align-items: baseline; margin-top: 14px; font-size: 18px; line-height: 1.4; color: var(--ink); }
+.slot > * { grid-column: 2; }
+.slot > :first-child { grid-column: 1; font-size: 16px; color: var(--soft); }
+.slot b { font-size: 22px; font-weight: 600; }
 .join { flex: 1; text-align: center; color: var(--c); border: 2px solid var(--c); border-radius: 24px; padding: 8px 20px; font-weight: 600; text-decoration: none; }
 .join:hover { background: var(--c); color: #fff; }
 
-.pay { flex: 1; text-align: center; background: var(--c); color: #fff; border: 2px solid var(--c); border-radius: 24px; padding: 8px 16px; font-weight: 600; text-decoration: none; }
-.pay:hover { color: #fff; filter: brightness(0.88); }
+.pay { flex: 1; text-align: center; background: var(--c); color: #fff; border: 2px solid var(--c); border-radius: 26px; padding: 10px 16px; font-weight: 600; text-decoration: none; }
+/* The Enrol link covers the whole card. A filter or transform on .pay would shrink it back to the button. */
+.pay::after { content: ""; position: absolute; inset: 0; }
+.pay:hover { color: #fff; border-color: transparent; background: linear-gradient(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.12)) border-box, var(--c); }
 
 /* Try one now */
 .quiz { background: #2A2168; color: #fff; }
@@ -198,5 +203,29 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .body, #lines { transition: none; }
+  #lines { transition: none; }
 }
+
+/* Movement on the home page, only for visitors who have not asked for less */
+@media (prefers-reduced-motion: no-preference) {
+  .pop { animation: pop 0.55s ease-out calc(var(--i) * 0.14s) backwards; }
+  .float { animation: float calc(4.2s + var(--i) * 0.35s) ease-in-out calc(0.7s + var(--i) * 0.14s) infinite; }
+  .step { animation: step 0.45s ease-out calc(1.5s + var(--i) * 0.9s) backwards; }
+  .tick { stroke-dasharray: 1; animation: tick 0.4s ease-out 4.1s backwards; }
+  .friends.away *, .friends.unsolved .step, .friends.unsolved .tick { animation-play-state: paused; }
+  .eyes { transition: transform 0.18s ease-out; }
+  .card { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+  .card:focus-within { transform: translateY(-6px); box-shadow: 0 16px 36px rgba(46, 36, 110, 0.18); }
+  .card:focus-within .banner svg { animation: wiggle 0.7s ease-in-out; }
+  .card:active { transform: scale(0.985); }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .card:hover { transform: translateY(-6px); box-shadow: 0 16px 36px rgba(46, 36, 110, 0.18); }
+  .card:hover .banner svg { animation: wiggle 0.7s ease-in-out; }
+  .card:active { transform: scale(0.985); }
+}
+@keyframes pop { from { transform: scale(0); } 70% { transform: scale(1.08); } to { transform: scale(1); } }
+@keyframes float { 50% { transform: translateY(-9px); } }
+@keyframes step { from { opacity: 0; transform: translateY(8px); } }
+@keyframes tick { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes wiggle { 20% { transform: rotate(-8deg); } 45% { transform: rotate(7deg); } 70% { transform: rotate(-4deg); } 88% { transform: rotate(2deg); } }

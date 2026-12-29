@@ -52,14 +52,68 @@ const classTime = (c) => [c.start, c.end].map((v) => {
     put($('[data-facts="students"]'), line([[D.students, "number"]], (n) => `${n} students`));
     put($('[data-facts="passes"]'), line([[D.aPasses, "number"], [D.resultsYear, "year"]], (n, y) => `${n} A passes in ${y} O/L`));
 
+    // The picture starts moving when it is on the screen (on a phone it is lower down) and rests when it is not
+    const friends = $(".friends");
+    friends.classList.add("away", "unsolved");
+    new IntersectionObserver(([seen]) => {
+      if (!seen.isIntersecting) friends.classList.add("away");
+      else if (seen.intersectionRatio >= 0.3) friends.classList.remove("away");
+    }, { threshold: [0, 0.3] }).observe(friends);
+    // The working starts only once its last line can be seen, above the WhatsApp button
+    new IntersectionObserver(([seen], observer) => {
+      if (!seen.isIntersecting) return;
+      friends.classList.remove("unsolved");
+      observer.disconnect();
+    }, { rootMargin: "0px 0px -80px 0px" }).observe([...all(".friends .step")].pop());
+
+    // The shapes look towards the mouse
+    const still = matchMedia("(prefers-reduced-motion: reduce)");
+    const eyes = [...all(".friends .eyes")].map((el) => {
+      const pupil = el.firstElementChild, white = el.previousElementSibling.previousElementSibling;
+      const from = (name) => pupil.getAttribute(name) - white.getAttribute(name);
+      return { el, x: from("cx"), y: from("cy") };
+    });
+    const rest = () => { for (const { el } of eyes) el.style.transform = ""; };
+    let mouse = null;
+    const look = () => {
+      const { x, y } = mouse;
+      mouse = null;
+      if (still.matches || friends.classList.contains("away")) return;
+      const boxes = eyes.map(({ el }) => el.parentNode.getBoundingClientRect());
+      eyes.forEach((eye, i) => {
+        const dx = x - boxes[i].x - boxes[i].width / 2, dy = y - boxes[i].y - boxes[i].height / 2;
+        const reach = 4.5 / Math.max(60, Math.hypot(dx, dy));
+        eye.el.style.transform = `translate(${dx * reach - eye.x}px, ${dy * reach - eye.y}px)`;
+      });
+    };
+    document.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      if (!mouse) requestAnimationFrame(look);
+      mouse = { x: e.clientX, y: e.clientY };
+    });
+    document.documentElement.addEventListener("pointerleave", rest);
+    still.addEventListener("change", rest);
+
     // Class cards
+    // Label on the left, then the day in bold with the time (and place) under it
+    const slot = (el, label, parts, otherwise) => {
+      const filled = line(parts, (...values) => values);
+      if (!filled) return put(el, otherwise);
+      el.classList.add("slot");
+      el.replaceChildren(...[label, ...filled].flatMap((text, i) => {
+        const part = document.createElement(i === 1 ? "b" : "span");
+        part.textContent = text;
+        return [part, " "];
+      }));
+    };
     for (const el of all("[data-when]")) {
       const c = D.classes[el.dataset.when];
-      el.textContent = line([[c.day, "day"], [classTime(c), "time"]], (d, t) => `Online: ${d}, ${t}`) || "Ask on WhatsApp for the class time";
+      slot(el, "Online:", [[c.day, "day"], [classTime(c), "time"]], "Ask on WhatsApp for the class time");
     }
     for (const el of all("[data-hall]")) {
       const c = D.classes[el.dataset.hall];
-      put(el, c.hall === "none" ? "" : line([[c.hallDay, "day"], [c.hallTime, "time"], [c.hall, "place"]], (d, t, h) => `Physical: ${d}, ${t}, ${h}`));
+      if (c.hall === "none") put(el, "");
+      else slot(el, "Physical:", [[c.hallDay, "day"], [c.hallTime, "time"], [c.hall, "place"]], "");
     }
     for (const el of all("[data-price]")) {
       put(el, line([[D.classes[el.dataset.price].price, "price"]], (p) => `LKR ${p}`));
