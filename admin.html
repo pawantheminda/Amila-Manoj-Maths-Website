@@ -10,129 +10,151 @@
 <link rel="stylesheet" href="/admin.css">
 </head>
 <body class="plain">
-<div class="side">
+<div class="side" id="side">
   <a class="logo" href="/">Amila Manoj <small>Maths classes</small></a>
-  <nav aria-label="Admin menu">
-    <a href="#/home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11 L12 3 L21 11 M5.5 9.5 V20 H18.5 V9.5"></path></svg>Home</a>
-    <a href="#/payments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6 H21 V18 H3 Z M3 10 H21 M6.5 14.5 H11"></path></svg>Payments</a>
-    <a href="#/classes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6 H20 V20 H4 Z M4 10.5 H20 M8 3 V7 M16 3 V7"></path></svg>Classes</a>
-    <a href="#/attendance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M13.5 17 L16 19.5 L20.5 14.5"></path></svg>Attendance</a>
-    <a href="#/homework"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4 H15 V20 H5 Z M8 8.5 H12 M8 12 H12 M18 5 H21 V16 L19.5 19.5 L18 16 Z"></path></svg>Homework</a>
-    <a href="#/questions"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4 H21 V17 H12 L7 21 V17 H3 Z M9.5 8.8 C9.5 6 14.5 6 14.5 8.8 C14.5 10.6 12 10.4 12 12 M12 14.2 V14.4"></path></svg>Questions</a>
-    <a href="#/quizzes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3 H19 V21 H5 Z M8.5 8.5 L10 10 L12.5 7 M15 9 H16 M8.5 15 L10 16.5 L12.5 13.5 M15 15.5 H16"></path></svg>Quizzes</a>
-    <a href="#/marks"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20 H21 M6 20 V12 M11 20 V5 M16 20 V9"></path></svg>Marks</a>
-    <a href="#/papers"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3 H14 L19 8 V21 H5 Z M14 3 V8 H19 M12 11 V17 M9.5 14.8 L12 17.3 L14.5 14.8"></path></svg>Papers</a>
-    <a href="#/students"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 11 A3.5 3.5 0 1 0 9 4 A3.5 3.5 0 0 0 9 11 Z M2.5 20 C2.5 12.5 15.5 12.5 15.5 20 M15.5 4.5 A3.5 3.5 0 0 1 15.5 11 M18 14.5 C20.5 15.5 21.5 17.5 21.5 20"></path></svg>Students</a>
-    <a href="#/settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7 H13 M19 7 H21 M3 17 H5 M11 17 H21 M16 10 A3 3 0 1 0 16 4 A3 3 0 0 0 16 10 Z M8 20 A3 3 0 1 0 8 14 A3 3 0 0 0 8 20 Z"></path></svg>Settings</a>
-  </nav>
-  <div class="out"><button id="log-out" type="button">Log out</button><span id="log-out-problem" role="alert"></span></div>
+  <nav id="menu" aria-label="Admin menu"></nav>
+  <div class="out"><button class="leave" id="log-out" type="button">Log out</button></div>
 </div>
 <main class="admin">
-  <section data-page="home" hidden>
-    <h1 tabindex="-1" id="hello">Hello, sir</h1>
-    <h2>To do</h2>
-    <ul class="rows" id="todo"></ul>
-    <div data-can="classes">
-    <h2>Next classes</h2>
-    <ul class="rows" id="next"></ul>
-    <h2>Notices</h2>
-    <p>Students see a notice at the top of their page until the end of the last day.</p>
-    <form id="notice" class="edit box" novalidate></form>
-    <ul class="rows" id="notices"></ul>
-    </div>
-  </section>
+  <!-- Every screen is one section. Its address is #/ and the name in data-page. The list of screens is SCREENS in admin.js. -->
+  <nav class="tabs screen" id="tabs" aria-label="In this part"></nav>
+  <a class="back screen" id="back" hidden></a>
 
-  <section data-page="payments" hidden>
-    <div class="top"><h1 tabindex="-1">Payments</h1><a class="get" href="/api/admin/payments.csv" download>Download payments (CSV)</a></div>
-    <div class="filters">
-      <label>Month <select id="month"></select></label>
-      <label>Grade <select id="grade"><option value="">All grades</option></select></label>
-      <label>Show <select id="status"><option value="">Paid and to check</option><option value="review">Slips to check</option><option value="paid">Paid</option><option value="other">Not finished, refused or cancelled</option></select></label>
-    </div>
-    <p class="sum" id="sum" aria-live="polite"></p>
-    <ul class="rows" id="list"></ul>
-    <h2 id="at-cash">Cash</h2>
-    <p>For money given by hand. It counts as paid everywhere. A mistake can be cancelled with a reason, and stays in the list.</p>
-    <form id="cash" class="edit box" novalidate></form>
-    <h2 id="at-unpaid">Not paid this month</h2>
-    <p>The WhatsApp button opens a chat with the reminder already written. Nothing is sent until you press send there.</p>
-    <div class="filters"><label>Grade <select id="unpaid-grade"></select></label></div>
-    <p class="sum" id="unpaid-sum" aria-live="polite"></p>
-    <ul class="rows" id="unpaid"></ul>
+  <section data-page="today" hidden>
+    <div class="hi"><span id="hello-face"></span><div><h1 tabindex="-1" id="hello">Hello, sir</h1><p id="hello-day"></p></div></div>
+    <p class="note" id="no-parts" hidden>Sir has not turned anything on for you yet. Ask sir to do it under Assistants, then refresh this page.</p>
+    <details class="plate setup" id="setup" hidden><summary><b>Finish setting up</b> <span id="setup-left"></span></summary><div id="setup-list"></div></details>
+    <div data-can="classes"><h2>Classes today</h2><div class="today-cards" id="today-classes"></div></div>
+    <div id="waiting-part"><h2>Waiting for you</h2><ul class="rows" id="waiting-list"></ul></div>
+    <div data-can="payments"><h2 id="money-title">This month</h2><div class="money" id="money"></div></div>
+    <div data-can="classes"><h2>Coming next</h2><ul class="rows" id="coming-next"></ul></div>
   </section>
 
   <section data-page="classes" hidden>
-    <h1 tabindex="-1">Classes</h1>
-    <p class="jump"><a href="#/classes/change">Cancel or move a class</a><a href="#/classes/details">Class details</a><a href="#/classes/zoom">Zoom links</a><a href="#/classes/files">Recordings and tutes</a></p>
-    <h2 id="at-change">Cancel or move a class</h2>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Class times</h1><a class="yes" href="#/classes/change">Cancel or move a class</a></div>
+      <p>The home page, countdowns, Zoom buttons and payments all use these.</p>
+      <div class="cards" id="class-cards"></div>
+    </div>
+    <div data-view="edit" hidden>
+      <h1 tabindex="-1" id="class-title">Grade</h1>
+      <form id="class-form" class="edit plate" novalidate data-keep></form>
+    </div>
+  </section>
+
+  <section data-page="classes/change" hidden>
+    <h1 tabindex="-1">Cancel or move a class</h1>
     <p>This changes one date only. The countdown and the Zoom button follow it, and the next week goes back to normal.</p>
-    <form id="change" class="edit box" novalidate></form>
+    <form id="change" class="edit plate" novalidate data-keep></form>
+    <h2>Changes now</h2>
     <ul class="rows" id="changes"></ul>
-    <h2 id="at-details">Class details</h2>
-    <p>The home page, countdowns, Zoom buttons and payments all use these. A new price does not change payments already made.</p>
-    <div id="class-details" class="box"></div>
-    <h2 id="at-zoom">Zoom links</h2>
-    <p>Students see a link only when their class opens, a few minutes before it starts.</p>
-    <ul class="rows" id="links"></ul>
-    <h2 id="at-files">Recordings and tutes</h2>
-    <p>Only students enrolled in that grade can open these. Anyone who has a YouTube or Drive link can still share it, so a PDF is safer for tutes.</p>
-    <form id="material" class="edit box" novalidate></form>
-    <div class="filters"><label>Show <select id="material-grade"><option value="">All grades</option></select></label></div>
-    <ul class="rows" id="materials"></ul>
+  </section>
+
+  <section data-page="classes/files" hidden>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Recordings and tutes</h1><a class="yes" href="#/classes/files/new">Add recording or tute</a></div>
+      <p>Only students enrolled in that grade can open these.</p>
+      <div class="filters"><label>Grade <select id="material-grade"><option value="">All grades</option></select></label></div>
+      <ul class="rows" id="materials"></ul>
+    </div>
+    <div data-view="new" hidden>
+      <h1 tabindex="-1">Add a recording or tute</h1>
+      <p>Anyone who has a YouTube or Drive link can still share it, so a PDF is safer for tutes.</p>
+      <form id="material" class="edit plate" novalidate data-keep></form>
+    </div>
   </section>
 
   <section data-page="attendance" hidden>
-    <div class="screen">
-    <h1 tabindex="-1">Attendance</h1>
-    <p class="jump"><a href="#/attendance/hall">Physical class</a><a href="#/attendance/online">Online class</a><a href="#/attendance/cards">QR cards</a></p>
-    <h2 id="at-hall">Physical class</h2>
-    <p>Pick the grade and date and press Start scanning. Then scan each card with the phone's camera, or tick the names here.</p>
+    <div class="top"><h1 tabindex="-1">Attendance</h1><button class="yes" id="hall-scan" type="button">Start scanning</button></div>
+    <p>For a physical class. Pick the grade and date and press Start scanning. Then scan each card with the phone's camera, or tick the names here.</p>
+    <p class="note" id="hall-said" role="status"></p>
     <div class="filters">
       <label>Grade <select id="hall-grade"></select></label>
       <label>Date <input id="hall-date" type="date"></label>
       <label>Earlier classes <select id="hall-dates"></select></label>
     </div>
-    <div class="acts"><button class="yes" id="hall-scan" type="button">Start scanning</button><button id="hall-refresh" type="button">Refresh the names</button></div>
-    <p class="after" id="hall-said" role="status"></p>
-    <p class="sum" id="hall-sum" aria-live="polite"></p>
+    <div class="sum-line"><p class="sum" id="hall-sum" aria-live="polite"></p><button id="hall-refresh" type="button">Refresh the names</button></div>
     <ul class="rows" id="hall"></ul>
-    <h2 id="at-online">Online class</h2>
+  </section>
+
+  <section data-page="attendance/online" hidden>
+    <h1 tabindex="-1">Online attendance</h1>
     <p>A student is marked when they press the Zoom button. It does not show how long they stayed.</p>
-    <div class="filters">
-      <label>Grade <select id="attend-grade"></select></label>
-      <label>Class <select id="attend-date"></select></label>
-    </div>
+    <div class="filters"><label>Grade <select id="attend-grade"></select></label><label>Class <select id="attend-date"></select></label></div>
     <p class="sum" id="attend-sum" aria-live="polite"></p>
     <ul class="rows" id="attend"></ul>
-    <h2 id="at-cards">QR cards</h2>
-    <p>Print a card for each student. The code is random and has no name or number in it. If a card is lost, make a new one and the old one stops working.</p>
-    <div class="filters"><label>Grade <select id="cards-grade"></select></label></div>
-    <div class="acts"><button id="cards-show" type="button">Show the cards</button><button class="yes" id="cards-print" type="button" hidden>Print the cards</button></div>
-    <p class="note after" id="cards-local" hidden>These cards have the address of this computer, so a phone cannot open them. Put the site online and write its address after SITE_URL in .env before you print.</p>
-    <p class="sum after" id="cards-sum" aria-live="polite"></p>
+  </section>
+
+  <section data-page="attendance/cards" hidden>
+    <div class="screen">
+      <div class="top"><h1 tabindex="-1">QR cards</h1><button class="yes" id="cards-print" type="button" hidden>Print the cards</button></div>
+      <p>One card for each student. The code is random and has no name or number in it. If a card is lost, make a new one and the old one stops working.</p>
+      <p class="note" id="cards-local" hidden>These cards have the address of this computer, so a phone cannot open them. Put the site online and write its address after SITE_URL in .env before you print.</p>
+      <div class="filters"><label>Grade <select id="cards-grade"></select></label></div>
+      <p class="sum" id="cards-sum" aria-live="polite"></p>
     </div>
     <div id="cards"></div>
   </section>
 
+  <section data-page="students" hidden>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Students</h1><span data-dots="More about students"><a href="/api/admin/students.csv" download>Download the list (CSV)</a></span></div>
+      <div class="filters">
+        <label>Grade <select id="in-grade"><option value="">All students</option><option value="none">Not enrolled</option></select></label>
+        <label>Fees for <select id="fee-month"></select></label>
+        <label>Show <select id="fee-state"><option value="">Everyone</option><option value="none">Not paid</option><option value="review">Waiting</option><option value="paid">Paid</option></select></label>
+      </div>
+      <p class="sum" id="count" aria-live="polite"></p>
+      <ul class="rows" id="students"></ul>
+    </div>
+    <div data-view="edit" hidden>
+      <h1 tabindex="-1" id="student-title">Student</h1>
+      <form id="student-form" class="edit plate" novalidate data-keep></form>
+    </div>
+  </section>
+
+  <section data-page="payments" hidden>
+    <div class="top"><h1 tabindex="-1">Payments</h1><a class="yes" href="#/payments/cash">Record cash payment</a><span data-dots="More about payments"><a href="/api/admin/payments.csv" download>Download payments (CSV)</a></span></div>
+    <div class="filters">
+      <label>Month <select id="month"></select></label><label>Grade <select id="grade"><option value="">All grades</option></select></label>
+      <label>Show <select id="status"><option value="">Paid and waiting</option><option value="review">Waiting, slips to check</option><option value="paid">Paid</option><option value="other">Not finished, refused or cancelled</option></select></label>
+    </div>
+    <p class="sum" id="sum" aria-live="polite"></p>
+    <ul class="rows" id="list"></ul>
+  </section>
+
+  <section data-page="payments/unpaid" hidden>
+    <h1 tabindex="-1">Not paid</h1>
+    <p>WhatsApp opens with the reminder already written. Nothing is sent until you press send there.</p>
+    <div class="filters"><label>Month <select id="unpaid-month"></select></label><label>Grade <select id="unpaid-grade"><option value="">All grades</option></select></label></div>
+    <p class="sum" id="unpaid-sum" aria-live="polite"></p>
+    <ul class="rows" id="unpaid"></ul>
+  </section>
+
+  <section data-page="payments/cash" hidden>
+    <h1 tabindex="-1">Record cash payment</h1>
+    <p>For money given by hand. It counts as paid everywhere. A mistake can be cancelled with a reason, and stays in the list.</p>
+    <form id="cash" class="edit plate" novalidate data-keep></form>
+  </section>
+
   <section data-page="homework" hidden>
-    <div id="work-lists">
-      <div class="top"><h1 tabindex="-1">Homework</h1><button class="yes" id="work-new" type="button">New homework</button></div>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Homework</h1><a class="yes" href="#/homework/new">New homework</a></div>
       <p>Students of the grade send photos or a PDF until the due time.</p>
       <div class="filters"><label>Grade <select id="work-grade"><option value="">All grades</option></select></label></div>
       <ul class="rows" id="works"></ul>
     </div>
-    <div id="work-edit" hidden>
-      <div class="top"><h2 id="work-edit-title" tabindex="-1">New homework</h2><button class="work-back" type="button">Close</button></div>
-      <form id="work-form" class="edit box" novalidate></form>
+    <div data-view="edit" hidden>
+      <h1 id="work-edit-title" tabindex="-1">New homework</h1>
+      <form id="work-form" class="edit plate" novalidate data-keep></form>
     </div>
-    <div id="work-students" hidden>
-      <div class="top"><h2 id="work-title" tabindex="-1">Homework</h2><button class="work-back" type="button">Close</button></div>
+    <div data-view="students" hidden>
+      <div class="top"><h1 id="work-title" tabindex="-1">Homework</h1><a class="yes" id="work-start">Start marking</a></div>
       <p id="work-facts"></p>
-      <p class="after"><button class="yes" id="work-start" type="button">Start marking</button></p>
       <ul class="rows" id="handins"></ul>
     </div>
-    <div id="work-mark" hidden>
-      <div class="top"><h2 id="mark-name" tabindex="-1">Student</h2><button id="mark-back" type="button">Back to the list</button></div>
+    <div data-view="mark" hidden>
+      <h1 id="mark-name" tabindex="-1">Student</h1>
       <p id="mark-facts"></p>
       <div class="marking">
         <div class="viewer">
@@ -140,131 +162,177 @@
           <div id="stage" tabindex="0" aria-label="The photo. Scroll or drag to move it."><div><img id="photo" alt="" draggable="false"></div></div>
           <p id="mark-pdf" hidden></p>
         </div>
-        <form id="mark-form" class="edit box" novalidate>
+        <form id="mark-form" class="edit plate" data-keep novalidate>
           <label><span id="mark-label">Mark</span> <input name="mark" type="text" inputmode="decimal" maxlength="7" autocomplete="off"></label>
           <label>Comment, the student sees it <textarea name="comment" maxlength="1000"></textarea></label>
-          <div class="acts"><button class="yes" id="mark-next" type="submit">Save and next</button><button id="mark-save" type="button">Save</button></div>
-          <p id="mark-said" role="status"></p>
           <div class="acts"><button id="student-before" type="button">Previous student</button><button id="student-after" type="button">Next student</button></div>
+          <div class="acts save-bar"><button class="yes" id="mark-next" type="submit">Save and next</button><button id="mark-save" type="button">Save</button><span id="mark-said" role="status"></span></div>
         </form>
       </div>
     </div>
   </section>
 
   <section data-page="questions" hidden>
-    <h1 tabindex="-1">Questions</h1>
-    <p>Only you and the student's family see a question, until you share it with the grade.</p>
-    <div class="filters">
-      <label>Grade <select id="ask-grade"><option value="">All grades</option></select></label>
-      <label>Show <select id="ask-show"><option value="new">New</option><option value="answered">Answered</option><option value="">All</option></select></label>
+    <div data-view="list">
+      <h1 tabindex="-1">Questions</h1>
+      <p>Only you and the student's family see a question, until you share it with the grade.</p>
+      <div class="filters">
+        <label>Grade <select id="ask-grade"><option value="">All grades</option></select></label>
+        <label>Show <select id="ask-show"><option value="new">New</option><option value="answered">Answered</option><option value="">All</option></select></label>
+      </div>
+      <p class="sum" id="ask-sum" aria-live="polite"></p>
+      <ul class="rows" id="asks"></ul>
     </div>
-    <p class="sum" id="ask-sum" aria-live="polite"></p>
-    <ul class="rows" id="asks"></ul>
+    <div data-view="answer" hidden>
+      <h1 id="ask-title" tabindex="-1">Answer</h1>
+      <div class="plate edit"><div class="talk" id="ask-one"></div><div id="ask-form" data-keep></div></div>
+    </div>
   </section>
 
   <section data-page="quizzes" hidden>
-    <div id="quiz-lists">
-      <div class="top"><h1 tabindex="-1">Quizzes</h1><button class="yes" id="quiz-new" type="button">New quiz</button></div>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Quizzes</h1><a class="yes" href="#/quizzes/new">New quiz</a></div>
       <p>Students get one try. Marks show when they finish. Correct answers show after the quiz closes.</p>
       <div class="filters"><label>Grade <select id="quiz-grade"><option value="">All grades</option></select></label></div>
       <ul class="rows" id="quizzes"></ul>
     </div>
-    <form id="quiz-edit" novalidate hidden>
-      <div class="top"><h2 id="quiz-edit-title" tabindex="-1">New quiz</h2><button class="quiz-back" type="button">Close</button></div>
+    <form data-view="edit" id="quiz-edit" novalidate hidden data-keep>
+      <div class="top"><h1 id="quiz-edit-title" tabindex="-1">New quiz</h1><button id="quiz-look" type="button">Preview</button></div>
       <p class="note" id="quiz-locked" hidden>A student has started this quiz. Now you can change only the title, and close it later.</p>
-      <div class="edit box" id="quiz-about"></div>
+      <div class="edit plate" id="quiz-about"></div>
       <div id="maths-keys" role="toolbar" aria-label="Maths signs"></div>
       <p id="maths-help">Tap a box, then a sign. You can also type 3/4, x^2, sqrt(50), 90 deg and pi.</p>
       <div id="quiz-questions"></div>
       <p class="after"><button id="quiz-add" type="button">Add question</button></p>
-      <div class="acts after"><button class="yes" id="quiz-save" type="submit">Save draft</button><button id="quiz-look" type="button">Preview</button><button id="quiz-publish" type="button">Save and publish</button><span id="quiz-said" role="status"></span></div>
+      <div class="acts save-bar"><button id="quiz-publish" class="yes" type="button">Save and publish</button><button id="quiz-save" type="submit">Save draft</button><span id="quiz-said" role="status"></span></div>
     </form>
-    <div id="quiz-view" hidden>
-      <div class="top"><h2 id="quiz-view-title" tabindex="-1">Preview</h2><button id="quiz-view-back" type="button">Close preview</button></div>
-      <p>This is what students see. The correct answers and explanations are at the bottom.</p>
-      <div id="quiz-paper"></div>
-    </div>
   </section>
 
   <section data-page="marks" hidden>
-    <div class="top"><h1 tabindex="-1">Marks</h1><a class="get" id="marks-csv" href="/api/admin/marks.csv?grade=6" download>Download marks (CSV)</a></div>
-    <p>Quiz and homework marks come by themselves. Add the marks of a paper test here.</p>
-    <div class="filters"><label>Grade <select id="marks-grade"></select></label></div>
-    <p class="after"><button class="yes" id="paper-new" type="button">Add a paper test</button></p>
-    <div id="sheet" hidden></div>
-    <ul class="rows" id="tests"></ul>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Marks</h1><a class="yes" id="paper-new">Add a paper test</a><span data-dots="More about marks"><a id="marks-csv" href="/api/admin/marks.csv?grade=6" download>Download marks of this grade (CSV)</a></span></div>
+      <p>Quiz and homework marks come by themselves. Add the marks of a paper test here.</p>
+      <div class="filters"><label>Grade <select id="marks-grade"></select></label></div>
+      <ul class="rows" id="tests"></ul>
+    </div>
+    <div data-view="sheet" id="sheet" hidden></div>
   </section>
 
   <section data-page="papers" hidden>
-    <div id="past-lists">
-      <div class="top"><h1 tabindex="-1">Papers</h1><button class="yes" id="past-new" type="button">New paper</button></div>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Papers</h1><a class="yes" href="#/papers/new">New paper</a></div>
       <p>Past papers for students to download. Anyone who has a link can still share it, so use a PDF for papers that are only for enrolled students.</p>
       <div class="filters"><label>Grade <select id="past-grade"><option value="">All grades</option></select></label></div>
       <ul class="rows" id="pasts"></ul>
     </div>
-    <div id="past-edit" hidden>
-      <div class="top"><h2 id="past-title" tabindex="-1">New paper</h2><button id="past-back" type="button">Close</button></div>
-      <form id="past-form" class="edit box" novalidate></form>
+    <div data-view="edit" hidden>
+      <h1 id="past-title" tabindex="-1">New paper</h1>
+      <form id="past-form" class="edit plate" novalidate data-keep></form>
     </div>
   </section>
 
-  <section data-page="students" hidden>
-    <div id="student-lists">
-    <div class="top"><h1 tabindex="-1">Students</h1><a class="get" href="/api/admin/students.csv" download>Download students (CSV)</a></div>
-    <div class="filters">
-      <label>Find <input id="find" type="search" placeholder="Name, town or number"></label>
-      <label>Grade <select id="in-grade"><option value="">All students</option><option value="none">Not enrolled</option></select></label>
+  <section data-page="messages" hidden>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Notices</h1><a class="yes" href="#/messages/new">New notice</a></div>
+      <p>Students see a notice at the top of their page until the end of the last day.</p>
+      <ul class="rows" id="notices"></ul>
     </div>
-    <p class="sum" id="count" aria-live="polite"></p>
-    <ul class="rows" id="students"></ul>
+    <div data-view="new" hidden>
+      <h1 tabindex="-1">New notice</h1>
+      <form id="notice" class="edit plate" novalidate data-keep></form>
     </div>
-    <div id="student-report" hidden>
-      <div class="top screen"><h2 id="report-title" tabindex="-1">Monthly report</h2><button id="report-back" type="button">Close</button></div>
-      <div class="filters screen"><label>Month <select id="report-month"></select></label></div>
-      <form id="report-form" class="edit box screen" novalidate></form>
-      <div class="acts after screen"><button id="report-print" type="button">Print or save as PDF</button><span id="report-chat"></span></div>
+  </section>
+
+  <section data-page="reports" hidden>
+    <div data-view="list">
+      <h1 tabindex="-1">Monthly reports</h1>
+      <p>Pick a student to write a comment, print the report or send it on WhatsApp.</p>
+      <div class="filters"><label>Grade <select id="report-grade"><option value="">All students</option></select></label></div>
+      <ul class="rows" id="report-students"></ul>
+    </div>
+    <div data-view="one" id="student-report" hidden>
+      <div class="top screen"><h1 id="report-title" tabindex="-1">Monthly report</h1><span id="report-chat"></span><button id="report-print" type="button">Print or save as PDF</button></div>
       <p class="screen">WhatsApp opens with a short summary already written. Nothing is sent until you press send there.</p>
+      <div class="filters screen"><label>Month <select id="report-month"></select></label></div>
+      <form id="report-form" class="edit plate screen" novalidate data-keep></form>
       <div id="report"></div>
     </div>
   </section>
 
-  <section data-page="settings" hidden>
-    <h1 tabindex="-1">Settings</h1>
-    <h2>Contact and bank</h2>
-    <form id="contact" class="edit box" novalidate></form>
-    <h2>Enrolment fee</h2>
-    <p>With the enrolment fee on, a new student pays it once, by card or bank slip, before the first enrolment. Creating an account stays free. Students already in a class do not pay it.</p>
-    <form id="settings" class="edit box" novalidate></form>
-    <h2>Login details</h2>
-    <p>Changes the user name and password for this page. All other devices are logged out. This one stays logged in.</p>
-    <form id="login-details" class="edit box" novalidate></form>
-    <h2 id="at-assistants">Assistants</h2>
-    <p>Up to 5 people who help you. Each logs in on the Login page with their own user name and password, and sees only what you tick. They can never open Students or Settings, change prices, or delete a student. Turning one off logs them out at once.</p>
-    <ul class="rows" id="assistants"></ul>
-    <div class="box" id="assistant-new"></div>
-    <h2 id="at-records">Who recorded what</h2>
+  <section data-page="assistants" hidden>
+    <div data-view="list">
+      <div class="top"><h1 tabindex="-1">Assistants</h1><a class="yes" id="assistant-add" href="#/assistants/new">Add assistant</a></div>
+      <p>Up to 5 people who help you. Each logs in on the Login page with their own user name and password, and sees only what you turn on. They can never open Students or Settings, change prices, or delete a student.</p>
+      <ul class="people-cards" id="assistants"></ul>
+    </div>
+    <div data-view="edit" hidden>
+      <h1 id="assistant-title" tabindex="-1">Add assistant</h1>
+      <form id="assistant-form" class="edit plate" novalidate data-keep></form>
+    </div>
+  </section>
+
+  <section data-page="assistants/records" hidden>
+    <h1 tabindex="-1">Who recorded what</h1>
     <p>The last 200 payments, marks and attendance recorded by you and your assistants.</p>
     <div class="filters"><label>Show <select id="record-kind"><option value="">Everything</option><option value="payment">Payments</option><option value="marks">Marks</option><option value="attendance">Attendance</option></select></label></div>
     <ul class="rows" id="records"></ul>
-    <h2>Backup</h2>
-    <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private. Bank slip photos, PDF files, quiz pictures, homework photos and question photos are not in it. Copy the <b>data</b> folder to keep those too.</p>
-    <p class="after"><a class="get" href="/api/admin/backup" download>Download backup</a></p>
+  </section>
+
+  <section data-page="settings/rules" hidden>
+    <h1 tabindex="-1">Class rules and fees</h1>
+    <p>With the enrolment fee on, a new student pays it once, by card or bank slip, before the first enrolment. Creating an account stays free. Students already in a class do not pay it.</p>
+    <form id="settings" class="edit plate" novalidate data-keep></form>
+    <h2>Monthly fees</h2>
+    <p>A new price does not change payments already made.</p>
+    <ul class="rows" id="fees"></ul>
+  </section>
+
+  <section data-page="settings/contact" hidden>
+    <h1 tabindex="-1">Contact details</h1>
+    <p>Students see these on the website. Leave one empty to hide it.</p>
+    <form id="contact" class="edit plate" novalidate data-keep></form>
+  </section>
+
+  <section data-page="settings/bank" hidden>
+    <h1 tabindex="-1">Bank details</h1>
+    <p>Students see this account when they pay by bank transfer.</p>
+    <form id="bank-form" class="edit plate" novalidate data-keep></form>
+  </section>
+
+  <section data-page="settings/login" hidden>
+    <h1 tabindex="-1">Login details</h1>
+    <p>Changes the user name and password for this page. All other devices are logged out. This one stays logged in.</p>
+    <form id="login-details" class="edit plate" novalidate data-keep></form>
+  </section>
+
+  <section data-page="settings/backup" hidden>
+    <div class="top"><h1 tabindex="-1">Backup</h1><a class="yes" href="/api/admin/backup" download>Download backup</a></div>
+    <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private.</p>
+    <p class="after">Bank slip photos, PDF files, quiz pictures, homework photos and question photos are not in it. Copy the <b>data</b> folder to keep those too.</p>
   </section>
   <footer class="foot"><a href="/privacy.html">Privacy</a></footer>
 </main>
+<div id="told" class="screen" role="status" hidden></div>
 <script src="/api/admin/staff.js"></script>
+<script src="/words.js?all"></script>
+<script src="/language.js"></script>
+<script src="/shell.js"></script>
 <script src="/quiz-tools.js"></script>
 <script src="/photo-tools.js"></script>
 <script src="/report-tools.js"></script>
 <script src="/qr-lib.js"></script>
 <script src="/qr-tools.js"></script>
 <script src="/admin.js"></script>
+<script src="/admin-today.js"></script>
+<script src="/admin-classes.js"></script>
+<script src="/admin-students.js"></script>
+<script src="/admin-payments.js"></script>
 <script src="/admin-tests.js"></script>
 <script src="/admin-work.js"></script>
 <script src="/admin-papers.js"></script>
 <script src="/admin-report.js"></script>
 <script src="/admin-attendance.js"></script>
-<script src="/admin-cash.js"></script>
 <script src="/admin-staff.js"></script>
+<script src="/admin-settings.js"></script>
 </body>
 </html>

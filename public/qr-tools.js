@@ -13,7 +13,7 @@ const QrTools = (() => {
     // Four empty squares on each side, so a camera finds the edge
     svg.setAttribute("viewBox", `0 0 ${n + 8} ${n + 8}`);
     svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", `QR code of ${name}`);
+    svg.setAttribute("aria-label", t("QR code of {name}", { name }));
     svg.setAttribute("shape-rendering", "crispEdges");
     path.setAttribute("d", d);
     svg.append(path);
@@ -21,7 +21,7 @@ const QrTools = (() => {
   };
   const card = ({ name, code, grades }, site) => {
     const box = make("div", "", "qr-card"), words = make("div");
-    words.append(make("small", "Amila Manoj, maths classes"), make("b", name), ...(grades?.length ? [make("span", `Grade ${grades.join(", ")}`)] : []), make("small", "Show this card at the physical class."));
+    words.append(make("small", t("Amila Manoj, maths classes")), make("b", name), ...(grades?.length ? [make("span", t("Grade {n}", { n: grades.join(", ") }))] : []), make("small", t("Show this card at the physical class.")));
     box.append(draw(`${site || location.origin}/checkin.html#${code}`, name), words);
     return box;
   };

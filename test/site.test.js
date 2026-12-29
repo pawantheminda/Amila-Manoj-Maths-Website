@@ -646,10 +646,19 @@ test("downloads: CSV opens safely in Excel, and the backup is a whole database",
   copy.close();
   assert.equal(fs.readdirSync(path.join(dir, "data")).some((f) => f.startsWith("backup")), false, "no copy is left on the server");
 });
-test("admin page: the menu has eleven parts, and each part is there", async () => {
-  const html = await (await get("/admin", auth)).text(), menu = html.match(/<nav[\s\S]*?<\/nav>/)[0];
-  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "attendance", "homework", "questions", "quizzes", "marks", "papers", "students", "settings"]);
-  for (const [, name] of menu.matchAll(/href="#\/(\w+)"/g)) assert.ok(html.includes(`data-page="${name}"`), name);
+test("admin page: every screen in the menu is there once, and has a script that fills it", async () => {
+  const html = await (await get("/admin", auth)).text(), scripts = [...html.matchAll(/<script src="(\/admin[\w-]*\.js)"/g)].map((m) => m[1]);
+  const code = (await Promise.all(scripts.map(async (p) => { const res = await get(p); assert.equal(res.status, 200, p); return res.text(); }))).join("\n");
+  const screens = [...code.split("const SCREENS = [")[1].split("].map(")[0].matchAll(/^    \["([\w/]+)", "([^"]+)"/gm)], ids = screens.map((m) => m[1]);
+  assert.deepEqual([...new Set(screens.map((m) => m[2]))], ["Today", "Classes", "Students", "Payments", "Learning", "Messages and reports", "Assistants", "Settings"]);
+  assert.deepEqual([...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]).sort(), [...ids].sort());
+  for (const id of ids.filter((x) => x !== "settings/backup")) assert.ok(code.includes(`openers.${id} = `) || code.includes(`openers["${id}"] = `), id);
+  // An id that is used twice, or that the script looks for and is not there, breaks a screen
+  const all = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(all).size, all.length);
+  for (const [, id] of code.matchAll(/\$\("#([\w-]+)"\)/g)) assert.ok(all.includes(id), id);
+  // Only sir's words in the list: an assistant's menu is made from these
+  for (const id of ["students", "reports", "assistants", "settings/bank", "settings/login", "settings/backup"]) assert.match(code, new RegExp(`\\["${id}", "[^"]+", "[^"]+", "sir"`), id);
 });
 // Adds a brother or sister and gives back their id
 const sibling = async (s, name, more = {}) => {
@@ -693,7 +702,7 @@ test("family: classes, payments, enrolment fee, attendance and Not paid are sepa
   assert.equal(lastBody.customer.name, "Sep Two");
   assert.deepEqual([(await meAs(s, one)).payments.length, (await meAs(s, two)).payments.length], [1, 0]);
   const owing = (await (await get("/api/admin/unpaid", sir)).json()).grades.find((g) => g.grade === 8).students.filter((x) => x.name.startsWith("Sep"));
-  assert.deepEqual(owing, [{ id: two, name: "Sep Two", phone: `94${s.phone.slice(1)}` }]);
+  assert.deepEqual(owing, [{ id: two, name: "Sep Two", phone: `94${s.phone.slice(1)}`, lang: "en" }]);
   await post("/api/admin/link", { grade: 8, url: "https://zoom.us/j/8" }, sir);
   on("2028-05-12T10:30:00Z"); // a Friday, class time
   assert.equal((await get(`/api/join?grade=8&student=${one}`, s.as)).status, 302);
@@ -1419,6 +1428,31 @@ test("assistants: up to 5, good details only, and turned off at once", async () 
   for (let i = 0; i < 10; i++) await login("Helper3", "guess-guess");
   assert.equal((await login("Helper3", HELPER.password)).status, 429, "guessing is slowed down");
   await close(site);
+});
+test("assistants: a phone number is kept for sir, and can be left out", async () => {
+  const { site, add, all, send, sir } = await staffSite("phones"), phones = async () => (await all()).map((a) => a.phone);
+  assert.equal((await add({ phone: "12" })).status, 400);
+  assert.equal((await add({ phone: "077 123 4567" })).status, 200);
+  assert.deepEqual(await phones(), ["94771234567"]);
+  assert.equal((await add({ id: 1, password: "" })).status, 200);
+  assert.deepEqual(await phones(), ["94771234567"], "not sent, so it stays");
+  assert.equal((await send("/api/admin/assistant", { ...HELPER, id: 1, password: "", phone: "" }, sir)).status, 200);
+  assert.deepEqual(await phones(), [""]);
+  await close(site);
+});
+test("students and Not paid: the fee of the month that was asked", async () => {
+  write({});
+  env.TRUST_PROXY = "1";
+  on("2028-12-10T04:00:00Z");
+  const sir = await sirNow(), s = await join("Fee Month"), id = (await s.me()).student.id;
+  const list = async (month) => { const a = await (await get(`/api/admin/students?month=${month}`, sir)).json(); return [a.month, a.students.find((x) => x.id === id).fees]; };
+  const owes = async (month) => (await (await get(`/api/admin/unpaid?month=${month}`, sir)).json()).grades.find((g) => g.grade === 8).students.some((x) => x.id === id);
+  assert.deepEqual(await list(""), ["2028-12", { 8: "none" }]);
+  assert.deepEqual(await list("2028-11"), ["2028-11", { 8: "" }], "not in the class yet");
+  assert.deepEqual(await list("1999-01"), ["2028-12", { 8: "none" }], "a month that is not in the list");
+  assert.deepEqual([await owes(""), await owes("2028-11"), await owes("2029-01")], [true, false, true]);
+  assert.equal((await post("/api/admin/cash", { student: id, grade: 8, month: "2028-12", amount: "2,000", date: "2028-12-10" }, sir)).status, 200);
+  assert.deepEqual([await list(""), await list("2029-01"), await owes("")], [["2028-12", { 8: "paid" }], ["2029-01", { 8: "none" }], false]);
 });
 test("assistants: only sir changes prices, and contact, bank and settings are not sent", async () => {
   const { site, send, login, read, add } = await staffSite("prices");

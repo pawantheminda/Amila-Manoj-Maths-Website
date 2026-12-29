@@ -3,12 +3,9 @@
   Sir changes the class details, contact and bank account on the /admin page. Once he saves a grade there,
   that grade here is no longer used. The same goes for "Contact and bank" and "Settings". Everything else is changed only here.
   Type between the "quotes" and save.
-  Anything left empty shows on the site as [something], so you can see what is missing.
-  Before the site goes live, set showMissing to false. Empty details are then hidden.
+  Anything left empty is hidden on the site, or shows as "will be added soon".
 */
 const DETAILS = {
-  showMissing: true,
-
   // Contact. Write WhatsApp with 94 and no + or spaces, for example "94771234567".
   whatsapp: "",
   phone: "",            // as people should read it, for example "077 123 4567"

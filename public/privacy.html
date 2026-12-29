@@ -5,6 +5,10 @@
 <title>Privacy</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/icon-180.png">
+<link rel="manifest" href="app.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Amila Maths">
+<meta name="theme-color" content="#4338CA">
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="plain">
@@ -25,6 +29,7 @@
       <a href="papers.html">Papers</a>
       <a href="index.html#contact">Contact</a>
     </nav>
+    <button class="lang" id="lang" type="button"><span lang="en">English</span> / <span lang="si">සිංහල</span></button>
     <a class="btn small" id="account-link" href="account.html">Login</a>
   </div>
 </header>
@@ -46,10 +51,13 @@
       <li><b>Attendance</b>: when a student presses the Zoom button for a class, and the dates of physical classes they came to.</li>
       <li><b>QR card</b>: a random code for each student, to mark them at a physical class. The code has no name or number in it. It works only when sir or an assistant who is logged in scans it. Do not share a photo of it. Sir can replace a lost card.</li>
       <li><b>Who recorded what</b>: when sir or an assistant records a payment, marks or attendance, the site keeps who did it, when, and for which student.</li>
+      <li><b>Assistants</b>: the user name of each person who helps sir, what they may use, and a phone number if sir adds one.</li>
       <li><b>Monthly reports</b>: a short comment from sir about the student, and if the report is ready for the family. The rest of the report comes from the attendance, marks, homework and payments above.</li>
     </ul>
     <p>A phone can write the place, the time and the camera inside a photo. The site removes these from homework and question photos before keeping them. A PDF is kept just as it was sent, so send photos if you are not sure what is in the PDF. Please do not put faces, addresses or other private things in the photos.</p>
     <p>The site also puts a small login code (a cookie) in your browser, so you stay logged in for up to 30 days. During a quiz, answers that are not sent yet are also kept in your browser until they are. The site has no adverts and no visitor tracking.</p>
+    <p>The language you choose, English or Sinhala, is kept in another cookie and with your account. Then messages from sir can be in that language too.</p>
+    <p>If you add the site to your phone, the phone keeps only one page, which says there is no internet. The site does not save your classes, marks, payments, photos or Zoom links on the phone to use without internet.</p>
 
     <h2>Card payments</h2>
     <p>You type your card details on the payments.lk page, not here. This site never sees or keeps them. We send payments.lk the student's name, WhatsApp number, the amount and what it is for. They tell us if the payment went through.</p>
@@ -73,7 +81,10 @@
   </div>
 </main>
 <footer class="foot"><a href="privacy.html">Privacy</a></footer>
+<script src="words.js"></script>
+<script src="language.js"></script>
 <script src="details.js"></script>
 <script src="site.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,202 @@
+// Every text of the site must be in public/words.js, in English and in Sinhala.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import { createApp, translatePage } from "../server.js";
+
+const PUBLIC = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, PUBLIC), "utf8");
+const { WORDS, Language } = vm.runInNewContext(`${read("words.js")}\n${read("language.js")}\n;({ WORDS, Language })`);
+const SINHALA = /[\u0D80-\u0DFF]/, LETTER = /[a-z]/i;
+const list = (what, items) => assert.deepEqual([...new Set(items)], [], `${what}. Add it to public/words.js`);
+
+// Names that are the same in both languages
+const SAME = ["Amila Manoj", "Amila Maths", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Tute", "Tutes", "Store", "O/L"];
+// The parts of server.js that only sir's page uses, which is in English, and body and lines, which are looked at below
+const SIR_ONLY = ["resetLogin", "createApp", "body", "lines", "typed", "checked", "httpsLink", "allOrNone", "pageLink", "priceOf", "classOf", "settingsOf", "contactOf", "record", "person", "timeOf", "quizFrom", "whole", "testOf", "sourceFrom", "hallDate", "userName", "teacherQuiz"];
+
+test("words: each text has English and Sinhala, with the same {values}", () => {
+  const values = (s) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join();
+  const tags = (s) => [...s.matchAll(/<[^>]+>/g)].map((m) => m[0]).sort().join();
+  for (const [key, line] of Object.entries(WORDS)) {
+    const [en, si] = typeof line === "string" ? [key, line] : [line.en, line.si];
+    assert.ok(en?.trim() && si?.trim(), `"${key}" needs both languages`);
+    assert.ok(!SINHALA.test(en), `"${key}": the English has Sinhala letters`);
+    assert.ok(SINHALA.test(si) || SAME.includes(key) || !LETTER.test(key.replace(/\{\w+\}/g, "")), `"${key}" is not in Sinhala`);
+    assert.equal(values(en), values(key), `"${key}": the English has other {values}`);
+    assert.equal(values(si), values(key), `"${key}": the Sinhala has other {values}`);
+    assert.equal(tags(si), tags(key), `"${key}": the Sinhala has other links or bold words`);
+  }
+});
+
+test("words: every text on the pages is there", () => {
+  const missing = [];
+  for (const f of fs.readdirSync(PUBLIC).filter((x) => x.endsWith(".html"))) {
+    const html = read(f).replace(/<html[^>]*>/, "").replace(/<!--[\s\S]*?-->|<style>[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, "").replace(/<(\w+)\b[^>]* lang="(?:en|si)"[^>]*>[\s\S]*?<\/\1>/g, "")
+      .replace(/<(p|li|h1|label)\b[^>]*>([\s\S]*?)<\/\1>/g, (all, tag, inside) => (inside.includes("<") && Object.hasOwn(WORDS, inside.trim()) ? "" : all))
+      .replace(/(<svg\b[^>]*>)[\s\S]*?<\/svg>/g, "$1");
+    for (const [, text] of [...html.matchAll(/>([^<>]+)</g), ...html.matchAll(/ (?:placeholder|aria-label|alt|title)="([^"]+)"/g), ...html.matchAll(/<meta (?:name="description"|property="og:\w+") content="([^"]+)"/g)]) {
+      const words = text.trim();
+      if (SINHALA.test(words)) missing.push(`${f}: Sinhala written in the page: ${words}`);
+      if (LETTER.test(words.replace(/&\w+;/g, "")) && !SAME.includes(words) && !Language.find(words)) missing.push(`${f}: ${words}`);
+    }
+  }
+  list("These texts are missing", missing);
+});
+
+// The strings of a script, with ${...} as {n}. Good enough for the simple strings here.
+const strings = (code) => {
+  const clean = code.replace(/^\s*\/\/.*$|\/\*[\s\S]*?\*\/|\s\/\/ .*$/gm, "");
+  return [...clean.matchAll(/"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.|\$\{(?:[^{}`]|\{[^{}]*\}|`[^`]*`)*\}|\$)*)`/g)].map((m) => m[1] ?? m[2]);
+};
+test("words: every text in the scripts of the public and student pages is there", () => {
+  const missing = [], scripts = fs.readdirSync(PUBLIC).filter((f) => f.endsWith(".js") && !/^(admin|words|details|sw)/.test(f));
+  // The question on the home page is a maths question, so it stays in English. The rest are for sir, while a detail is still missing.
+  const fine = ["Yes! The hexagon splits into 4 triangles, and 4 × 180° = 720°.", "Not yet. Count the triangles inside the hexagon, then multiply by 180°.", "Qualifications and years of teaching", "What a student says about the class", "Student name, result and year"];
+  for (const f of scripts) {
+    const code = read(f);
+    for (const [, text] of code.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g)) if (!Language.find(text)) missing.push(`${f}: ${text}`);
+    assert.ok(!SINHALA.test(code), `${f}: Sinhala belongs in words.js`);
+    // Anything that reads like a sentence or a label, and is not in words.js
+    for (const text of strings(code)) if (/\{\w+\}/.test(text) && !text.includes("${") && !Object.hasOwn(WORDS, text)) missing.push(`${f}: ${text}`);
+    for (const text of strings(code)) if (/^[A-Z✓✗][a-z]*( \S+)+[.?!]?$|^[A-Z][a-z]+ /.test(text) && !fine.includes(text) && !Language.find(text) && !Language.find(text.trim())) missing.push(`${f}: ${text}`);
+  }
+  list("These texts are missing", missing);
+});
+
+test("words: every message the server sends to students is there", () => {
+  const code = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8"), missing = [];
+  let part = "";
+  for (const line of code.split("\n")) {
+    part = /^ {0,2}(?:export )?(?:async )?(?:const|function) (\w+)/.exec(line)?.[1] ?? /^ {4}"\w+ ([^"]+)"/.exec(line)?.[1] ?? part;
+    if (part.startsWith("/api/admin") || part === "/admin" || part === "/api/webhook" || SIR_ONLY.includes(part)) continue;
+    for (const [, rest] of line.matchAll(/(?:Refuse\(\d+|(?<![\w.])text\([^,]+, \d+, \d+), (.*)/g)) {
+      for (const text of strings(rest).filter((s) => s.length > 2 && /[A-Z]/.test(s))) {
+        let i = 0;
+        const key = text.replace(/\$\{(?:[^{}`]|\{[^{}]*\}|`[^`]*`)*\}/g, () => `${++i}`); // the server looks a number up as {n}
+        if (!Language.find(key)) missing.push(`${part}: ${text}`);
+      }
+    }
+  }
+  // Made from parts, so they are not found above
+  for (const text of ["That file is too big. Use one under 12 MB.", "Check the question. It is missing or too long.", "Something went wrong. Please try again."]) if (!Language.find(text)) missing.push(text);
+  list("These messages are missing", missing);
+});
+
+// The real site, with its own empty data
+let app, base, dir;
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "words-"));
+  app = createApp({ DATA_DIR: dir, ADMIN_PASSWORD: "a-long-password", TRUST_PROXY: "" }, { log: { error() {}, log() {} } });
+  base = await new Promise((r) => app.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.address().port}`)));
+});
+after(async () => { const closed = new Promise((r) => app.close(r)); app.closeAllConnections(); await closed; fs.rmSync(dir, { recursive: true, force: true }); });
+const get = (p, cookie = "") => fetch(base + p, { headers: { Cookie: cookie }, redirect: "manual" });
+const post = (p, v, cookie = "") => fetch(base + p, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(v) });
+const cookies = (res) => res.headers.getSetCookie().map((c) => c.split(";")[0]);
+const PAGES = fs.readdirSync(PUBLIC).filter((f) => f.endsWith(".html"));
+
+test("language: pages come in the chosen one, and English pages are just as they are written", async () => {
+  for (const f of PAGES.filter((x) => x !== "offline.html")) {
+    assert.equal(translatePage(read(f), "en"), read(f), f);
+    const res = await get(`/${f}`, "lang=si"), html = await res.text();
+    assert.match(html, /<html data-version="\w+" lang="si">/, f);
+    assert.equal(res.headers.get("vary"), "Cookie", "an English copy is never used for a Sinhala page");
+    assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>Quiz<\/title>/, f);
+    assert.match(html, /පෞද්ගලිකත්වය<\/a><\/footer>/, f);
+    if (f !== "checkin.html") assert.match(html, /<button class="lang" id="lang"/, f);
+    // The same links, boxes and scripts in both
+    const parts = (s) => [...s.matchAll(/ (?:id|href|src|name)="[^"]*"/g)].map((m) => m[0]).sort().join("\n");
+    assert.equal(parts(html), parts(read(f)), f);
+  }
+  assert.match(await (await get("/index.html", "lang=xx")).text(), /lang="en"/);
+  assert.match(await (await get("/courses.html", "lang=si")).text(), /<h2>6 ශ්‍රේණිය ගණිතය<\/h2>/);
+});
+
+test("language: messages follow it, sir's page stays English, and it goes with the account", async () => {
+  const wrong = async (p, v, cookie) => (await (await post(p, v, cookie)).json()).error;
+  assert.match(await wrong("/api/login", { user: "0770000000", password: "x" }, "lang=si"), SINHALA);
+  assert.doesNotMatch(await wrong("/api/login", { user: "0770000000", password: "x" }), SINHALA);
+  assert.match(await wrong("/api/signup", { name: "Si One", town: "Galle", age: 12, phone: "0770000001", password: "abc" }, "lang=si"), /ඉලක්කම් 6ක්/);
+  for (const lang of ["fr", "", null, ["si"]]) assert.equal((await post("/api/language", { lang })).status, 400);
+  assert.equal((await fetch(`${base}/api/language`, { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: '{"lang":"si"}' })).status, 403);
+
+  const sign = (name, phone, cookie) => post("/api/signup", { name, town: "Galle", age: 12, phone, password: "kite-4242" }, cookie);
+  const [session] = cookies(await sign("Si One", "0770000001", "lang=si")), [plain] = cookies(await sign("En Two", "0770000002"));
+  const sir = cookies(await post("/api/login", { user: "sir", password: "a-long-password" })).find((c) => c.startsWith("teacher=")) + "; lang=si";
+  const langs = async () => Object.fromEntries((await (await get("/api/admin/students", sir)).json()).students.map((s) => [s.name, s.lang]));
+  assert.deepEqual(await langs(), { "En Two": "en", "Si One": "si" });
+  // A new phone gets the language of the account
+  assert.ok(cookies(await post("/api/login", { user: "0770000001", password: "kite-4242" })).includes("lang=si"));
+  assert.equal(cookies(await post("/api/login", { user: "0770000002", password: "kite-4242" })).some((c) => c.startsWith("lang=")), false);
+  const res = await post("/api/language", { lang: "en" }, session);
+  assert.match(res.headers.get("set-cookie"), /^lang=en;.*Max-Age=31536000/);
+  assert.equal((await post("/api/language", { lang: "si" }, plain)).status, 200);
+  assert.deepEqual(await langs(), { "En Two": "si", "Si One": "en" });
+
+  assert.match(await (await get("/admin", sir)).text(), /<html lang="en">[\s\S]*Log out/);
+  assert.equal((await (await get("/api/admin/slip?order=x", sir)).json()).error, "There is no slip.");
+  assert.doesNotMatch(await (await get("/words.js")).text(), SINHALA, "an English page does not download the Sinhala");
+  for (const p of [await get("/words.js", "lang=si"), await get("/words.js?all")]) assert.match(await p.text(), SINHALA);
+});
+
+test("language: dates, times and the WhatsApp report are right in both", () => {
+  const all = vm.runInNewContext(`${read("words.js")}\n${read("language.js")}\n${read("report-tools.js")}\n;({ Language, ReportTools })`, { document: { documentElement: { lang: "en" } } });
+  const parts = { weekday: "long", day: "numeric", month: "long" };
+  assert.deepEqual([all.Language.date("en", "2027-01-05", parts), all.Language.date("si", "2027-01-05", parts), all.Language.date("si", "2027-01-05", { month: "long", year: "numeric" })], ["Tuesday 5 January", "ජනවාරි 5 අඟහරුවාදා", "2027 ජනවාරි"]);
+  assert.deepEqual([0, 570, 720, 1005].map((m) => all.Language.time("en", m)), ["12.00 AM", "9.30 AM", "12.00 PM", "4.45 PM"]);
+  assert.equal(all.Language.time("si", 1005), "ප.ව. 4.45");
+  assert.equal(all.Language.say("si", "Grade {n}", { n: "{name}", name: "x" }), "{name} ශ්‍රේණිය", "a name with { } in it is not filled in again");
+  const report = { student: { name: "Nimal" }, month: "2027-01", physical: [{ joined: true }, { joined: false }], classes: [], marks: [], homework: [], payments: [{ grade: 8, status: "none" }], comment: "Good work" };
+  assert.match(all.ReportTools.message(report, "", "en"), /Nimal for January 2027\.[\s\S]*Came to 1 of 2[\s\S]*Grade 8 fee: Not paid/);
+  const si = all.ReportTools.message(report, "", "si");
+  assert.match(si, /Nimal ගේ 2027 ජනවාරි[\s\S]*2න් 1කට ආවා[\s\S]*8 ශ්‍රේණියේ ගාස්තුව: ගෙවා නැත/);
+  assert.deepEqual([...si.matchAll(/[a-z]{4,}/gi)].map((m) => m[0]).filter((w) => !["Nimal", "Physical", "Online", "Quiz"].includes(w)), ["Good", "work"], "only what sir typed is in English");
+});
+
+test("phone app: the name, colours and icons are right, and every page has them", async () => {
+  const res = await get("/app.webmanifest"), app = await res.json();
+  assert.match(res.headers.get("content-type"), /^application\/manifest\+json/);
+  assert.deepEqual([app.display, app.scope, app.start_url], ["standalone", "/", "/classes.html"]);
+  const size = (f) => { const b = fs.readFileSync(new URL(f, PUBLIC)); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
+  for (const i of app.icons) assert.equal(size(i.src), i.sizes, i.src);
+  assert.ok(app.icons.some((i) => i.purpose === "maskable"));
+  assert.equal(size("images/icon-180.png"), "180x180");
+  for (const f of PAGES.filter((x) => x !== "offline.html")) for (const part of ['<link rel="manifest" href="app.webmanifest">', '<link rel="apple-touch-icon" href="images/icon-180.png">', `<meta name="theme-color" content="${app.theme_color}">`, '<script src="app.js"></script>']) assert.ok(read(f).includes(part), `${f}: ${part}`);
+});
+
+test("phone app: only the no-internet page is kept, and a new version is noticed", async () => {
+  // Runs the real sw.js with a stand-in for the browser
+  const kept = new Map(), on = {}, sw = await (await get("/sw.js")).text();
+  let offline = false, claimed = false, skipped = false;
+  const at = (x) => new URL(typeof x === "string" ? x : x.url, base).pathname;
+  const box = (name) => ({ add: async (x) => kept.get(name).set(at(x), "the offline page"), put: () => assert.fail("nothing else is kept") });
+  vm.runInNewContext(sw, {
+    addEventListener: (name, f) => { on[name] = f; }, skipWaiting: () => { skipped = true; }, clients: { claim: () => { claimed = true; } }, Response: { error: () => "error" },
+    Request: class { constructor(url) { this.url = url; } }, fetch: async (r) => { if (offline) throw new TypeError("offline"); return `from the server: ${r.url}`; },
+    caches: { open: async (n) => { if (!kept.has(n)) kept.set(n, new Map()); return box(n); }, keys: async () => [...kept.keys()], delete: async (n) => kept.delete(n), match: async (p) => [...kept.values()].map((c) => c.get(p)).find(Boolean) }
+  });
+  const run = async (name, more = {}) => { let done; on[name]({ ...more, waitUntil: (p) => { done = p; }, respondWith: (p) => { done = p; } }); return done; };
+  kept.set("offline-old", new Map([["/offline.html", "an old page"]]));
+  await run("install");
+  await run("activate");
+  const open = (url, mode = "navigate", method = "GET") => run("fetch", { request: { url, mode, method } });
+  for (const p of ["/classes.html", "/marks.html", "/api/join?grade=8"]) assert.equal(await open(p), `from the server: ${p}`);
+  offline = true;
+  assert.equal(await open("/classes.html"), "the offline page");
+  for (const [p, mode] of [["/api/me", "cors"], ["/api/homework/work?id=1", "no-cors"], ["/style.css", "no-cors"]]) assert.equal(await open(p, mode), undefined, "left to the browser");
+  assert.deepEqual([...kept.values()].map((c) => [...c.keys()]), [["/offline.html"]], "one page, and the old one is gone");
+  assert.ok(skipped && claimed, "a new version starts at once");
+
+  const { version } = await (await get("/api/version")).json();
+  assert.ok(sw.includes(`"${version}"`) && !sw.includes("{version}"));
+  assert.ok((await (await get("/classes.html")).text()).includes(`data-version="${version}"`));
+  for (const p of ["/", "/classes.html", "/sw.js", "/app.js", "/style.css", "/words.js"]) assert.equal((await get(p)).headers.get("cache-control"), "no-cache", p);
+  for (const p of ["/api/me", "/api/marks", "/api/homework?id=1", "/api/report", "/api/join?grade=8", "/api/card", "/details.js"]) assert.equal((await get(p)).headers.get("cache-control"), "no-store", p);
+
+  const page = await (await get("/offline.html")).text();
+  assert.match(page, /<h1>No internet<\/h1>[\s\S]*<section lang="si">[\s\S]*<h1>Internet නැහැ<\/h1>/);
+  assert.doesNotMatch(page, /<script|<link|src=/, "it needs no other file");
+});

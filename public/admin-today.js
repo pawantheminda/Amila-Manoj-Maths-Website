@@ -1,0 +1,89 @@
+// The first screen: today's classes, what is waiting, this month's money, and what is left to set up. Everything on it comes from the other screens.
+{
+  const { $, make, get, row, chip, go, outside, fillList, failed, count, rupees, dayText, timeOf, local, whenText, monthName, can, openers, loadWaiting } = window.adminTools;
+  const { face, colour } = Shell;
+  $("#hello").textContent = `Hello, ${STAFF.sir ? "sir" : STAFF.name}`;
+  $("#hello-face").append(face(10));
+  $("#hello-day").textContent = dayText(local(Date.now()).slice(0, 10));
+  $("#no-parts").hidden = STAFF.sir || STAFF.can.length > 0;
+  $("#waiting-part").hidden = !["payments", "questions", "homework"].some(can);
+
+  const card = (grade, title, time, notes, ...buttons) => {
+    const box = make("div", "", "today-card"), words = make("div"), acts = make("div", "", "acts");
+    box.style.setProperty("--c", colour(grade));
+    words.append(make("h3", title), make("p", time, "time"), ...notes);
+    acts.append(...buttons);
+    box.append(face(grade), words, ...(buttons.length ? [acts] : []));
+    return box;
+  };
+  const drawClasses = ({ details, links, schedule }) => {
+    const { today } = schedule, now = Date.now(), weekday = dayText(today).split(" ")[0].replace(",", ""), cards = [];
+    for (const g of schedule.grades) {
+      const d = details.classes.find((c) => c.grade === g.grade), url = links.find((l) => l.grade === g.grade)?.url, change = g.changes.find((c) => c.date === today), name = `Grade ${g.grade}`;
+      if (g.next && local(g.next.startsAt).slice(0, 10) === today) {
+        const on = now >= g.next.startsAt, moved = g.changes.some((c) => c.day && c.date === g.next.date);
+        cards.push([g.next.startsAt, card(g.grade, name, `${timeOf(g.next.startsAt)} to ${timeOf(g.next.endsAt)}`, [chip(on ? "On now" : moved ? "Online, moved to today" : "Online"), " ", url ? chip("Zoom link is ready", "done") : chip("No Zoom link yet", "bad")],
+          url ? outside("Start", url, "yes") : go("Add Zoom link", `#/classes/edit/${g.grade}`), go("Cancel or move", `#/classes/change/${g.grade}`))]);
+      } else if (change) cards.push([Date.parse(today), card(g.grade, name, change.day ? `Moved to ${dayText(change.day)}` : "Cancelled today", [chip("Online", "late")], go("See the change", "#/classes/change"))]);
+      else if (d.day === weekday) cards.push([now - 1, card(g.grade, name, "Finished for today", [chip("Online")])]);
+      if (d.hallDay === weekday) cards.push([Date.parse(today) + 1, card(g.grade, name, d.hallTime, [chip("Physical class"), " ", make("span", d.hall)], ...(can("attendance") ? [go("Take attendance", `#/attendance/${g.grade}`)] : []))]);
+    }
+    cards.sort((a, b) => a[0] - b[0]);
+    $("#today-classes").replaceChildren(...(cards.length ? cards.map(([, c]) => c) : [make("p", "No classes today.", "plate quiet-day")]));
+    const next = schedule.grades.filter((g) => g.next && local(g.next.startsAt).slice(0, 10) !== today).sort((a, b) => a.next.startsAt - b.next.startsAt);
+    fillList($("#coming-next"), next.map((g) => {
+      const moved = g.changes.some((c) => c.day && c.date === g.next.date), li = row(`Grade ${g.grade}`, whenText(g.next.startsAt) + (moved ? " (moved)" : ""), go("Cancel or move", `#/classes/change/${g.grade}`));
+      li.prepend(face(g.grade));
+      if (!g.link) li.children[1].append(chip("No Zoom link yet", "bad"));
+      return li;
+    }), "No other classes are planned. Add the days and times under Class times.");
+  };
+
+  // Five things a new site needs. Gone when all are done.
+  const drawSetup = ({ details, links }) => {
+    const { classes, contact } = details, gone = (list) => list.map((c) => c.grade), names = (list) => `Missing for Grade ${list.join(", ")}`, bank = contact.bank;
+    const times = gone(classes.filter((c) => !c.day && !c.hallDay)), fees = gone(classes.filter((c) => !c.price)), zoom = gone(classes.filter((c) => (c.day || !c.hallDay) && !links.find((l) => l.grade === c.grade)?.url));
+    const items = [
+      ["Class times", times.length && names(times), `#/classes/edit/${times[0]}`], ["Fees", fees.length && names(fees), `#/classes/edit/${fees[0]}`], ["Zoom links", zoom.length && names(zoom), `#/classes/edit/${zoom[0]}`],
+      ["Contact details", !contact.whatsapp && "Add the WhatsApp number", "#/settings/contact"], ["Bank details", !(bank.bankName && bank.accountName && bank.accountNumber) && "Add the bank account", "#/settings/bank"]
+    ], left = items.filter(([, missing]) => missing);
+    const first = $("#setup").hidden;
+    $("#setup").hidden = !left.length;
+    if (first) $("#setup").open = innerWidth > 860;
+    $("#setup-left").textContent = `${items.length - left.length} of ${items.length} done`;
+    $("#setup-list").replaceChildren(...items.map(([name, missing, href]) => {
+      const a = missing ? go("", href, "todo-item") : make("span", "", "todo-item done");
+      a.append(make("b", name), make("span", missing || "Done"));
+      return a;
+    }));
+  };
+
+  const drawWaiting = ({ now, orders }) => {
+    if (!now || (can("payments") && !orders)) return failed($("#waiting-list"), "what is waiting");
+    const todo = (orders?.waiting || []).map(({ month, count: n }) => row(`${count(n, "bank slip")} to check`, monthName(month), go("Check slips", `#/payments/waiting/${month}`)));
+    if (now.questions) todo.push(row(count(now.questions, "new question"), "Waiting for your answer", go("Answer", "#/questions/new")));
+    if (now.homework) todo.push(row(`${count(now.homework, "piece of homework", "pieces of homework")} to mark`, "Sent by students, with no mark yet", go("Mark homework", "#/homework")));
+    fillList($("#waiting-list"), todo, "Nothing is waiting. Well done!");
+  };
+  const drawMoney = (orders, unpaid) => {
+    if (!orders || !unpaid) return $("#money").replaceChildren(make("p", "Could not load the payments. Check your internet and refresh the page.", "plate"));
+    const paid = orders.orders.filter((o) => o.status === "paid" && o.mode === "live"), owed = unpaid.grades.filter((g) => g.cents).reduce((n, g) => n + g.students.length, 0);
+    const tile = (big, small, link) => { const box = make("div", "", "plate"); box.append(make("b", big), make("p", small), link); return box; };
+    $("#money-title").textContent = monthName(orders.month);
+    $("#money").replaceChildren(tile(rupees(paid.reduce((n, o) => n + o.cents, 0)), `Income from ${count(paid.length, "payment")}`, go("See payments", "#/payments")), tile(String(owed), owed === 1 ? "monthly fee is not paid" : "monthly fees are not paid", go("See who", "#/payments/unpaid")));
+  };
+
+  openers.today = async (args, still) => {
+    const waiting = loadWaiting(), unpaid = can("payments") ? get("/api/admin/unpaid") : null, classes = can("classes") ? window.adminTools.loadClasses() : null;
+    await Promise.all([
+      waiting.then((w) => still() && drawWaiting(w)),
+      unpaid && Promise.all([waiting, unpaid]).then(([w, u]) => still() && drawMoney(w.orders, u)),
+      classes?.then((c) => {
+        if (!still()) return;
+        if (!c) return $("#today-classes").replaceChildren(make("p", "Could not load the classes. Check your internet and refresh the page.", "plate"));
+        drawClasses(c);
+        if (STAFF.sir) drawSetup(c);
+      })
+    ]);
+  };
+}

@@ -1,36 +1,28 @@
 // Sir's Homework and Questions pages. The server checks everything again.
 {
-  const { $, make, api, post, row, sure, input, picker, group, gradeOptions, count, phoneText, saver, loadWaiting, can } = window.adminTools;
+  const { $, make, button, api, get, post, tell, row, chip, go, sure, fillList, failed, input, picker, group, gradeOptions, count, phoneText, saver, touch, loadWaiting, openers, view, setBack, open, offline } = window.adminTools;
+  const { face, more } = Shell;
   const { when, maths } = QuizTools;
-  const button = (text, click, cls) => { const b = make("button", text, cls); b.type = "button"; b.onclick = click; return b; };
-  const offline = "That did not work. Check your internet and try again.";
-
-  // Homework: one part at a time
-  const showPart = (part, focus) => {
-    for (const q of ["#work-lists", "#work-edit", "#work-students", "#work-mark"]) $(q).hidden = q !== part;
-    scrollTo({ top: 0, behavior: "instant" });
-    focus?.focus({ preventScroll: true });
-  };
   let works = [], now = 0;
   const loadWorks = async () => {
-    if (!can("homework")) return;
-    const res = await api("/api/admin/homework").catch(() => null);
-    if (!res?.ok) { $("#works").replaceChildren(make("li", "Could not load the homework. Refresh the page.")); return; }
-    ({ homework: works, now } = await res.json());
+    const value = await get("/api/admin/homework");
+    if (!value) { failed($("#works"), "the homework"); return false; }
+    ({ homework: works, now } = value);
     drawWorks();
+    return true;
   };
   const drawWorks = () => {
     const grade = Number($("#work-grade").value), rows = works.filter((h) => !grade || h.grade === grade);
-    $("#works").replaceChildren(...rows.map((h) => {
+    fillList($("#works"), rows.map((h) => {
       const over = now >= h.due;
       const li = row(h.title, `Grade ${h.grade}, ${over ? "was due" : "due"} ${when(h.due)}${h.late ? ". Late work allowed" : ""}`);
       li.firstChild.append(make("span", `${h.sent} sent, ${h.missing} not sent`));
       const acts = make("div", "", "acts");
-      acts.append(button("See work", () => openStudents(h.id), h.waiting ? "yes" : ""), button("Edit", () => edit(h)), sure("Delete", h.sent ? "Yes, delete it, the work and the marks" : "Yes, delete it", "/api/admin/homework-remove", { id: h.id }, () => { loadWorks(); loadWaiting(); }));
-      li.append(make("span", h.waiting ? `${h.waiting} to mark` : h.sent ? "All marked" : over ? "Closed" : "Open", `state ${h.waiting ? "review" : h.sent ? "paid" : ""}`), acts);
+      acts.append(go("See work", `#/homework/${h.id}`), go("Edit", `#/homework/edit/${h.id}`), more(`More for ${h.title}`, [sure("Delete", `Delete "${h.title}"?`, "Yes, delete it", "/api/admin/homework-remove", { id: h.id }, () => { loadWorks(); loadWaiting(); }, { more: h.sent ? "The work students sent and their marks are deleted too." : "" })]));
+      li.append(chip(h.waiting ? `${h.waiting} to mark` : h.sent ? "All marked" : over ? "Closed" : "Open", h.waiting ? "late" : h.sent ? "done" : ""), acts);
+      li.prepend(face(h.grade));
       return li;
-    }));
-    if (!rows.length) $("#works").append(make("li", "No homework yet. Press New homework."));
+    }), "No homework yet. Press New homework.");
   };
   $("#work-grade").addEventListener("change", drawWorks);
 
@@ -39,12 +31,11 @@
   Object.assign(text, { name: "text", maxLength: 2000, placeholder: "Do questions 1 to 10 on page 42. Show your working." });
   about.append(text);
   late.className = "check";
-  let current = null, dropFile = false, dirty = false;
-  const file = PhotoTools.chooser({ pdf: true, photoText: "Add a picture", changed: () => { dirty = true; } }), had = make("p", "", "acts wide");
+  let current = null, dropFile = false;
+  const file = PhotoTools.chooser({ pdf: true, photoText: "Add a picture", changed: () => touch() }), had = make("p", "", "acts wide");
   const holder = make("div", "", "wide");
   holder.append(make("p", "PDF up to 10 MB, or a picture. You can leave it out."), had, file.box);
   form.append(group("About the homework", input("title", "Title", { maxLength: 100, placeholder: "Fractions, page 42" }), picker("grade", "Grade", gradeOptions), input("due", "Due (Sri Lanka time)", { type: "datetime-local" }), input("total", "Total marks", { inputMode: "decimal", maxLength: 7, placeholder: "20" }), about, holder, late));
-  form.addEventListener("input", () => { dirty = true; });
   const showHad = () => {
     const kept = current?.file && !dropFile && current;
     had.hidden = !kept;
@@ -52,7 +43,7 @@
     const open = make("a", kept.file === "pdf" ? "Open the PDF that is there now" : "Open the picture that is there now");
     open.href = `/api/admin/homework-file?id=${kept.id}`;
     open.target = "_blank";
-    had.replaceChildren(open, button("Take it away", () => { dropFile = dirty = true; showHad(); }));
+    had.replaceChildren(open, button("Take it away", () => { dropFile = true; touch(); showHad(); }));
   };
   const edit = (h) => {
     const f = form.elements;
@@ -69,48 +60,58 @@
     showHad();
     form.querySelector("[role=status]:not(.problem)").textContent = "";
     $("#work-edit-title").textContent = h ? "Edit homework" : "New homework";
-    dirty = false;
-    showPart("#work-edit", $("#work-edit-title"));
+    touch(false);
   };
   saver(form, "/api/admin/homework", async () => {
     const f = form.elements, total = f.total.value.trim();
     return { id: current?.id, title: f.title.value, grade: Number(f.grade.value), due: f.due.value, total: total === "" ? null : Number(total), text: f.text.value, late: f.late.checked, dropFile, ...(await file.value()) };
-  }, () => { dirty = false; loadWorks(); showPart("#work-lists", $("#work-lists h1")); }, "Save homework");
-  $("#work-new").onclick = () => edit(null);
-  for (const b of document.querySelectorAll(".work-back")) b.onclick = () => {
-    if (dirty && !confirm("Close without saving?")) return;
-    dirty = false;
-    loadWorks();
-    showPart("#work-lists", $("#work-lists h1"));
-  };
-  addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+  }, () => { tell("Saved"); open("#/homework"); }, "Save homework");
 
   // Who sent it and who did not
   let work = null, rows = [], at = null;
   const fetchStudents = async (id) => {
     const res = await api(`/api/admin/handins?id=${id}`).catch(() => null);
-    if (!res?.ok) { alert(res ? (await res.json()).error : offline); return false; }
+    if (!res?.ok) { tell(res ? (await res.json()).error : offline, true); return false; }
     ({ homework: work, rows } = await res.json());
     return true;
   };
   const waiting = () => rows.filter((s) => s.sent && s.mark === null);
-  const openStudents = async (id) => {
-    if (!(await fetchStudents(id))) return;
+  const drawHandins = () => {
     const sent = rows.filter((s) => s.sent), left = waiting().length;
     $("#work-title").textContent = work.title;
     $("#work-facts").textContent = `Grade ${work.grade}, due ${when(work.due)}. ${sent.length} sent, ${rows.length - sent.length} not sent, ${left} to mark.`;
-    $("#work-start").parentNode.hidden = !left;
-    $("#handins").replaceChildren(...[...sent, ...rows.filter((s) => !s.sent)].map((s) => {
+    $("#work-start").hidden = !left;
+    if (left) $("#work-start").href = markAt(waiting()[0]);
+    fillList($("#handins"), [...sent, ...rows.filter((s) => !s.sent)].map((s) => {
       const li = row(s.name, s.sent ? `Sent ${when(s.sent)}` : phoneText(s.phone));
-      if (s.late) li.append(make("span", "Late", "tag late"));
-      li.append(make("span", !s.sent ? "Not sent" : s.mark === null ? "To mark" : `${s.mark} out of ${work.total}`, `state ${s.sent && s.mark !== null ? "paid" : "review"}`));
-      if (s.sent) { const acts = make("div", "", "acts"); acts.append(button(s.mark === null ? "Mark" : "See or change", () => openStudent(s))); li.append(acts); }
+      if (s.late) li.append(chip("Late", "late"));
+      li.append(chip(!s.sent ? "Not sent" : s.mark === null ? "To mark" : `${s.mark} out of ${work.total}`, !s.sent ? "bad" : s.mark === null ? "late" : "done"));
+      if (s.sent) { const acts = make("div", "", "acts"); acts.append(go(s.mark === null ? "Mark" : "See or change", markAt(s))); li.append(acts); }
       return li;
-    }));
-    if (!rows.length) $("#handins").append(make("li", "No students are enrolled in this grade yet."));
-    showPart("#work-students", $("#work-title"));
+    }), "No students are enrolled in this grade yet.", { hint: "Search by name" });
   };
-  $("#work-start").onclick = () => openStudent(waiting()[0]);
+  const markAt = (s) => `#/homework/${work.id}/mark/${s.id}`;
+  openers.homework = async ([what, part, student], still) => {
+    if (!what) { view("homework", "list"); return loadWorks(); }
+    if (what === "new" || what === "edit") {
+      view("homework", "edit");
+      if (what === "new") return edit(null);
+      const ready = await loadWorks(), h = works.find((x) => x.id === Number(part));
+      if (!still()) return;
+      if (h) edit(h); else if (ready) open("#/homework"); else tell(offline, true);
+      return;
+    }
+    // One homework: the list of students, or one student to mark. Going from one student to the next does not load the list again.
+    const id = Number(what) || 0, marking = part === "mark";
+    if (!marking || work?.id !== id) { if (!(await fetchStudents(id))) return still() && open("#/homework"); }
+    if (!still()) return;
+    const s = marking && rows.find((x) => x.id === Number(student) && x.sent);
+    if (marking && !s) return open(`#/homework/${id}`);
+    view("homework", s ? "mark" : "students");
+    if (!s) return drawHandins();
+    setBack(`#/homework/${id}`, work.title);
+    openStudent(s);
+  };
 
   // Photos: large, with zoom and rotate. Each photo keeps its own turn while the student is open.
   const stage = $("#stage"), paper = stage.firstElementChild, img = $("#photo");
@@ -170,14 +171,12 @@
     marking.elements.comment.value = s.comment ?? "";
     $("#student-before").disabled = place === 0;
     $("#student-after").disabled = place === sent.length - 1;
-    $("#student-before").onclick = () => leave(() => openStudent(sent[place - 1]));
-    $("#student-after").onclick = () => leave(() => openStudent(sent[place + 1]));
+    $("#student-before").onclick = () => open(markAt(sent[place - 1]));
+    $("#student-after").onclick = () => open(markAt(sent[place + 1]));
     $("#mark-next").textContent = waiting().some((x) => x !== s) ? "Save and next" : "Save and finish";
-    $("#work-mark .tools").hidden = stage.hidden = pdf;
+    $("#mark-form").parentNode.querySelector(".tools").hidden = stage.hidden = pdf;
     $("#mark-pdf").hidden = !pdf;
     told("");
-    dirty = false;
-    showPart("#work-mark", $("#mark-name"));
     if (pdf) {
       const a = make("a", `Open the PDF from ${s.name}`, "get");
       a.href = `/api/admin/handin-file?homework=${work.id}&student=${s.id}&n=0`;
@@ -185,8 +184,7 @@
       img.removeAttribute("src");
     } else showPhoto(0);
   };
-  const leave = (go) => { if (dirty && !confirm("Go without saving this mark?")) return; dirty = false; go(); };
-  marking.addEventListener("input", () => { dirty = true; told(""); });
+  marking.addEventListener("input", () => told(""));
   const saveMark = async () => {
     const { mark, comment } = marking.elements, value = mark.value.trim(), buttons = [$("#mark-next"), $("#mark-save")];
     for (const b of buttons) b.disabled = true;
@@ -201,7 +199,7 @@
     if (!ok) return false;
     at.mark = Number(value);
     at.comment = comment.value;
-    dirty = false;
+    touch(false);
     loadWaiting();
     return true;
   };
@@ -211,18 +209,18 @@
     if (!(await saveMark())) return;
     const sent = rows.filter((x) => x.sent), place = sent.indexOf(at);
     const next = [...sent.slice(place + 1), ...sent.slice(0, place)].find((x) => x.mark === null);
-    if (next) openStudent(next); else openStudents(work.id);
+    tell("Saved");
+    open(next ? markAt(next) : `#/homework/${work.id}`);
   });
-  $("#mark-back").onclick = () => leave(() => openStudents(work.id));
 
   // Questions
   let asks = [];
   const loadAsks = async () => {
-    if (!can("questions")) return;
-    const res = await api("/api/admin/questions").catch(() => null);
-    if (!res?.ok) { $("#asks").replaceChildren(make("li", "Could not load the questions. Refresh the page.")); return; }
-    asks = (await res.json()).questions;
+    const value = await get("/api/admin/questions");
+    if (!value) { failed($("#asks"), "the questions"); return false; }
+    asks = value.questions;
     drawAsks();
+    return true;
   };
   const picture = (q, of) => {
     const a = make("a", "", "whole"), pic = document.createElement("img");
@@ -237,22 +235,37 @@
     const grade = Number($("#ask-grade").value), show = $("#ask-show").value;
     const inGrade = asks.filter((q) => !grade || q.grade === grade), list = inGrade.filter((q) => !show || (show === "new") === !q.answered);
     $("#ask-sum").textContent = `${count(inGrade.filter((q) => !q.answered).length, "new question")}.`;
-    $("#asks").replaceChildren(...list.map((q) => {
-      const li = row(q.name, `Grade ${q.grade}, ${when(q.created)}, ${phoneText(q.phone)}`), body = make("div", "", "talk"), acts = make("div", "", "acts");
-      li.append(make("span", q.answered ? "Answered" : "New", `state ${q.answered ? "paid" : "review"}`));
-      body.append(wordsOf(q.text), ...(q.photo ? [picture(q, "question")] : []));
-      if (q.answered) body.append(wordsOf(q.answer, "Your answer: "), ...(q.picture ? [picture(q, "answer")] : []));
-      if (q.shared !== null) body.append(make("p", `Shared with Grade ${q.grade}.`, "soft"));
-      const reply = button(q.answered ? "Change the answer" : "Answer", () => { reply.hidden = true; body.append(answerForm(q)); body.querySelector("textarea").focus(); }, q.answered ? "" : "yes");
-      acts.append(reply, sure("Delete", "Yes, delete it", "/api/admin/question-remove", { id: q.id }, () => { loadAsks(); loadWaiting(); }));
-      li.append(body, acts);
+    fillList($("#asks"), list.map((q) => {
+      const li = row(q.name, `Grade ${q.grade}, ${when(q.created)}, ${phoneText(q.phone)}`), acts = make("div", "", "acts");
+      acts.append(go(q.answered ? "Change the answer" : "Answer", `#/questions/${q.id}`), more(`More for the question of ${q.name}`, [sure("Delete", "Delete this question?", "Yes, delete it", "/api/admin/question-remove", { id: q.id }, () => { loadAsks(); loadWaiting(); }, { more: "The answer is deleted too." })]));
+      li.append(chip(q.answered ? "Answered" : "New", q.answered ? "done" : "late"), talk(q), acts);
+      li.prepend(face(q.grade));
       return li;
-    }));
-    if (!list.length) $("#asks").append(make("li", show === "new" ? "No new questions." : "Nothing here yet."));
+    }), show === "new" ? "No new questions. Well done!" : "Nothing here yet.");
+  };
+  const talk = (q, answer = true) => {
+    const body = make("div", "", "talk");
+    body.append(wordsOf(q.text), ...(q.photo ? [picture(q, "question")] : []));
+    if (answer && q.answered) body.append(wordsOf(q.answer, "Your answer: "), ...(q.picture ? [picture(q, "answer")] : []));
+    if (answer && q.shared !== null) body.append(make("p", `Shared with Grade ${q.grade}.`, "soft"));
+    return body;
+  };
+  openers.questions = async ([what], still) => {
+    const one = what && what !== "new";
+    if (what === "new") { setBack("", ""); $("#tabs").hidden = false; $("#ask-grade").value = ""; $("#ask-show").value = "new"; }
+    view("questions", one ? "answer" : "list");
+    if (one) for (const id of ["#ask-one", "#ask-form"]) $(id).replaceChildren();
+    if (!(await loadAsks())) return void (one && tell(offline, true));
+    if (!one || !still()) return;
+    const q = asks.find((x) => x.id === Number(what));
+    if (!q) return open("#/questions");
+    $("#ask-title").textContent = q.answered ? "Change the answer" : "Answer the question";
+    $("#ask-one").replaceChildren(make("b", `${q.name}, Grade ${q.grade}`), ...talk(q, false).childNodes);
+    $("#ask-form").replaceChildren(answerForm(q));
   };
   const answerForm = (q) => {
     const box = make("form", "", "edit"), area = (name, label, value, max) => { const l = make("label", label, "wide"), t = document.createElement("textarea"); Object.assign(t, { name, value, maxLength: max }); l.append(t); return l; };
-    const photo = PhotoTools.chooser({ photoText: q.picture ? "Change the photo" : "Add a photo (optional)" }), extra = make("div", "", "wide"), share = input("share", `Share with all of Grade ${q.grade}`, { type: "checkbox" });
+    const photo = PhotoTools.chooser({ photoText: q.picture ? "Change the photo" : "Add a photo (optional)", changed: () => touch() }), extra = make("div", "", "wide"), share = input("share", `Share with all of Grade ${q.grade}`, { type: "checkbox" });
     const shared = area("shared", "The question, as the grade will see it", q.shared ?? q.text, 1000), note = make("p", "The student's name and photo are not shared. If a name is written in the question or in your answer, take it out here.", "wide soft");
     let dropPicture = false;
     box.noValidate = true;
@@ -262,18 +275,11 @@
     share.firstElementChild.onchange = draw;
     draw();
     extra.append(photo.box);
-    if (q.picture) { const gone = button("Take the photo away", () => { dropPicture = true; gone.replaceWith(make("p", "The photo goes when you save.", "soft")); }); extra.append(gone); }
+    if (q.picture) { const gone = button("Take the photo away", () => { dropPicture = true; touch(); gone.replaceWith(make("p", "The photo goes when you save.", "soft")); }); extra.append(gone); }
     box.append(group("Answer", area("answer", "Your answer", q.answer ?? "", 2000), extra, share, shared, note));
-    saver(box, "/api/admin/answer", async () => ({ id: q.id, answer: box.elements.answer.value, share: box.elements.share.checked, shared: box.elements.shared.value, dropPicture, ...(await photo.value()) }), () => { loadAsks(); loadWaiting(); }, "Save answer");
+    saver(box, "/api/admin/answer", async () => ({ id: q.id, answer: box.elements.answer.value, share: box.elements.share.checked, shared: box.elements.shared.value, dropPicture, ...(await photo.value()) }), () => { tell("Saved. The student can see it now."); loadWaiting(); open("#/questions"); }, "Save answer");
     return box;
   };
   for (const id of ["#ask-grade", "#ask-show"]) $(id).addEventListener("change", drawAsks);
 
-  addEventListener("hashchange", () => {
-    if (location.hash === "#/homework" && !$("#work-lists").hidden) loadWorks();
-    // An answer that is being written stays as it is
-    if (location.hash === "#/questions") { if ($("#asks form")) return; loadAsks(); }
-  });
-  loadWorks();
-  loadAsks();
 }

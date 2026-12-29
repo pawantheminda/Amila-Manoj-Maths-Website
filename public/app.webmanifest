@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Amila Manoj maths classes",
+  "short_name": "Amila Maths",
+  "description": "English medium maths classes for Grades 6 to 11 with Amila Manoj sir.",
+  "start_url": "/classes.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF9FF",
+  "theme_color": "#4338CA",
+  "icons": [
+    { "src": "images/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "images/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "images/icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

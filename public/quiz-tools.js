@@ -81,28 +81,28 @@ const QuizTools = (() => {
   // q is a question. With correct in it, the answers are shown and cannot be picked.
   const draw = (q, n, { picked, pick, picture, name = `q${n}` } = {}) => {
     const box = el("fieldset", "ask"), title = el("legend"), done = q.correct !== undefined;
-    title.append(el("b", "", `Question ${n}`), el("span", "", `${q.marks} ${q.marks === 1 ? "mark" : "marks"}`));
+    title.append(el("b", "", t("Question {n}", { n })), el("span", "", q.marks === 1 ? t("1 mark") : t("{n} marks", { n: q.marks })));
     box.append(title);
     if (q.text) { const p = el("p", "words"); p.append(maths(q.text)); box.append(p); }
-    if (q.picture && picture) { const img = el("img"); img.src = picture; img.alt = `Picture for question ${n}`; box.append(img); }
+    if (q.picture && picture) { const img = el("img"); img.src = picture; img.alt = t("Picture for question {n}", { n }); box.append(img); }
     q.answers.forEach((a, i) => {
       const label = el("label", "pick"), radio = el("input"), words = el("span");
       Object.assign(radio, { type: "radio", name, checked: picked === i, disabled: done });
       if (pick) radio.addEventListener("change", () => pick(i));
       words.append(maths(a));
       label.append(radio, words);
-      if (done && i === q.correct) { label.classList.add("right"); label.append(el("b", "", picked === i ? "✓ Your answer, correct" : "✓ Correct answer")); }
-      else if (done && picked === i) { label.classList.add("wrong"); label.append(el("b", "", "✗ Your answer")); }
+      if (done && i === q.correct) { label.classList.add("right"); label.append(el("b", "", picked === i ? t("✓ Your answer, correct") : t("✓ Correct answer"))); }
+      else if (done && picked === i) { label.classList.add("wrong"); label.append(el("b", "", t("✗ Your answer"))); }
       box.append(label);
     });
-    if (done && picked === undefined) box.append(el("p", "soft", "You did not answer this."));
-    if (done && q.explanation) { const p = el("p", "why"); p.append(el("b", "", "Why: "), maths(q.explanation)); box.append(p); }
+    if (done && picked === undefined) box.append(el("p", "soft", t("You did not answer this.")));
+    if (done && q.explanation) { const p = el("p", "why"); p.append(el("b", "", t("Why:") + " "), maths(q.explanation)); box.append(p); }
     return box;
   };
   // Sri Lanka time, whatever the phone is set to
   const when = (ms) => {
-    const d = new Date(ms + 330 * 60_000), h = d.getUTCHours();
-    return `${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}, ${h % 12 || 12}.${String(d.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+    const d = new Date(ms + 330 * 60_000);
+    return `${dateText(d, { weekday: "long", day: "numeric", month: "long" })}, ${timeText(d.getUTCHours() * 60 + d.getUTCMinutes())}`;
   };
   return { tree, maths, draw, when, el };
 })();

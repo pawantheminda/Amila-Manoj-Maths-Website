@@ -12,11 +12,11 @@
       if (res.status === 401) return location.replace("account.html");
       if (!res.ok) { $("#say").textContent = value.error; return; }
       const { months, report } = value;
-      document.title = `Report ${report.student.name} ${ReportTools.monthName(report.month)}`; // the name of a saved PDF
+      document.title = `${t("Report")} ${report.student.name} ${ReportTools.monthName(report.month)}`; // the name of a saved PDF
       $("#month").replaceChildren(...months.map((m) => new Option(ReportTools.monthName(m), m, false, m === report.month)));
       $("#tools").hidden = false;
       $("#report").replaceChildren(ReportTools.sheet(report));
-    } catch { if (mine === turn) $("#say").textContent = "This page did not load. Check your internet and refresh."; }
+    } catch { if (mine === turn) $("#say").textContent = t("This page did not load. Check your internet and refresh."); }
   };
   $("#month").addEventListener("change", (e) => load(e.target.value));
   $("#print").onclick = () => print();

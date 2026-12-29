@@ -3,6 +3,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { gzipSync } from "node:zlib";
 import { randomBytes, randomInt, createHash, timingSafeEqual, scrypt } from "node:crypto";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
@@ -11,7 +12,7 @@ import { PaymentsLk } from "@payments-lk/node";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, "public");
-const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 const SLIP_LIMIT = 5 * 1024 * 1024;
 const PDF_LIMIT = 10 * 1024 * 1024;
 const PICTURE_LIMIT = 2 * 1024 * 1024;
@@ -78,6 +79,36 @@ const PARTS = Object.keys(ACCESS);
 // The page itself, who is logged in, and the counts for Home, which leave out what the assistant cannot use
 const ANY_STAFF = ["GET /admin", "GET /api/admin/staff.js", "GET /api/admin/waiting"];
 const mayUse = (staff, route) => staff.sir || ANY_STAFF.includes(route) || staff.can.some((part) => ACCESS[part]?.includes(route.replace("/api/admin/", "")));
+
+// The text of the site in English and Sinhala: words.js, with the tools in language.js. Read again when a file changes, so a correction needs no restart.
+let language = null, readAt = "";
+const languageNow = () => {
+  const files = ["words.js", "language.js"].map((f) => path.join(PUBLIC, f)), stamp = files.map((f) => fs.statSync(f).mtimeMs).join();
+  if (stamp !== readAt) {
+    language = vm.runInNewContext(`${files.map((f) => fs.readFileSync(f, "utf8")).join("\n")}\n;({ WORDS, ...Language })`, {}, { timeout: 500 });
+    readAt = stamp;
+  }
+  return language;
+};
+// A page of the public folder in one language. A text that is not in words.js stays as it is.
+export const translatePage = (html, lang) => {
+  const { WORDS, say, find } = languageNow();
+  const swap = (all) => all.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_, before, text, after) => before + (find(text) ? say(lang, text) : text) + after);
+  const words = (part) => part
+    // Sentences with a link or bold words in them are one text in words.js
+    .replace(/(<(p|li|h1|label)\b[^>]*>)([\s\S]*?)(<\/\2>)/g, (all, open, tag, inside, close) => (inside.includes("<") && Object.hasOwn(WORDS, inside.trim()) ? open + say(lang, inside.trim()) + close : all))
+    .replace(/>([^<>]+)</g, (all, text) => `>${swap(text)}<`)
+    .replace(/ (placeholder|aria-label|alt|title|content)="([^"]+)"/g, (all, name, text) => ` ${name}="${swap(text).replace(/"/g, "&quot;")}"`);
+  // offline.html is kept on the phone once, so it is written in both languages
+  const both = /<section data-both>([\s\S]*?)<\/section>/, inside = both.exec(html)?.[1];
+  return words(html.replace(both, "<section data-both></section>")).replace('<html lang="en">', `<html lang="${lang}">`)
+    .replace("<section data-both></section>", () => ["en", "si"].map((l) => `<section lang="${l}">${translatePage(inside, l)}</section>`).join("\n"));
+};
+// Changes when any file of the public folder does
+const publicVersion = () => {
+  const files = fs.readdirSync(PUBLIC, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).sort();
+  return createHash("sha256").update(files.map((f) => { const { size, mtimeMs } = fs.statSync(f); return `${path.relative(PUBLIC, f)} ${size} ${mtimeMs}`; }).join("\n")).digest("hex").slice(0, 16);
+};
 
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -237,6 +268,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     CREATE INDEX IF NOT EXISTS by_student ON orders (student);`);
   // day is when cash was given, and who is who recorded the cash or checked the slip
   for (const name of ["day", "who"]) if (!db.prepare("SELECT 1 FROM pragma_table_info('orders') WHERE name = ?").get(name)) db.exec(`ALTER TABLE orders ADD COLUMN ${name} TEXT`);
+  // The language the family chose on the site, en or si. Empty until they choose one.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('families') WHERE name = 'lang'").get()) db.exec("ALTER TABLE families ADD COLUMN lang TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('assistants') WHERE name = 'phone'").get()) db.exec("ALTER TABLE assistants ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+  const familyLang = (phone) => db.prepare("SELECT lang FROM families WHERE phone = ?").get(phone)?.lang || "en";
   const find = db.prepare("SELECT * FROM orders WHERE id = ?");
   const insert = db.prepare(`INSERT INTO orders (id, token, created, student, name, phone, kind, grade, month, cents, method, mode, status, slip, updated)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -459,6 +494,16 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     db.prepare("DELETE FROM sessions WHERE until < ?").run(Date.now());
     db.prepare("INSERT INTO sessions (token, family, until) VALUES (?, ?, ?)").run(print(token), family, Date.now() + SESSION_DAYS * 86_400_000);
     return { "Set-Cookie": [cookie("session", token, SESSION_DAYS * 86_400), cookie("teacher", "", 0)] };
+  };
+  // The language of this browser, from its cookie
+  const chosenLang = (req) => /(?:^|;\s*)lang=(en|si)(?:;|$)/.exec(req.headers.cookie || "")?.[1] || "";
+  const langCookie = (lang) => cookie("lang", lang, 365 * 86_400);
+  // After logging in: the language of this browser goes with the account, or a new phone gets the language of the account
+  const keepLang = (req, family, headers) => {
+    const lang = chosenLang(req), old = db.prepare("SELECT lang FROM families WHERE id = ?").get(family).lang;
+    if (lang) db.prepare("UPDATE families SET lang = ? WHERE id = ?").run(lang, family);
+    else if (old) headers["Set-Cookie"].push(langCookie(old));
+    return headers;
   };
   // The students in the logged-in family, and the chosen one. Every student page and action gets its student from here.
   const familyOf = db.prepare("SELECT * FROM people WHERE family = ? ORDER BY id");
@@ -953,6 +998,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const money = (c) => `LKR ${(c / 100).toLocaleString("en-US")}`;
   // The months cash can be for: a year back and three months ahead, newest first
   const cashMonths = () => Array.from({ length: 16 }, (_, i) => monthAfter(months()[0], 3 - i));
+  // The month sir picked on the Students and Not paid screens, or this month. A student who joined after it ended did not owe its fee.
+  const feeMonth = (url) => { const asked = url.searchParams.get("month"); return cashMonths().includes(asked) ? asked : months()[0]; };
+  const monthEnds = (month) => new Date(at(`${monthAfter(month)}-01`, 0)).toISOString();
   // The price is always ours, never the browser's.
   const newOrder = (s, input, method, status, slip) => {
     const d = details();
@@ -965,7 +1013,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (!months().includes(month)) throw new Refuse(400, "Pick a month.");
     if (kind === "enrol" && !feeDue(d, s)) throw new Refuse(409, "You do not need to pay the enrolment fee.");
     // Sir may have changed the price while this page was open.
-    if (input.shown !== undefined && input.shown !== price) throw new Refuse(409, `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay.${method === "bank" ? " If you already sent the old amount, tell sir on WhatsApp." : ""}`);
+    if (input.shown !== undefined && input.shown !== price) throw new Refuse(409, method === "bank" ? `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay. If you already sent the old amount, tell sir on WhatsApp.` : `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay.`);
     if (counted.all(s.id, mode).some((o) => o.kind === kind && (kind === "enrol" || (o.grade === grade && o.month === month)))) throw new Refuse(409, "That fee is already paid or being checked.");
     const id = orderId();
     // Test card payments are kept apart from real money. A bank slip is always real.
@@ -1030,6 +1078,27 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store" });
       res.end(script);
     },
+    // Only the texts this page needs: the Sinhala for a Sinhala page, and any corrected English. ?all is for sir's page, which writes to families in both.
+    "GET /words.js": (req, res, url) => {
+      const { WORDS } = languageNow(), all = url.searchParams.has("all"), si = chosenLang(req) === "si";
+      const script = `const WORDS = ${JSON.stringify(all || si ? WORDS : Object.fromEntries(Object.entries(WORDS).filter(([, v]) => typeof v !== "string")))};`;
+      const zip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+      res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-cache", Vary: "Cookie, Accept-Encoding", ...(zip ? { "Content-Encoding": "gzip" } : {}) });
+      res.end(zip ? gzipSync(script) : script);
+    },
+    "POST /api/language": async (req, res) => {
+      sameSite(req);
+      const { lang } = await json(req), { chosen } = household(req);
+      if (!["en", "si"].includes(lang)) throw new Refuse(400, "Pick English or Sinhala.");
+      if (chosen) db.prepare("UPDATE families SET lang = ? WHERE id = ?").run(lang, chosen.family);
+      send(res, 200, { ok: true }, { "Set-Cookie": langCookie(lang) });
+    },
+    // An open page asks if there is a newer one. See app.js and sw.js.
+    "GET /api/version": (req, res) => send(res, 200, { version: publicVersion() }),
+    "GET /sw.js": (req, res) => {
+      res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-cache" });
+      res.end(fs.readFileSync(path.join(PUBLIC, "sw.js"), "utf8").replace("{version}", publicVersion()));
+    },
     "GET /api/options": (req, res) => {
       const d = details();
       const open = Object.keys(d.classes).map(Number).filter((g) => cents(d.classes[g].price));
@@ -1070,7 +1139,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (byPhone.get(phone)) throw new Refuse(409, "This number already has an account. Log in instead. You can add a brother or sister there.");
       const family = Number(db.prepare("INSERT INTO families (created, phone, password) VALUES (?, ?, ?)").run(now(), phone, password).lastInsertRowid);
       addStudent(family, person);
-      send(res, 200, { ok: true }, startSession(req, family));
+      send(res, 200, { ok: true }, keepLang(req, family, startSession(req, family)));
     },
     // Brothers and sisters on the same number and password
     "POST /api/student/add": async (req, res) => {
@@ -1105,7 +1174,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const right = await matches(String(input.password ?? "").slice(0, 100), s?.password || nobody);
       if (!s || !right) throw new Refuse(401, "The number, user name or password is wrong.");
       hits.delete(`login ${phone}`);
-      send(res, 200, { ok: true }, startSession(req, s.id));
+      send(res, 200, { ok: true }, keepLang(req, s.id, startSession(req, s.id)));
     },
     "POST /api/logout": (req, res) => {
       sameSite(req);
@@ -1358,7 +1427,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const orders = db.prepare("SELECT id, created, name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip, day, who, CASE status WHEN 'cancelled' THEN note END AS reason FROM orders WHERE month = ? ORDER BY created DESC").all(month);
       const all = db.prepare("SELECT DISTINCT month FROM orders").all().map((r) => r.month);
       const waiting = db.prepare("SELECT month, COUNT(*) AS count FROM orders WHERE status = 'review' GROUP BY month ORDER BY month").all();
-      send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders, waiting });
+      send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders: orders.map((o) => ({ ...o, lang: familyLang(o.phone) })), waiting });
     },
     "POST /api/admin/decide": async (req, res) => {
       sameSite(req);
@@ -1480,9 +1549,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       else db.prepare("INSERT INTO links VALUES (?, ?) ON CONFLICT (grade) DO UPDATE SET url = excluded.url").run(grade, httpsLink(url));
       send(res, 200, { ok: true });
     },
-    "GET /api/admin/students": (req, res) => {
-      const students = db.prepare("SELECT * FROM people ORDER BY name COLLATE NOCASE").all();
-      send(res, 200, { students: students.map(({ family, ...s }) => ({ ...s, shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => x.name), grades: gradesOf.all(s.id).map((g) => g.grade) })) });
+    // fees is the fee of each grade for the month that was asked: paid, review, none, or empty when there is no price or the student was not in the class yet
+    "GET /api/admin/students": (req, res, url) => {
+      const students = db.prepare("SELECT * FROM people ORDER BY name COLLATE NOCASE").all(), month = feeMonth(url), d = details(), ends = monthEnds(month);
+      const feeOf = (s, grade, joined) => { const state = feeState(s.id, grade, month, d); return state === "none" && joined >= ends ? "" : state; };
+      send(res, 200, { month, months: cashMonths(), students: students.map(({ family, ...s }) => {
+        const mine = db.prepare("SELECT grade, created FROM enrolments WHERE student = ? ORDER BY grade").all(s.id);
+        return { ...s, lang: familyLang(s.phone), shares: familyOf.all(family).filter((x) => x.id !== s.id).map((x) => x.name), grades: mine.map((g) => g.grade), fees: Object.fromEntries(mine.map((g) => [g.grade, feeOf(s, g.grade, g.created)])) };
+      }) });
     },
     // For a detail that is wrong. The number belongs to the whole family. Payment records keep what they were made with.
     "POST /api/admin/student": async (req, res) => {
@@ -1613,16 +1687,16 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       send(res, 200, { ok: true });
     },
 
-    // Enrolled, but no fee paid for this month. A slip waiting for sir is counted apart, so nobody who sent one gets a reminder.
-    "GET /api/admin/unpaid": (req, res) => {
-      const d = details(), month = months()[0];
+    // Enrolled, but no fee paid for the month. A slip waiting for sir is counted apart, so nobody who sent one gets a reminder.
+    "GET /api/admin/unpaid": (req, res, url) => {
+      const d = details(), month = feeMonth(url);
       const rows = db.prepare(`SELECT e.grade, s.id, s.name, s.phone, (SELECT MIN(o.status) FROM orders o WHERE o.student = s.id AND o.kind = 'fee' AND o.grade = e.grade
-        AND o.month = ? AND o.status IN ('paid', 'review') AND o.mode IN ('live', ?)) AS fee FROM enrolments e JOIN people s ON s.id = e.student ORDER BY s.name COLLATE NOCASE`).all(month, mode);
+        AND o.month = ? AND o.status IN ('paid', 'review') AND o.mode IN ('live', ?)) AS fee FROM enrolments e JOIN people s ON s.id = e.student WHERE e.created < ? ORDER BY s.name COLLATE NOCASE`).all(month, mode, monthEnds(month));
       send(res, 200, {
-        month,
+        month, months: cashMonths(),
         grades: Object.keys(d.classes).map(Number).map((grade) => {
           const mine = rows.filter((r) => r.grade === grade);
-          return { grade, cents: cents(d.classes[grade].price), checking: mine.filter((r) => r.fee === "review").length, students: mine.filter((r) => !r.fee).map(({ id, name, phone }) => ({ id, name, phone })) };
+          return { grade, cents: cents(d.classes[grade].price), checking: mine.filter((r) => r.fee === "review").length, students: mine.filter((r) => !r.fee).map(({ id, name, phone }) => ({ id, name, phone, lang: familyLang(phone) })) };
         })
       });
     },
@@ -1693,7 +1767,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
 
     // Assistants, for sir only
     "GET /api/admin/assistants": (req, res) => {
-      send(res, 200, { most: ASSISTANTS, assistants: db.prepare("SELECT id, name, can, active FROM assistants ORDER BY id").all().map((a) => ({ ...a, can: JSON.parse(a.can), active: Boolean(a.active) })) });
+      send(res, 200, { most: ASSISTANTS, assistants: db.prepare("SELECT id, name, phone, can, active FROM assistants ORDER BY id").all().map((a) => ({ ...a, can: JSON.parse(a.can), active: Boolean(a.active) })) });
     },
     // Adds or changes one. An empty password keeps the old one.
     "POST /api/admin/assistant": async (req, res) => {
@@ -1706,12 +1780,14 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (!password && !id) throw new Refuse(400, "Write a password.");
       if (password && (password.length < TEACHER_MIN || password.length > 100)) throw new Refuse(400, `Use a password with ${TEACHER_MIN} letters or numbers, or more.`);
       if (password && (isEasy(password) || password.toLowerCase() === name.toLowerCase())) throw new Refuse(400, "That password is too easy to guess. Pick another one.");
+      // The number is only for sir to call or write to them. It is not a login. Without it in the request, the old one stays.
+      const wrote = input.phone === undefined ? null : typed(input.phone, 20, "phone number"), phone = wrote && phoneOf(wrote);
       const stored = password ? await hash(password) : null;
       if (["sir", teacherName().toLowerCase()].includes(name.toLowerCase()) || db.prepare("SELECT 1 FROM assistants WHERE name = ? AND id <> ?").get(name, id)) throw new Refuse(409, "That user name is already used. Pick another one.");
       if (!id && db.prepare("SELECT COUNT(*) AS n FROM assistants").get().n >= ASSISTANTS) throw new Refuse(409, `You can have ${ASSISTANTS} assistants. Delete one first.`);
       const can = JSON.stringify(PARTS.filter((p) => input.can.includes(p)));
-      if (!id) db.prepare("INSERT INTO assistants (name, password, can, active) VALUES (?, ?, ?, ?)").run(name, stored, can, Number(active));
-      else db.prepare("UPDATE assistants SET name = ?, password = COALESCE(?, password), can = ?, active = ? WHERE id = ?").run(name, stored, can, Number(active), id);
+      if (!id) db.prepare("INSERT INTO assistants (name, password, can, active, phone) VALUES (?, ?, ?, ?, ?)").run(name, stored, can, Number(active), phone || "");
+      else db.prepare("UPDATE assistants SET name = ?, password = COALESCE(?, password), can = ?, active = ?, phone = COALESCE(?, phone) WHERE id = ?").run(name, stored, can, Number(active), phone, id);
       // Taken out of the list too, so turning an assistant on again does not bring an old login back
       if (id && (!active || stored)) endAssistant(id);
       send(res, 200, { ok: true });
@@ -1992,7 +2068,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/admin/report": (req, res, url) => {
       const s = person(url.searchParams.get("student")), months = reportMonths(s), month = url.searchParams.get("month") || months[0];
       if (!months.includes(month)) throw new Refuse(400, "Pick a month.");
-      send(res, 200, { months, phone: s.phone, report: reportOf(s, month) });
+      send(res, 200, { months, phone: s.phone, lang: familyLang(s.phone), report: reportOf(s, month) });
     },
     "POST /api/admin/report": async (req, res) => {
       sameSite(req);
@@ -2034,6 +2110,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
   };
 
+  const page = (req, res, full) => {
+    const lang = chosenLang(req) || "en";
+    res.writeHead(200, { "Content-Type": TYPES[".html"], "Cache-Control": "no-cache", "Content-Language": lang, Vary: "Cookie" });
+    res.end(translatePage(fs.readFileSync(full, "utf8"), lang).replace("<html ", `<html data-version="${publicVersion()}" `));
+  };
   const file = (res, full, cache = full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache") => {
     if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Refuse(404, "Page not found.");
     res.writeHead(200, { "Content-Type": TYPES[path.extname(full).toLowerCase()] || "application/octet-stream", "Cache-Control": cache });
@@ -2063,12 +2144,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (req.method !== "GET" && req.method !== "HEAD") throw new Refuse(405, "Not allowed.");
       const full = path.join(PUBLIC, path.normalize(decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)));
       if (!full.startsWith(PUBLIC + path.sep)) throw new Refuse(404, "Page not found.");
+      if (full.endsWith(".html") && fs.existsSync(full)) return page(req, res, full);
       file(res, full);
     } catch (e) {
       const known = e instanceof Refuse;
       if (!known && !(e instanceof URIError)) log.error(e);
       if (res.headersSent) return res.destroy();
-      send(res, known ? e.status : e instanceof URIError ? 400 : 500, { error: known ? e.message : "Something went wrong. Please try again." });
+      // Sir's page is always in English
+      const words = known ? e.message : "Something went wrong. Please try again.", lang = req.url.startsWith("/api/admin") ? "en" : chosenLang(req) || "en";
+      send(res, known ? e.status : e instanceof URIError ? 400 : 500, { error: languageNow().say(lang, words) });
     }
   }).on("close", () => db.close());
 }

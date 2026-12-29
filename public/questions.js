@@ -10,27 +10,27 @@
     const a = el("a", "whole"), img = el("img");
     a.href = img.src = `api/question/photo?id=${q.id}&of=${of}&student=${who.id}`;
     a.target = "_blank";
-    img.alt = `${of === "answer" ? "Photo in the answer" : "Photo in the question"}. Opens large.`;
+    img.alt = of === "answer" ? t("Photo in the answer. Opens large.") : t("Photo in the question. Opens large.");
     a.append(img);
     return a;
   };
   const card = (q, mine) => {
     const box = el("article", "panel"), top = el("p", "row");
-    top.append(el("span", "soft", `Grade ${q.grade}${mine ? `, ${when(q.created)}` : ""}`), ...(mine ? [el("span", q.answered ? "tag done" : "tag", q.answered ? "Answered" : "New")] : []));
+    top.append(el("span", "soft", `${t("Grade {n}", { n: q.grade })}${mine ? `, ${when(q.created)}` : ""}`), ...(mine ? [el("span", q.answered ? "tag done" : "tag", q.answered ? t("Answered") : t("New"))] : []));
     box.append(top, words(q.text));
     if (mine && q.photo) box.append(photo(q, "question"));
-    if (q.answered) { box.append(words(q.answer, "Sir says: ")); if (q.picture) box.append(photo(q, "answer")); }
-    if (mine && q.shared) box.append(el("p", "soft", "Sir shared this with the grade, without your name or photo."));
+    if (q.answered) { box.append(words(q.answer, t("Sir says:") + " ")); if (q.picture) box.append(photo(q, "answer")); }
+    if (mine && q.shared) box.append(el("p", "soft", t("Sir shared this with the grade, without your name or photo.")));
     return box;
   };
 
-  const form = $("#ask-sir"), files = PhotoTools.chooser({ photoText: "Add a photo (optional)" });
-  const grade = el("select"), text = el("textarea"), send = el("button", "btn", "Send question"), said = el("p", "problem");
+  const form = $("#ask-sir"), files = PhotoTools.chooser({ photoText: t("Add a photo (optional)") });
+  const grade = el("select"), text = el("textarea"), send = el("button", "btn", t("Send question")), said = el("p", "problem");
   const field = (name, input) => { const l = el("label", "field", name); l.append(input); return l; };
-  const gradeField = field("Grade", grade);
+  const gradeField = field(t("Grade"), grade);
   text.maxLength = 1000;
   said.setAttribute("role", "alert");
-  form.append(el("h2", "", "Ask a question"), gradeField, field("Your question", text), files.box, said, send);
+  form.append(el("h2", "", t("Ask a question")), gradeField, field(t("Your question"), text), files.box, said, send);
   addEventListener("beforeunload", (e) => { if (text.value.trim() || !files.empty) e.preventDefault(); });
   form.addEventListener("input", () => (said.textContent = ""));
   form.addEventListener("submit", async (e) => {
@@ -43,8 +43,8 @@
       text.value = "";
       files.clear();
       await load();
-      $("#say").textContent = "Your question is sent. The answer will show here.";
-    } catch (err) { said.textContent = err instanceof TypeError || err instanceof SyntaxError ? "The connection dropped. Check your internet and try again." : err.message; }
+      $("#say").textContent = t("Your question is sent. The answer will show here.");
+    } catch (err) { said.textContent = err instanceof TypeError || err instanceof SyntaxError ? t("The connection dropped. Check your internet and try again.") : err.message; }
     send.disabled = false;
   });
 
@@ -54,18 +54,18 @@
       if (res.status === 401) return location.replace("account.html");
       if (!res.ok) { $("#say").textContent = value.error; return; }
       who = value.student;
-      $("#hello").textContent = `Questions of ${who.name}`;
+      $("#hello").textContent = t("Questions of {name}", { name: who.name });
       const chosen = grade.value;
-      grade.replaceChildren(...value.grades.map((g) => new Option(`Grade ${g}`, g)));
+      grade.replaceChildren(...value.grades.map((g) => new Option(t("Grade {n}", { n: g }), g)));
       if (value.grades.includes(Number(chosen))) grade.value = chosen;
       gradeField.hidden = value.grades.length < 2;
       form.hidden = !value.grades.length;
-      if (!value.grades.length) $("#say").textContent = "Enrol in a class first, on the My classes page. Then you can ask questions.";
+      if (!value.grades.length) $("#say").textContent = t("Enrol in a class first, on the My classes page. Then you can ask questions.");
       $("#questions").replaceChildren(
-        ...(value.mine.length ? [el("h2", "part", "My questions"), ...value.mine.map((q) => card(q, true))] : []),
-        ...(value.shared.length ? [el("h2", "part", "Shared with the grade"), ...value.shared.map((q) => card(q, false))] : [])
+        ...(value.mine.length ? [el("h2", "part", t("My questions")), ...value.mine.map((q) => card(q, true))] : []),
+        ...(value.shared.length ? [el("h2", "part", t("Shared with the grade")), ...value.shared.map((q) => card(q, false))] : [])
       );
-    } catch { $("#say").textContent = "This page did not load. Check your internet and refresh."; }
+    } catch { $("#say").textContent = t("This page did not load. Check your internet and refresh."); }
   };
   load();
 }

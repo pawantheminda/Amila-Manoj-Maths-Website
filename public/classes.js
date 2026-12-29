@@ -1,156 +1,164 @@
-// A student's own page: their classes, what is paid, and other grades to enrol in.
+// A student's first page: the next class, what there is to do, their classes, their marks, and other grades to add.
 {
   const $ = (q) => document.querySelector(q);
+  const { make, button, face, colour, box, ask, more } = Shell;
   const D = DETAILS;
-  const colours = { 6: "#0B8372", 7: "#7A50DB", 8: "#2F57EF", 9: "#BF540B", 10: "#CF3F58", 11: "#A8348D" };
-  const hint = (value, name) => value || (D.showMissing ? `[${name}]` : "");
-  const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
-  const make = (tag, text = "", cls = "") => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; return el; };
+  const monthName = (m) => dateText(`${m}-01`, { month: "long" });
   const wanted = Number(location.hash.match(/^#grade-(\d+)$/)?.[1]);
-  let me, options, ahead = 0, timers = [];
-  const qrBox = $("#card");
+  let me, options, ahead = 0, timers = [], shown = false;
 
-  // Counts down to the class. The link itself stays on the server until the class opens.
-  const countdown = (grade) => {
-    const l = me.lessons[grade], box = make("div", "", "count");
-    if (!l) return box;
-    const day = new Date(l.startsAt).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Colombo" });
-    const title = make("p", "", "next"), clock = make("div", "", "clock"), button = make("div");
-    const parts = ["days", "hours", "min", "sec"].map((name) => { const b = make("b", "0"), s = make("span"); s.append(b, name); clock.append(s); return b; });
-    clock.setAttribute("role", "timer");
-    box.append(title, clock, button);
+  // Sri Lanka time, whatever the phone is set to
+  const local = (ms) => new Date(ms + 330 * 60_000);
+  const dayText = (date) => dateText(date, { weekday: "long", day: "numeric", month: "long" });
+  const clock = (ms) => { const d = local(ms); return timeText(d.getUTCHours() * 60 + d.getUTCMinutes()); };
+  const goTo = (text, href) => { const a = make("a", text, "go"); a.href = href; return a; };
+
+  // Follows one class: tick runs each second, draw when it opens or closes. The link itself stays on the server until then.
+  const watch = (l, draw, tick) => {
     let state = "";
-    const tick = () => {
-      const t = Date.now() + ahead, left = Math.max(0, Math.ceil((l.startsAt - t) / 1000));
-      [Math.floor(left / 86400), Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60].forEach((n, i) => (parts[i].textContent = n));
-      const next = t >= l.endsAt ? "over" : t < l.opensAt ? "closed" : l.unpaid ? "unpaid" : l.link ? "open" : "missing";
-      clock.hidden = left === 0;
-      title.textContent = left === 0 ? "The class is on now" : `Next class: ${day}`;
+    const look = () => {
+      const now = Date.now() + ahead, next = now >= l.endsAt ? "over" : now < l.opensAt ? "closed" : l.unpaid ? "unpaid" : l.link ? "open" : "missing";
+      tick?.(Math.max(0, Math.ceil((l.startsAt - now) / 1000)));
       if (next === state) return;
       if (next === "over" || (state && next !== "closed" && !l.open)) return void load();
       state = next;
-      if (next === "open") {
-        const a = make("a", "Join the Zoom class", "go");
-        a.href = `api/join?grade=${grade}&student=${me.student.id}`;
-        a.target = "_blank";
-        a.rel = "noopener";
-        button.replaceChildren(a);
-      } else if (next === "closed") {
-        const lock = make("div", "", "locked"), blur = make("span", "Join the Zoom class", "blur");
-        blur.setAttribute("aria-hidden", "true");
-        lock.append(blur, make("span", `Opens ${Math.round((l.startsAt - l.opensAt) / 60000)} minutes before the class`));
-        button.replaceChildren(lock);
-      } else button.replaceChildren(make("p", next === "unpaid" ? "Pay this month's fee to open the Zoom link." : "Sir has not added the Zoom link yet. Ask on WhatsApp."));
+      draw(next);
     };
-    tick();
-    timers.push(setInterval(tick, 1000));
-    return box;
+    look();
+    timers.push(setInterval(look, 1000));
+  };
+  const zoom = (grade) => { const a = goTo(t("Join the Zoom class"), `api/join?grade=${grade}&student=${me.student.id}`); a.target = "_blank"; a.rel = "noopener"; return a; };
+  const why = (state) => make("p", state === "unpaid" ? t("Pay this month's fee to open the Zoom link.") : t("Sir has not added the Zoom link yet. Ask on WhatsApp."));
+
+  // The large block
+  const drawNext = () => {
+    const place = $("#next"), [first] = me.grades.filter((g) => me.lessons[g]).sort((a, b) => me.lessons[a].startsAt - me.lessons[b].startsAt), grade = first ?? me.grades[0], words = make("div", "", "next-words");
+    place.style.setProperty("--c", colour(grade));
+    place.replaceChildren(words, face(grade));
+    const title = (text) => words.append(make("p", t("Next class"), "over"), make("h2", text));
+    if (!me.grades.length) {
+      words.append(make("h2", t("Pick your first class")), make("p", t("You are not in a class yet. Pick your grade below.")), goTo(t("See the classes"), "#add-class"));
+      return;
+    }
+    title(t("Grade {n}", { n: grade }));
+    if (!first) { words.append(make("p", t("Class time will be added soon"), "day")); return; }
+    const l = me.lessons[grade], count = make("div", "", "clock"), now = make("p", t("The class is on now"), "day"), zoomBox = make("div", "", "zoom");
+    const parts = [t("days"), t("hours"), t("min"), t("sec")].map((name) => { const b = make("b", "0"), s = make("span"); s.append(b, name); count.append(s); return b; });
+    count.setAttribute("role", "timer");
+    words.append(make("p", dayText(local(l.startsAt)), "day"), make("p", t("{from} to {to}", { from: clock(l.startsAt), to: clock(l.endsAt) }), "time"), now, count, zoomBox);
+    watch(l, (state) => {
+      if (state === "open") zoomBox.replaceChildren(zoom(grade));
+      else if (state === "closed") {
+        const blur = make("span", t("Join the Zoom class"), "blur");
+        blur.setAttribute("aria-hidden", "true");
+        zoomBox.replaceChildren(blur, make("p", t("Opens {n} minutes before the class", { n: Math.round((l.startsAt - l.opensAt) / 60000) })));
+      } else zoomBox.replaceChildren(why(state));
+    }, (left) => {
+      [Math.floor(left / 86400), Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60].forEach((n, i) => (parts[i].textContent = n));
+      count.hidden = left === 0;
+      now.hidden = left > 0;
+    });
   };
 
-  // Sir's changes to single dates, so a longer countdown makes sense
-  const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-  const changed = (grade) => me.changes[grade].map((c) => make("p", c.day ? `The class on ${dayText(c.date)} is moved to ${dayText(c.day)}, ${classTime(c)}.` : `No class on ${dayText(c.date)}.`, "changed"));
-  const files = (grade) => {
-    const list = me.materials[grade], box = make("details", "", "files");
-    if (!list.length) return [];
-    box.open = list.length <= 5;
-    box.append(make("summary", `Recordings and tutes (${list.length})`), ...list.map((m) => {
-      const a = make("a", m.title);
-      a.href = `api/material?id=${m.id}&student=${me.student.id}`;
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.append(make("small", `${m.kind === "tute" ? "Tute" : "Recording"}${m.pdf ? ", PDF" : ""}`));
-      return a;
-    }));
-    return [box];
+  const feeOf = (grade) => me.payments.find((p) => p.kind === "fee" && p.grade === grade && p.month === options.months[0])?.status || (options.grades.some((g) => g.grade === grade) ? "none" : "");
+  const canPay = (grade) => (options.card || options.bank) && options.grades.some((g) => g.grade === grade);
+  const payLink = (text, grade) => goTo(text, `pay.html?student=${me.student.id}#grade-${grade}`);
+  const drawTodo = () => {
+    const id = me.student.id, month = monthName(options.months[0]), rows = [];
+    const add = (grade, title, text, link) => { const li = Student.row(title, text, null, link); li.style.setProperty("--c", colour(grade)); rows.push(li); };
+    for (const g of me.grades) {
+      const name = t("Grade {n}", { n: g });
+      for (const q of me.quizzes[g].filter(Student.todo.quiz)) add(g, q.title, `${name}. ${q.state === "going" ? t("You have started. The time is running.") : t("Quiz, {n} minutes. Closes {when}", { n: q.minutes, when: QuizTools.when(q.closes) })}`, goTo(q.state === "going" ? t("Continue quiz") : t("Open quiz"), `quiz.html?id=${q.id}&student=${id}`));
+      for (const h of me.homework[g].filter(Student.todo.homework)) add(g, h.title, `${name}. ${h.over ? t("Homework was due {when}. You can still send it late.", { when: QuizTools.when(h.due) }) : t("Homework, due {when}", { when: QuizTools.when(h.due) })}`, goTo(t("Open homework"), `homework.html?id=${h.id}&student=${id}`));
+      if (feeOf(g) === "none" && canPay(g)) add(g, t("Pay {month} fee", { month }), `${name}. ${t("LKR {amount}", { amount: (options.grades.find((x) => x.grade === g).cents / 100).toLocaleString("en-LK") })}`, payLink(t("Pay now"), g));
+    }
+    if (rows.length) $("#todo").replaceChildren(...rows);
+    else { const li = make("li", "", "well-done"); li.append(face(me.grades[0]), make("p", t("Well done! There is nothing to do now."))); $("#todo").replaceChildren(li); }
   };
 
-  const quizzes = (grade) => me.quizzes[grade].map((q) => {
-    const box = make("div", "", "quiz"), words = make("div"), a = make("a", { open: "Open quiz", going: "Continue quiz", done: q.closed ? "See answers" : "", missed: "See answers" }[q.state] || "", q.state === "open" || q.state === "going" ? "go" : "");
-    words.append(make("b", q.title), make("span", {
-      soon: `Quiz opens ${QuizTools.when(q.opens)}`,
-      open: `Quiz, ${q.minutes} minutes. Closes ${QuizTools.when(q.closes)}`,
-      going: "You have started. The time is running.",
-      done: `Your mark: ${q.score} out of ${q.total}`,
-      missed: "This quiz has closed"
-    }[q.state]));
-    a.href = `quiz.html?id=${q.id}&student=${me.student.id}`;
-    box.append(words);
-    if (a.textContent) box.append(a);
-    return box;
-  });
-
-  const homework = (grade) => me.homework[grade].map((h) => {
-    const box = make("div", "", "quiz"), words = make("div"), todo = h.state === "none" && h.canSend, a = make("a", todo ? "Open homework" : "See homework", todo ? "go" : "");
-    const due = QuizTools.when(h.due);
-    words.append(make("b", h.title), make("span", h.state === "marked" ? `Homework. Your mark: ${h.mark} out of ${h.total}` : h.state === "sent" ? `Homework sent${h.late ? ", late" : ""}. Not marked yet` : !h.over ? `Homework, due ${due}` : h.canSend ? `Homework was due ${due}. You can still send it late.` : "Homework was not sent. The due time has passed."));
-    a.href = `homework.html?id=${h.id}&student=${me.student.id}`;
-    box.append(words, a);
-    return box;
-  });
-
+  const say = (text) => { $("#say").textContent = text; };
+  const dropped = t("The connection dropped. Check your internet and try again.");
   const send = async (path, grade) => {
-    $("#say").textContent = "";
+    say("");
     try {
       const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grade, student: me.student.id }) });
       const answer = await res.json();
       if (!res.ok) throw new Error(answer.error);
       await load();
-      if (path === "api/enrol") $("#say").textContent = `${me.student.name} is enrolled in Grade ${grade}.`;
-    } catch (err) {
-      $("#say").textContent = err instanceof TypeError || err instanceof SyntaxError ? "The connection dropped. Check your internet and try again." : err.message;
-    }
+      say(path === "api/enrol" ? t("{name} is enrolled in Grade {n}.", { name: me.student.name, n: grade }) : t("{name} left Grade {n}.", { name: me.student.name, n: grade }));
+    } catch (err) { say(err instanceof TypeError || err instanceof SyntaxError ? dropped : err.message); }
+    $("#say").scrollIntoView({ block: "center" });
   };
 
-  const card = (grade, mine) => {
-    const c = D.classes[grade];
-    const li = make("li");
-    li.style.setProperty("--c", colours[grade]);
-    const h = make("h3");
-    h.append(make("span", grade), `Grade ${grade}`);
-    const online = [hint(c.day, "day"), hint(classTime(c), "time")];
-    const hall = [hint(c.hallDay, "day"), hint(c.hallTime, "time"), hint(c.hall, "place")];
-    const times = make("div");
-    times.append(make("p", "English medium"));
-    if (online.every(Boolean)) times.append(make("p", `Online: ${online.join(", ")}`));
-    if (c.hall !== "none" && hall.every(Boolean)) times.append(make("p", `Physical: ${hall.join(", ")}`));
-    const acts = make("div", "", "acts");
-    li.append(h, times);
-    if (mine) {
-      li.append(...changed(grade), countdown(grade), ...homework(grade), ...quizzes(grade), ...files(grade));
-      const month = options.months[0];
-      const paid = me.payments.find((p) => p.kind === "fee" && p.grade === grade && p.month === month)?.status;
-      if (paid) li.append(make("p", paid === "paid" ? `${monthName(month)} fee paid` : `${monthName(month)} slip is being checked`, paid === "paid" ? "ok" : ""));
-      if (options.grades.some((g) => g.grade === grade) && (options.card || options.bank)) {
-        const pay = make("a", paid ? "Pay another month" : `Pay ${monthName(month)} fee`, "go");
-        pay.href = `pay.html?student=${me.student.id}#grade-${grade}`;
-        acts.append(pay);
-      }
-      const leave = make("button", "Leave class", "quiet");
-      leave.type = "button";
-      leave.onclick = () => {
-        if (leave.dataset.sure) return send("api/leave", grade);
-        leave.dataset.sure = "1";
-        leave.textContent = `Yes, leave Grade ${grade}`;
-      };
-      acts.append(leave);
-    } else {
-      const price = hint(c.price, "price");
-      if (price) li.append(make("p", `LKR ${price} a month`));
-      const join = make("button", `Enrol in Grade ${grade}`, "go");
-      join.type = "button";
-      join.onclick = () => { join.disabled = true; send("api/enrol", grade).finally(() => (join.disabled = false)); };
-      if (!me.feeDue) acts.append(join);
-      if (grade === wanted) li.classList.add("wanted");
+  // Day, time and place, or a friendly line while sir has not written them
+  const times = (grade) => {
+    const c = D.classes[grade], online = [t(c.day), classTime(c)], hall = [t(c.hallDay), c.hallTime, c.hall];
+    const lines = [...(online.every(Boolean) ? [t("Online: {when}", { when: online.join(", ") })] : []), ...(c.hall !== "none" && hall.every(Boolean) ? [t("Physical: {where}", { where: hall.join(", ") })] : [])];
+    return (lines.length ? lines : [t("Class time will be added soon")]).map((line) => make("p", line));
+  };
+  const changed = (grade) => me.changes[grade].map((c) => make("p", c.day ? t("The class on {date} is moved to {day}, {time}.", { date: dayText(c.date), day: dayText(c.day), time: classTime(c) }) : t("No class on {date}.", { date: dayText(c.date) }), "changed"));
+  const files = (grade) => {
+    const list = me.materials[grade], part = make("details", "", "files");
+    if (!list.length) return make("p", t("No recordings or tutes yet."));
+    part.append(make("summary", t("Recordings and tutes ({n})", { n: list.length })), ...list.map((m) => {
+      const a = make("a", m.title);
+      a.href = `api/material?id=${m.id}&student=${me.student.id}`;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.append(make("small", `${m.kind === "tute" ? t("Tute") : t("Recording")}${m.pdf ? ", PDF" : ""}`));
+      return a;
+    }));
+    return part;
+  };
+  const notice = (n) => { const p = make("p", "", "note news"); p.append(make("b", t("Notice")), make("span", n.text)); return p; };
+  const classCard = (grade) => {
+    const card = make("article", "", "card mini"), banner = make("div", "", "banner"), big = make("p", t("Grade"), "grade"), info = make("div", "", "info"), l = me.lessons[grade], fee = feeOf(grade), month = monthName(options.months[0]);
+    card.style.setProperty("--c", colour(grade));
+    big.append(" ", make("b", grade));
+    banner.append(big, face(grade));
+    const leave = button(t("Leave class"), async () => { if (await ask(t("Leave Grade {n}?", { n: grade }), t("Yes, leave Grade {n}", { n: grade }), t("Your marks and payments stay. You can join again later."))) send("api/leave", grade); });
+    card.append(banner, more(t("More for Grade {n}", { n: grade }), [leave]), info);
+    info.append(...times(grade), ...changed(grade));
+    if (l) {
+      const line = make("p", t("Next class: {day}", { day: `${dayText(local(l.startsAt))}, ${clock(l.startsAt)}` }), "when"), join = make("div", "", "zoom");
+      info.append(line, join);
+      watch(l, (state) => { line.hidden = state !== "closed"; join.replaceChildren(...(state === "closed" ? [] : [make("p", t("The class is on now"), "when"), state === "open" ? zoom(grade) : why(state)])); });
     }
-    li.append(acts);
+    if (fee) {
+      const line = make("p", `${t("{month} fee", { month })} `, "fee");
+      line.append(make("span", { paid: t("Paid"), review: t("Waiting"), none: t("Not paid") }[fee], `tag ${{ paid: "done", review: "late", none: "bad" }[fee]}`));
+      info.append(line);
+    }
+    info.append(...me.notices.filter((n) => n.grade === grade).map(notice), files(grade));
+    if (canPay(grade)) { const a = payLink(fee === "none" ? t("Pay {month} fee", { month }) : t("Pay another month"), grade); a.className = "line"; info.append(a); }
+    return card;
+  };
+  const addCard = (grade) => {
+    const li = make("li"), words = make("div"), price = D.classes[grade].price;
+    li.style.setProperty("--c", colour(grade));
+    if (grade === wanted) li.className = "wanted";
+    words.append(make("h3", t("Grade {n}", { n: grade })), ...times(grade), make("p", price ? t("LKR {amount} a month", { amount: price }) : t("Fee will be added soon")));
+    li.append(face(grade), words);
+    if (!me.feeDue) {
+      const join = button(t("Enrol"), () => { join.disabled = true; send("api/enrol", grade).finally(() => (join.disabled = false)); }, "line");
+      join.setAttribute("aria-label", t("Enrol in Grade {n}", { n: grade }));
+      li.append(join);
+    }
     return li;
+  };
+  // A small graph for each grade with marks
+  const drawMarks = async () => {
+    const id = me.student.id, value = await fetch(`api/marks?student=${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (id !== me.student.id) return; // a brother or sister was chosen meanwhile
+    const marks = value?.marks || [], grades = [...new Set(marks.map((m) => m.grade))].sort((a, b) => a - b);
+    $("#marks-part").hidden = !value || (!grades.length && !me.grades.length);
+    $("#all-marks").href = `marks.html?student=${id}`;
+    $("#marks").replaceChildren(...(grades.length ? grades.map((g) => { const part = make("section", "", "panel"); part.append(make("h3", t("Grade {n}", { n: g })), MarksGraph.draw(marks.filter((m) => m.grade === g), { most: 8, h: 170 })); return part; }) : [make("p", t("No marks yet. They show here after a quiz, when sir marks your homework, or when sir adds the marks of a test."), "panel")]));
   };
 
   const load = async () => {
-    const get = (path) => fetch(path).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    [me, options] = await Promise.all([get("api/me"), get("api/options")]);
-    if (!me || !options) { $("#say").textContent = "This page did not load. Check your internet and refresh, or ask us on WhatsApp."; return; }
+    [me, options] = await Promise.all([Student.load(), fetch("api/options").then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
+    if (!me || !options) { say(t("This page did not load. Check your internet and refresh, or ask us on WhatsApp.")); return; }
     timers.forEach(clearInterval);
     timers = [];
     if (!me.student) {
@@ -159,44 +167,36 @@
     }
     try { sessionStorage.removeItem("grade"); } catch { /* storage is off */ }
     ahead = me.now - Date.now();
-    $("#hello").textContent = `Hello, ${me.student.name}`;
-    $("#logout").hidden = $("#marks-link").hidden = $("#questions-link").hidden = $("#papers-link").hidden = false;
-    $("#questions-link").href = `questions.html?student=${me.student.id}`;
-    $("#marks-link").href = `marks.html?student=${me.student.id}`;
-    $("#papers-link").href = `papers.html?student=${me.student.id}`;
-    $("#report-link").href = `report.html?student=${me.student.id}`;
-    $("#report-link").hidden = !me.reports.length;
+    $("#hello").textContent = t("Hello, {name}", { name: me.student.name });
+    $("#faces").replaceChildren(...(me.grades.length ? me.grades.slice(0, 3) : [0]).map((g) => face(g)));
+    $("#qr").hidden = false;
     drawFamily();
-    if (Number(qrBox.dataset.student) !== me.student.id) { qrBox.open = false; qrBox.lastElementChild.replaceChildren(); qrBox.dataset.student = me.student.id; }
-    qrBox.hidden = false;
-
-    $("#notices").replaceChildren(...me.notices.map((n) => {
-      const p = make("p", "", "note news");
-      p.append(make("b", n.grade ? `Grade ${n.grade} notice` : "Notice"), make("span", n.text));
-      return p;
-    }));
+    $("#notices").replaceChildren(...me.notices.filter((n) => !n.grade).map(notice));
+    drawNext();
+    $("#todo-part").hidden = false;
+    drawTodo();
+    $("#my-classes").hidden = !me.grades.length;
+    $("#mine").replaceChildren(...me.grades.map(classCard));
+    drawMarks();
     $("#fee").hidden = !me.feeDue;
     if (me.feeDue) {
       const waiting = me.payments.some((p) => p.kind === "enrol");
-      const pay = make("a", "Pay now", "go");
-      pay.href = `pay.html?student=${me.student.id}#enrol`;
-      $("#fee").replaceChildren(make("span", waiting ? "Sir is checking your enrolment fee slip. You can enrol after that." : `Pay the enrolment fee of LKR ${(me.feeDue / 100).toLocaleString("en-LK")} once, then pick your classes.`), ...(waiting ? [] : [pay]));
+      $("#fee").replaceChildren(make("span", waiting ? t("Sir is checking your enrolment fee slip. You can enrol after that.") : t("Pay the enrolment fee of LKR {amount} once, then pick your classes.", { amount: (me.feeDue / 100).toLocaleString("en-LK") })), ...(waiting ? [] : [goTo(t("Pay now"), `pay.html?student=${me.student.id}#enrol`)]));
     }
-    const all = Object.keys(D.classes).map(Number);
-    const others = all.filter((g) => !me.grades.includes(g)).sort((a, b) => (b === wanted) - (a === wanted) || a - b);
-    $("#mine").replaceChildren(...(me.grades.length ? me.grades.map((g) => card(g, true)) : [make("li", "You are not in a class yet. Pick your grade below.", "empty")]));
-    $("#more").hidden = $("#more-text").hidden = !others.length;
-    $("#open").replaceChildren(...others.map((g) => card(g, false)));
+    const others = Object.keys(D.classes).map(Number).filter((g) => !me.grades.includes(g)).sort((a, b) => (b === wanted) - (a === wanted) || a - b);
+    $("#add-class").hidden = !others.length;
+    $("#open").replaceChildren(...others.map(addCard));
+    // From another page: #my-classes in the menu, or a grade picked on the public pages
+    if (!shown) { shown = true; if (location.hash === "#my-classes") $("#my-classes").scrollIntoView(); else if (wanted && others.includes(wanted)) $("#add-class").scrollIntoView(); }
   };
 
-  // The QR card, drawn when it is opened
-  qrBox.addEventListener("toggle", async () => {
-    const id = me.student.id, box = qrBox.lastElementChild;
-    if (!qrBox.open || box.childElementCount) return;
+  // The QR card, large in the middle of the screen
+  $("#qr").onclick = async () => {
+    const place = make("div", t("Loading")), id = me.student.id;
+    box(t("QR card for physical classes"), [place], "qr-box");
     const c = await fetch(`api/card?student=${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (id !== me.student.id) return; // a brother or sister was chosen meanwhile
-    box.replaceChildren(...(c ? [QrTools.card(c, c.site), make("p", "Show this at the class. Do not share a photo of it. If the card is lost, ask sir for a new one.")] : [make("p", "The card did not load. Check your internet and refresh.")]));
-  });
+    place.replaceChildren(...(c ? [QrTools.card(c, c.site), make("p", t("Show this at the class. Do not share a photo of it. If the card is lost, ask sir for a new one."))] : [make("p", t("The card did not load. Check your internet and refresh."))]));
+  };
 
   // Brothers and sisters: one button for each, and a form to add one more
   const form = $("#add"), problem = form.querySelector(".problem");
@@ -204,46 +204,36 @@
     const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
     if (!res.ok) throw new Error((await res.json()).error);
   };
-  const why = (err) => (err instanceof TypeError || err instanceof SyntaxError ? "The connection dropped. Check your internet and try again." : err.message);
+  const wrong = (err) => (err instanceof TypeError || err instanceof SyntaxError ? dropped : err.message);
   const drawFamily = () => {
     const buttons = me.students.length < 2 ? [] : me.students.map((s) => {
-      const b = make("button", s.name, "who");
-      b.type = "button";
+      const b = button(s.name, async () => {
+        say("");
+        try { await tell("api/student/switch", { id: s.id }); await load(); $("#family [aria-pressed=true]")?.focus(); } catch (err) { say(wrong(err)); }
+      }, "who");
       b.setAttribute("aria-pressed", s.id === me.student.id);
-      b.onclick = async () => {
-        $("#say").textContent = "";
-        try { await tell("api/student/switch", { id: s.id }); await load(); $("#family [aria-pressed=true]")?.focus(); } catch (err) { $("#say").textContent = why(err); }
-      };
       return b;
     });
-    if (me.canAdd) {
-      const more = make("button", "Add another student", "quiet");
-      more.type = "button";
-      more.onclick = () => { form.hidden = false; form.elements.name.focus(); };
-      buttons.push(more);
-    } else form.hidden = true;
-    $("#family").replaceChildren(...buttons);
+    if (me.canAdd) buttons.push(button(`+ ${t("Add a brother or sister")}`, () => { form.hidden = false; form.elements.name.focus(); }, "quiet"));
+    else form.hidden = true;
+    $("#family").replaceChildren(...(buttons.length > 1 ? [make("span", t("Show the page of:"), "soft")] : []), ...buttons);
   };
   $("#add-close").onclick = () => { form.hidden = true; problem.textContent = ""; };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const button = form.querySelector(".go");
-    button.disabled = true;
+    const save = form.querySelector(".go");
+    save.disabled = true;
     problem.textContent = "";
     try {
       await tell("api/student/add", Object.fromEntries(new FormData(form)));
       form.reset();
       form.hidden = true;
       await load();
-      $("#say").textContent = `${me.student.name} is added. Pick a class below.`;
-    } catch (err) { problem.textContent = why(err); }
-    button.disabled = false;
+      say(t("{name} is added. Pick a class below.", { name: me.student.name }));
+    } catch (err) { problem.textContent = wrong(err); }
+    save.disabled = false;
   });
 
-  $("#logout").addEventListener("click", async () => {
-    await fetch("api/logout", { method: "POST" }).catch(() => {});
-    location.href = "index.html";
-  });
   // Back on this page after a while: sir may have moved a class
   document.addEventListener("visibilitychange", () => { if (!document.hidden && me?.student) load(); });
   load();

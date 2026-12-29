@@ -1,23 +1,21 @@
 // Fills the page from details.js (with sir's changes from /admin) and runs the menu and the question.
 // "16:00" and "18:00" become "4.00 PM to 6.00 PM"
-const classTime = (c) => [c.start, c.end].map((v) => {
-  const m = /^(\d{1,2})[:.](\d\d)$/.exec(String(v || "").trim());
-  return m ? `${m[1] % 12 || 12}.${m[2]} ${m[1] < 12 ? "AM" : "PM"}` : "";
-}).filter(Boolean).join(" to ");
+const classTime = (c) => {
+  const [from, to] = [c.start, c.end].map((v) => {
+    const m = /^(\d{1,2})[:.](\d\d)$/.exec(String(v || "").trim());
+    return m ? timeText(m[1] * 60 + Number(m[2])) : "";
+  });
+  return from && to ? t("{from} to {to}", { from, to }) : from || to;
+};
 
 {
   const $ = (q) => document.querySelector(q);
   const all = (q) => document.querySelectorAll(q);
   const D = DETAILS;
 
-  // The value, or [hint] while it is missing, or nothing once showMissing is false.
-  const show = (value, hint) => value || (D.showMissing ? `[${hint}]` : "");
   const put = (el, text) => { el.textContent = text; el.hidden = !text; };
-  // A line made of several details: hidden if any of them is missing on the live site.
-  const line = (parts, make) => {
-    const filled = parts.map(([value, hint]) => show(value, hint));
-    return filled.every(Boolean) ? make(...filled) : "";
-  };
+  // A line made of several details, or nothing while one of them is missing
+  const line = (parts, make) => (parts.every(Boolean) ? make(...parts) : "");
   const web = (link) => (/^https?:\/\//.test(link) ? link : "");
 
   // Menu links that exist only once they have somewhere to go
@@ -28,9 +26,9 @@ const classTime = (c) => [c.start, c.end].map((v) => {
 
   // Login turns into My classes for a student who is logged in, and Admin page for the teacher
   const account = $("#account-link");
-  fetch("api/me").then((r) => r.json()).then(({ student, teacher }) => {
-    if (student) { account.textContent = "My classes"; account.href = "classes.html"; }
-    else if (teacher) { account.textContent = "Admin page"; account.href = "/admin"; }
+  if (!document.body.classList.contains("student")) fetch("api/me").then((r) => r.json()).then(({ student, teacher }) => {
+    if (student) { account.textContent = t("My classes"); account.href = "classes.html"; }
+    else if (teacher) { account.textContent = t("Admin page"); account.href = "/admin"; }
   }).catch(() => {});
 
   // Menu
@@ -50,31 +48,33 @@ const classTime = (c) => [c.start, c.end].map((v) => {
   // Class cards, on the home page and the Classes page
   for (const el of all("[data-when]")) {
     const c = D.classes[el.dataset.when];
-    put(el, line([[c.day, "day"], [classTime(c), "time"]], (...when) => `Online: ${when.join(", ")}`) || "Ask on WhatsApp for the class time");
+    put(el, line([t(c.day), classTime(c)], (...when) => t("Online: {when}", { when: when.join(", ") })) || t("Class time will be added soon"));
   }
   for (const el of all("[data-hall]")) {
     const c = D.classes[el.dataset.hall];
-    put(el, c.hall === "none" ? "" : line([[c.hallDay, "day"], [c.hallTime, "time"], [c.hall, "place"]], (...where) => `Physical: ${where.join(", ")}`));
+    put(el, c.hall === "none" ? "" : line([t(c.hallDay), c.hallTime, c.hall], (...where) => t("Physical: {where}", { where: where.join(", ") })));
   }
   for (const el of all("[data-price]")) {
-    put(el, line([[D.classes[el.dataset.price].price, "price"]], (p) => `LKR ${p}`));
+    const amount = D.classes[el.dataset.price].price;
+    put(el, amount ? t("LKR {amount}", { amount }) : t("Fee will be added soon"));
+    el.classList.toggle("soon", !amount);
   }
 
   // The enrolment fee, on the Classes page while sir has it on
-  if ($("#enrol-fee")) put($("#enrol-fee"), D.enrolFeeOn && D.enrolFee ? `New students pay an enrolment fee of LKR ${D.enrolFee} once.` : "");
+  if ($("#enrol-fee")) put($("#enrol-fee"), D.enrolFeeOn && D.enrolFee ? t("New students pay an enrolment fee of LKR {amount} once.", { amount: D.enrolFee }) : "");
 
   // WhatsApp button on the Privacy page. Until there is a number, it goes to the contact section.
   const sirNumber = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94");
   if ($("#ask") && sirNumber) {
-    $("#ask").href = `https://wa.me/${sirNumber}?text=${encodeURIComponent("Hello sir, please correct or delete these details: ")}`;
-    $("#ask").textContent = "Message sir on WhatsApp";
+    $("#ask").href = `https://wa.me/${sirNumber}?text=${encodeURIComponent(t("Hello sir, please correct or delete these details:") + " ")}`;
+    $("#ask").textContent = t("Message sir on WhatsApp");
   }
 
   // The rest is only on the home page
   if ($("#classes")) {
     // Top of the page
-    put($('[data-facts="students"]'), line([[D.students, "number"]], (n) => `${n} students`));
-    put($('[data-facts="passes"]'), line([[D.aPasses, "number"], [D.resultsYear, "year"]], (n, y) => `${n} A passes in ${y} O/L`));
+    put($('[data-facts="students"]'), line([D.students], (n) => t("{n} students", { n })));
+    put($('[data-facts="passes"]'), line([D.aPasses, D.resultsYear], (n, year) => t("{n} A passes in {year} O/L", { n, year })));
 
     // The picture starts moving when it is on the screen (on a phone it is lower down) and rests when it is not
     const friends = $(".friends");
@@ -123,27 +123,27 @@ const classTime = (c) => [c.start, c.end].map((v) => {
     const chat = (text) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
     if (number) {
       for (const el of all("[data-join]")) {
-        el.href = chat("Hello sir, I have a question about the maths classes. ");
+        el.href = chat(t("Hello sir, I have a question about the maths classes.") + " ");
         el.target = "_blank";
         el.rel = "noopener";
       }
-    } else if (!D.showMissing) {
+    } else {
       $(".wa").hidden = true;
     }
 
 
     // About sir
-    put($('[data-text="qualifications"]'), show(D.qualifications, "Qualifications and years of teaching"));
-    put($('[data-text="quote"]'), show(D.quote, "What a student says about the class"));
-    put($('[data-text="quoteName"]'), show(D.quoteName, "Student name, result and year"));
+    put($('[data-text="qualifications"]'), D.qualifications);
+    put($('[data-text="quote"]'), D.quote);
+    put($('[data-text="quoteName"]'), D.quoteName);
     if (D.photo) {
       const photo = $("#photo");
       photo.style.backgroundImage = `url("${D.photo}")`;
       photo.textContent = "";
       photo.setAttribute("role", "img");
-      photo.setAttribute("aria-label", "Amila Manoj sir");
-    } else if (!D.showMissing) {
-      $("#photo").hidden = true;
+      photo.setAttribute("aria-label", t("Amila Manoj sir"));
+    } else {
+      $("#photo").replaceChildren(Shell.face(10));
     }
 
     // Contact list
@@ -161,16 +161,18 @@ const classTime = (c) => [c.start, c.end].map((v) => {
       }
       $("#contacts").append(li);
     };
-    contact("WhatsApp", number ? `+${number}` : show("", "number"), number && chat("Hello sir, "));
-    contact("Phone", show(D.phone, "number"), D.phone && `tel:${D.phone.replace(/[^\d+]/g, "")}`);
-    contact("Facebook", web(D.facebook) ? "Open our page" : show("", "page link"), web(D.facebook));
-    contact("YouTube", web(D.youtube) ? "Open our channel" : show("", "channel link"), web(D.youtube));
+    contact(t("WhatsApp"), number && `+${number}`, number && chat(t("Hello sir,") + " "));
+    contact(t("Phone"), D.phone, D.phone && `tel:${D.phone.replace(/[^\d+]/g, "")}`);
+    contact(t("Facebook"), web(D.facebook) && t("Open our page"), web(D.facebook));
+    contact(t("YouTube"), web(D.youtube) && t("Open our channel"), web(D.youtube));
+    if (!$("#contacts").children.length) { const li = document.createElement("li"); li.textContent = t("Contact details will be added soon"); $("#contacts").append(li); }
 
-    // Try one now
+    // Try one now. The classes are English medium, so the question and its answer stay in English.
     for (const button of all("[data-answer]")) {
       button.addEventListener("click", () => {
         for (const other of all("[data-answer]")) other.setAttribute("aria-pressed", other === button);
         $("#lines").classList.add("on");
+        $("#reply").lang = "en";
         $("#reply").textContent = button.dataset.answer === "720"
           ? "Yes! The hexagon splits into 4 triangles, and 4 × 180° = 720°."
           : "Not yet. Count the triangles inside the hexagon, then multiply by 180°.";

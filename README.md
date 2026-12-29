@@ -21,45 +21,53 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/index.html` | Home page. Anyone can see it |
 | `public/account.html` | Log in for students and sir. Create account, for students only |
 | `public/courses.html` | All classes. Anyone can see it without logging in |
-| `public/classes.html` | A student's classes, countdowns and Zoom buttons |
+| `public/classes.html` | A student's home page: next class, to do, classes, marks, and adding a class |
+| `public/student.js`, `public/shell.js` | The menu of the student pages, and the shapes, icons, question boxes and ⋯ menus they share with sir's page |
+| `public/marks-graph.js` | The small progress graph |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
-| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Attendance, Homework, Questions, Quizzes, Marks, Papers, Students, Settings |
+| `public/words.js` | All the text of the public and student pages, in English and Sinhala |
+| `public/language.js` | Finds the text, dates and times in the chosen language, for the pages and the server |
+| `public/app.js` | The language button, new versions, and the "Add to phone" tip |
+| `public/app.webmanifest`, `public/images/icon-*.png` | Name, colours and icons on a phone |
+| `public/sw.js`, `public/offline.html` | The page shown when there is no internet |
+| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page. The list of screens, for the menu and the search box, is `SCREENS` in `admin.js` |
+| `public/admin-today.js`, `public/admin-classes.js` | Today, and class times, changes, recordings, tutes and notices |
+| `public/admin-students.js`, `public/admin-payments.js`, `public/admin-settings.js` | Students, payments with Not paid and cash, and Settings |
 | `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
 | `public/admin-work.js` | The Homework and Questions parts of sir's page |
-| `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly report under Students |
-| `public/admin-attendance.js`, `public/admin-cash.js`, `public/admin-staff.js` | Physical attendance and QR cards, cash payments, and assistants on sir's page |
+| `public/admin-papers.js`, `public/admin-report.js` | The Papers part of sir's page, and the monthly reports |
+| `public/admin-attendance.js`, `public/admin-staff.js` | Attendance and QR cards, and assistants on sir's page |
 | `public/checkin.html` | Opens when a QR card is scanned |
 | `public/qr-tools.js` | Draws the QR cards, with the `qrcode-generator` library from our own server |
 | `public/papers.html` | Past papers with search and filters. Anyone can open it |
 | `public/report.html` | A student's monthly reports, for the family |
 | `public/report-tools.js` | Draws the report and writes the WhatsApp summary, for the family and sir |
-| `public/homework.html`, `public/questions.html` | A student's homework, and their questions to sir |
+| `public/homework.html`, `public/questions.html` | A student's homework (all, or one with `?id=`), and their questions to sir |
 | `public/photo-tools.js` | Makes photos smaller before sending, for students and sir |
-| `public/quiz.html`, `public/marks.html` | A student's quiz, and their marks with a graph |
+| `public/quiz.html`, `public/marks.html` | A student's quizzes (all, or one with `?id=`), and their marks with a graph |
 | `public/quiz-tools.js` | Draws questions and simple maths, for students and sir |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
 | `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs of tutes and past papers (`data/files`), quiz pictures (`data/pictures`), homework and question photos (`data/work`) and what sir saved on `/admin` |
 
 ## Sir's page
 
-The menu is on the left, or at the bottom on a phone.
+The menu is on the left. On a phone it is at the bottom, and **More** has every screen. **Find a screen** finds a screen by a word, for example `bank`. Tabs at the top open the screens of one part. A red number shows where something is waiting.
 
-| Menu | What sir does there |
+| Menu | Screens |
 | --- | --- |
-| Home | Sees what needs doing, with the number of homework and questions waiting, and the next classes. Adds notices |
-| Payments | Checks slips, records cash, sees who has not paid this month, downloads payments |
-| Classes | Cancels or moves one class, changes class details and Zoom links, adds recordings and tutes |
-| Attendance | Marks physical classes by QR card or by hand, sees who joined online, prints QR cards |
-| Homework | Sets homework, sees who sent it, marks it |
-| Questions | Answers students' questions, shares an answer with the grade |
-| Quizzes | Makes, previews, publishes and copies quizzes |
-| Marks | Sees quiz and homework marks, adds marks of paper tests, downloads marks |
-| Papers | Adds past papers and marking schemes |
-| Students | Finds students, makes monthly reports, gives new passwords, downloads the list |
-| Settings | Contact and bank, enrolment fee, login details, assistants, who recorded what, backup |
+| Today | Today's classes with a **Start** button, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact and bank details are filled in |
+| Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings and tutes, Attendance, Online attendance, QR cards |
+| Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password and delete |
+| Payments | Payments and slips to check, Not paid, Cash |
+| Learning | Quizzes, Marks, Homework, Questions, Papers |
+| Messages and reports | Notices, Monthly reports |
+| Assistants | Assistants, Who recorded what |
+| Settings | Class rules and fees, Contact details, Bank details, Login details, Backup |
 
+- **Start** opens the Zoom link of that grade. It does not mark attendance.
+- Back and refresh stay on the same screen. Leaving a form that is not saved asks first.
 - **Cancel or move a class** changes one date for one grade. The student's countdown and Zoom button follow it, and the next week is normal again. **Back to normal** undoes it. The weekly time on the home page does not change.
 - **Notices** are for one grade or all grades. They show on the student's page until the end of the last day.
 - **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
@@ -68,15 +76,15 @@ The menu is on the left, or at the bottom on a phone.
 
 ## Cash payments
 
-Under **Payments > Record cash payment**, or **Record cash payment** on a student, choose the grade, student, month, amount and date. It counts as paid at once: in Not paid, reports, totals, the student's page and the CSV. It is for class fees only, not the enrolment fee.
+Under **Payments > Cash**, or **Record cash payment** behind ⋯ on a student, choose the grade, student, month, amount and date. It counts as paid at once: in Not paid, reports, totals, the student's page and the CSV. It is for class fees only, not the enrolment fee.
 
-A mistake is not deleted. Press **Cancel payment** and write the reason. It stays in the list as cancelled and does not count any more.
+A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel payment**, and write the reason. It stays in the list as cancelled and does not count any more.
 
 ## Physical classes and QR cards
 
 1. **Before printing**, the site must be online, with its address after `SITE_URL=` in `.env`. The address is inside each QR code, so cards printed with another address do not work.
-2. Under **Attendance > QR cards**, choose a grade, press **Show the cards**, then **Print the cards**. **QR card** on a student shows one card. Students also have it on the My classes page.
-3. At the class, log in on the phone. Under **Attendance**, choose the grade and date and press **Start scanning**.
+2. Under **Classes > QR cards**, choose a grade and press **Print the cards**. **QR card** behind ⋯ on a student shows one card. Students also have it on their home page.
+3. At the class, log in on the phone. Under **Classes > Attendance**, choose the grade and date and press **Start scanning**.
 4. Scan each card with the phone's normal camera and open the link. The page shows the name, the grade, and paid or not paid. It must open in the browser where you logged in.
 
 - The code is random. A scan marks a student only when sir, or an assistant with Attendance turned on, is logged in. Anyone else sees no name.
@@ -88,16 +96,16 @@ A mistake is not deleted. Press **Cancel payment** and write the reason. It stay
 
 ## Assistants
 
-Under **Settings > Assistants**, sir can add up to 5 people. Each logs in on the Login page with their own user name and password. Everything is off until sir ticks it: attendance, payments, homework, questions, quizzes and marks, papers, classes and notices.
+Under **Assistants**, press **Add assistant**. There can be up to 5 people, each with a phone number if sir wants. Each logs in on the Login page with their own user name and password. Everything is off until sir ticks it: attendance, payments, homework, questions, quizzes and marks, papers, classes and notices.
 
 - An assistant can never open Students, reports, Settings, login details, assistants or the backup, delete a student, or change a price. The server checks this for every address. The list is `ACCESS` in `server.js`; an address that is not in it is for sir only.
-- **Turn off**, a new password or **Delete** logs the assistant out at once. A part that is unticked closes at once too.
+- Turning the switch off, a new password or **Delete** logs the assistant out at once. A part that is unticked closes at once too.
 - **Who recorded what** shows the last 200 payments, marks and attendance, with who recorded them and when. A deleted student's name goes from this list.
 
 ## Homework
 
-1. Under **Homework**, press **New homework**. Choose the grade, the due date and time (Sri Lanka time) and the total marks. Add instructions, a PDF or picture, or both.
-2. Students open it on the My classes page and send up to 6 photos or one PDF (10 MB). They can replace their work until the due time.
+1. Under **Learning > Homework**, press **New homework**. Choose the grade, the due date and time (Sri Lanka time) and the total marks. Add instructions, a PDF or picture, or both.
+2. Students open it under **Homework** in their menu and send up to 6 photos or one PDF (10 MB). They can replace their work until the due time.
 3. Press **See work** to see who sent it and who did not, then **Start marking**. Zoom, rotate or drag the photo, write the mark and a comment, and press **Save and next**.
 
 - With **Allow late work** on, a student who sent nothing can still send once after the due time. It is marked **Late**. If sir moves the due time later, work sent before the new time is not late any more.
@@ -107,7 +115,7 @@ Under **Settings > Assistants**, sir can add up to 5 people. Each logs in on the
 
 ## Questions
 
-Students press **Questions** on the My classes page. Each question is **New** until sir answers it. Only that family and sir can see it.
+Students press **Questions** in their menu. Each question is **New** until sir answers it. Only that family and sir can see it.
 
 **Share with all of Grade ...** shows the question and answer to the students of that grade, without the student's name or photo. Sir can change the question's words for the grade first. Take out any name written in the question or answer. A photo sir adds to the answer is shared.
 
@@ -119,7 +127,7 @@ Students press **Questions** on the My classes page. Each question is **New** un
 
 ## Quizzes and marks
 
-1. Under **Quizzes**, press **New quiz**. Choose the grade, when it opens and closes (Sri Lanka time) and the time limit.
+1. Under **Learning > Quizzes**, press **New quiz**. Choose the grade, when it opens and closes (Sri Lanka time) and the time limit.
 2. Add questions with 2 to 5 answers. Mark the correct one with the circle. A picture and an explanation can be left out.
 3. **Save draft** keeps it hidden from students, even with parts missing. **Preview** shows what students will see. **Save and publish** shows it to the students of that grade.
 
@@ -136,11 +144,11 @@ The buttons above the questions type these signs too.
 - The mark shows after finishing. Correct answers and explanations are sent to students only after the quiz closes.
 - Once a student has started, only the title can change, and the quiz can close later. After it closes nothing can change. Use **Copy** to use it again or for another grade.
 - Under **Marks**, quiz marks come by themselves. **Add a paper test** is for marks on paper. Leave a mark empty if it is not marked yet, or tick **Absent**. Absent students are not in the average.
-- Students see only their own marks, under **Marks** on the My classes page.
+- Students see only their own marks, on their home page and under **Marks**.
 
 ## Past papers
 
-1. Under **Papers**, press **New paper**. Write the title, year and lesson names, choose the term or O/L, and tick the grades.
+1. Under **Learning > Papers**, press **New paper**. Write the title, year and lesson names, choose the term or O/L, and tick the grades.
 2. Add the paper as a PDF up to 10 MB or an https link. A marking scheme can be added the same way, now or later with **Edit**.
 3. **Hide it until** keeps the marking scheme closed until the start of that day in Sri Lanka. Students see only the date.
 4. Choose who sees the paper: students enrolled in one of its grades, or everyone, also without logging in.
@@ -149,7 +157,7 @@ Students open **Papers** in the menu. PDFs are in `data/files`, never in `public
 
 ## Monthly reports
 
-1. Under **Students**, press **Report** on a student and choose the month.
+1. Under **Messages and reports > Monthly reports**, press **Open report** on a student and choose the month.
 2. Write a short comment, tick **Ready** if the family can see it on their page, and press **Save**. Without **Ready**, only sir sees the report.
 3. **Print or save as PDF** opens the print window. **Send on WhatsApp** opens a chat to the family's number with a short summary. Sir presses send.
 
@@ -159,13 +167,31 @@ Students open **Papers** in the menu. PDFs are in `data/files`, never in `public
 - **Not paid** can be wrong if the family paid by hand and it is not recorded. Record the cash first.
 - Classes, quizzes and homework from before the student enrolled are left out. If a student leaves a class, only what they did in it stays in the report.
 
+## English and Sinhala
+
+The **English / සිංහල** button in the menu changes the public and student pages. The choice is kept for a year in that browser, and with the family's account. Sir's page stays in English, and so do quizzes, papers, notices and everything sir types.
+
+**To correct a text**, open `public/words.js`, change the Sinhala on the right, save and refresh. The top of the file shows how to correct the English. For new text on a page, add it there too. `npm test` fails if a text is missing in either language.
+
+The WhatsApp messages the site writes for sir are in the language the family chose. A family that has not chosen gets English.
+
+## On a phone, like an app
+
+This works only when the site is online with https (see **Put it online**).
+
+- **Android:** open the site in Chrome, log in, and press **Add to phone** on the student's home page, or use **Add to Home screen** in the browser's menu.
+- **iPhone:** open the site in Safari, press **Share**, then **Add to Home Screen**.
+- The tip on the student's home page can be closed. It does not come back in that browser.
+- With no internet, a page says so in both languages. That page is the only thing kept for offline use. Classes, marks, payments, photos and Zoom links are never kept.
+- After an update, students get the new version when they open a page or come back to the app. A page where something was typed, or a running quiz, is not refreshed.
+
 ## Change class details
 
-Sir logs in, opens `/admin` and uses **Class details** under Classes (days, times, places, prices) and **Contact and bank** under Settings (WhatsApp, phone, Facebook, YouTube, bank account). Each grade has its own **Save** button. The home page, countdowns, Zoom buttons and payments use the new values straight away. Pages already open need a refresh.
+Sir logs in, opens `/admin` and presses **Edit** on a grade under Classes (days, times, place, fee, Zoom link). **Contact details** and **Bank details** are under Settings. The home page, countdowns, Zoom buttons and payments use the new values straight away. Pages already open need a refresh.
 
-- `public/details.js` has only the starting values. Once sir saves a grade, that grade in `details.js` is no longer used. The same goes for **Contact and bank** and **Settings**.
+- `public/details.js` has only the starting values. Once sir saves a grade, that grade in `details.js` is no longer used. The same goes for contact, bank and the enrolment fee.
 - A new price is for new payments only. Payments already made, and card pages already opened, keep the old amount.
-- **Settings** turns the enrolment fee on or off and sets the amount. It starts off. When it is on, an account is still free, but a new student pays once, by card or bank slip, before the first enrolment. A slip counts only after sir marks it as paid. Students already in a class when it is turned on do not pay.
+- **Settings > Class rules and fees** turns the enrolment fee on or off and sets the amount. It starts off. When it is on, an account is still free, but a new student pays once, by card or bank slip, before the first enrolment. A slip counts only after sir marks it as paid. Students already in a class when it is turned on do not pay.
 - Everything else (photo, results, other settings) is still changed in `details.js`.
 
 ## How it works
@@ -174,12 +200,12 @@ Sir logs in, opens `/admin` and uses **Class details** under Classes (days, time
 - A student's password has 6 letters or numbers or more, and sir's has 8 or more. Very easy ones like `123456` or `password`, and the student's own phone number, are refused. Student passwords made before this rule still work.
 - After 10 wrong tries for `sir`, that network waits 15 minutes. A browser where sir has logged in during the last year has its own count, so a stranger's wrong tries cannot lock it, even on the same Wi-Fi. A browser sir has never used, on the same network as the stranger, still has to wait. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
-- One WhatsApp number and password is one family account, for up to 5 students. **Add another student** is on the My classes page, with a button for each student to switch. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
+- One WhatsApp number and password is one family account, for up to 5 students. **Add a brother or sister** is at the top of the student's home page, with a button for each student to switch. Classes, countdowns, homework, questions, payments, the enrolment fee, attendance and the "Not paid" list are separate for each one. A student can enrol in as many grades as they like.
 - On `/admin`, **Delete** removes one student only. The number and password go when the last student is deleted. **New password** is for everyone who shares the number. **Edit** corrects a name, town, age or number.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
 - Settings in `public/details.js`: `openMinutesBefore` and `feeBeforeZoom` (off).
 - If a student forgets their password, sir presses **New password** on `/admin` and sends it on WhatsApp.
-- Empty details show as `[...]`. Before going live, set `showMissing` to `false`.
+- A detail that is empty is hidden, or shows as "will be added soon".
 
 ## Card payment
 
@@ -221,6 +247,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk.
+`npm test` checks accounts, changing and recovering sir's login, families (a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards and physical attendance, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, and the phone app: only the no internet page is kept.
 
-The font is Lexend, licence in `public/fonts/OFL.txt`.
+The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.

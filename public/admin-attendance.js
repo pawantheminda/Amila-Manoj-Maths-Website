@@ -1,74 +1,88 @@
-// Physical classes on the Attendance page: scanning QR cards, ticking names, and cards to print.
+// Attendance: scanning QR cards and ticking names at a physical class, who joined online, and cards to print.
 {
-  const { $, make, api, post, row, count, dayText, phoneText, can } = window.adminTools;
-  const button = (text, click, cls) => { const b = make("button", text, cls); b.type = "button"; b.onclick = click; return b; };
-  const offline = "That did not work. Check your internet and try again.";
-  const fees = { paid: "Paid", review: "Slip to check", none: "Not paid" };
+  const { $, make, button, api, get, post, act, tell, row, chip, fillList, failed, count, dayText, phoneText, whenText, timeOf, offline, openers } = window.adminTools;
+  const fees = { paid: ["Paid", "done"], review: ["Waiting", "late"], none: ["Not paid", "bad"] };
   const grade = $("#hall-grade"), date = $("#hall-date");
+  const show = () => { window.adminTools.setBack("", ""); $("#tabs").hidden = false; }; // an address with a grade in it is still the same screen
   let turn = 0;
 
-  const tell = (text) => { $("#hall-said").textContent = text; };
+  const said = (text) => { $("#hall-said").hidden = !text; $("#hall-said").textContent = text; };
+  said("");
   const load = async () => {
-    if (!can("attendance")) return;
     const mine = ++turn, res = await api(`/api/admin/presence?grade=${grade.value}&date=${date.value}`).catch(() => null), a = await res?.json().catch(() => null);
     if (mine !== turn) return; // another class was picked meanwhile
-    if (!res?.ok) { $("#hall-sum").textContent = a?.error || "Could not load the names. Refresh the page."; $("#hall").replaceChildren(); return; }
+    if (!res?.ok) { $("#hall-sum").textContent = a?.error || ""; return failed($("#hall"), "the names"); }
     date.max = a.today;
     date.value = a.date;
     $("#hall-dates").replaceChildren(new Option(a.dates.length ? "Pick a date" : "None yet", ""), ...a.dates.map((d) => new Option(`${dayText(d.date)} (${d.count})`, d.date, false, d.date === a.date)));
     const here = a.rows.filter((s) => s.how).length;
     $("#hall-sum").textContent = `${here} present, ${a.rows.length - here} not marked.`;
-    $("#hall").replaceChildren(...a.rows.map((s) => {
-      const li = row(s.name, s.how ? `${s.how === "qr" ? "QR card" : "Ticked by hand"}, marked by ${s.who}` : phoneText(s.phone)), tick = make("label", "", "check"), box = document.createElement("input"), at = [grade.value, date.value];
+    fillList($("#hall"), a.rows.map((s) => {
+      const li = row(s.name, s.how ? `${s.how === "qr" ? "QR card" : "Ticked by hand"}, marked by ${s.who}` : phoneText(s.phone)), tick = make("label", "", "check"), box = make("input"), at = [grade.value, date.value];
       Object.assign(box, { type: "checkbox", checked: Boolean(s.how) });
       box.setAttribute("aria-label", `${s.name} is present`);
       box.onchange = async () => {
         box.disabled = true;
-        const saved = await post("/api/admin/presence", { student: s.id, grade: Number(at[0]), date: at[1], present: box.checked }).catch(() => null);
-        if (!saved?.ok) { box.checked = !box.checked; tell(saved ? (await saved.json()).error : offline); } else tell("");
+        if (!(await act("/api/admin/presence", { student: s.id, grade: Number(at[0]), date: at[1], present: box.checked }, box.checked ? `${s.name} is present` : `${s.name} is not marked now`))) box.checked = !box.checked;
         box.disabled = false;
         await load();
         $("#hall").querySelector(`[aria-label="${CSS.escape(`${s.name} is present`)}"]`)?.focus({ preventScroll: true });
       };
       tick.append(box, "Present");
-      li.append(...(s.fee ? [make("span", fees[s.fee], `state ${s.fee === "paid" ? "paid" : "review"}`)] : []), tick);
+      li.append(...(s.fee ? [chip(...fees[s.fee])] : []), tick);
       return li;
-    }));
-    if (!a.rows.length) $("#hall").append(make("li", "No students are enrolled in this grade yet."));
+    }), "No students are enrolled in this grade yet.", { hint: "Search by name or number" });
   };
-  for (const el of [grade, date]) el.addEventListener("change", () => { tell(""); load(); });
-  $("#hall-dates").addEventListener("change", (e) => { if (e.target.value) { date.value = e.target.value; tell(""); load(); } });
+  for (const el of [grade, date]) el.addEventListener("change", () => { said(""); load(); });
+  $("#hall-dates").addEventListener("change", (e) => { if (e.target.value) { date.value = e.target.value; said(""); load(); } });
   $("#hall-scan").onclick = async () => {
     const res = await post("/api/admin/checkin-start", { grade: Number(grade.value), date: date.value }).catch(() => null), a = await res?.json().catch(() => null);
-    tell(res?.ok ? `Ready for Grade ${a.grade}, ${dayText(a.date)}. Now scan the cards with your phone's camera. Log in on that phone first.` : a?.error || offline);
+    if (res?.ok) said(`Ready for Grade ${a.grade}, ${dayText(a.date)}. Now scan the cards with your phone's camera. Log in on that phone first.`); else tell(a?.error || offline, true);
   };
   $("#hall-refresh").onclick = load;
+  openers.attendance = ([asked]) => {
+    show();
+    // From Today: the class of this grade, now
+    if ([...grade.options].some((o) => o.value === asked)) { grade.value = asked; date.value = ""; said(""); }
+    return load();
+  };
+  // Back from scanning in another tab
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$('[data-page="attendance"]').hidden) load(); });
+
+  // Online: marked when a student presses the Zoom button
+  const loadOnline = async (starts = "") => {
+    const g = $("#attend-grade").value, a = await get(`/api/admin/attendance?grade=${g}&starts=${starts}`);
+    if (g !== $("#attend-grade").value) return; // another grade was picked meanwhile
+    if (!a) { $("#attend-sum").textContent = ""; return failed($("#attend"), "the attendance"); }
+    $("#attend-date").replaceChildren(...(a.dates.length ? a.dates.map((d) => new Option(whenText(d.starts), d.starts, false, d.starts === a.starts)) : [new Option("No classes yet", "")]));
+    $("#attend-sum").textContent = a.starts ? `${a.joined.length} joined, ${a.missed.length} did not.` : "";
+    const line = (s, text, look) => { const li = row(s.name, phoneText(s.phone)); li.append(chip(text, look)); return li; };
+    fillList($("#attend"), [...a.joined.map((s) => line(s, `Joined ${timeOf(Date.parse(s.joined))}`, "done")), ...a.missed.map((s) => line(s, "Did not join", "bad"))], "No one has pressed the Zoom button for this grade yet.");
+  };
+  $("#attend-grade").addEventListener("change", () => loadOnline());
+  $("#attend-date").addEventListener("change", (e) => loadOnline(e.target.value));
+  openers["attendance/online"] = () => loadOnline($("#attend-date").value);
 
   // Cards
-  let shown = "";
   const cards = async (query) => {
-    shown = query;
     const res = await api(`/api/admin/cards?${query}`).catch(() => null), a = await res?.json().catch(() => null);
     if (!res?.ok) { $("#cards-sum").textContent = a?.error || offline; return; }
     $("#cards-sum").textContent = a.cards.length ? count(a.cards.length, "card") : "No students are enrolled in this grade yet.";
-    $("#cards-local").hidden = !QrTools.isLocal(a.site);
+    $("#cards-local").hidden = !a.cards.length || !QrTools.isLocal(a.site);
     $("#cards-print").hidden = !a.cards.length;
     $("#cards").replaceChildren(...a.cards.map((c) => {
-      const box = QrTools.card(c, a.site), fresh = button("Lost? Make a new card", async () => {
-        if (!fresh.dataset.sure) { fresh.dataset.sure = "1"; fresh.textContent = "Yes, stop the old card"; return; }
-        const made = await post("/api/admin/card-new", { student: c.id }).catch(() => null);
-        if (made?.ok) cards(shown); else fresh.textContent = "Did not work";
-      }, "screen");
-      box.append(fresh);
-      return box;
+      const card = QrTools.card(c, a.site);
+      card.append(button("Lost? Make a new card", async () => {
+        if (await Shell.ask(`Make a new card for ${c.name}?`, "Yes, make a new card", "The old card stops working at once.") && await act("/api/admin/card-new", { student: c.id }, "New card is ready. Print it again.")) cards(query);
+      }, "screen"));
+      return card;
     }));
   };
-  $("#cards-show").onclick = () => cards(`grade=${$("#cards-grade").value}`);
+  $("#cards-grade").addEventListener("change", (e) => { window.adminTools.rename("#/attendance/cards"); show(); cards(`grade=${e.target.value}`); });
   $("#cards-print").onclick = () => print();
-  window.adminTools.openCard = (student) => { location.hash = "#/attendance/cards"; cards(`student=${student}`); };
-
-  // Back from scanning in another tab
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && location.hash.startsWith("#/attendance")) load(); });
-  addEventListener("hashchange", () => { if (location.hash.startsWith("#/attendance")) load(); });
-  load();
+  openers["attendance/cards"] = ([student]) => {
+    show();
+    $("#cards").replaceChildren();
+    return cards(student ? `student=${Number(student) || 0}` : `grade=${$("#cards-grade").value}`);
+  };
 }

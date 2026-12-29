@@ -3,7 +3,7 @@
   const $ = (q) => document.querySelector(q);
   const { el } = QuizTools;
   const student = Number(new URLSearchParams(location.search).get("student")) || null;
-  const terms = { 1: "Term 1", 2: "Term 2", 3: "Term 3", ol: "O/L" };
+  const terms = { 1: t("Term 1"), 2: t("Term 2"), 3: t("Term 3"), ol: t("O/L") };
   let papers = [], who = null;
 
   const link = (p, text, scheme) => {
@@ -16,22 +16,22 @@
   };
   const card = (p) => {
     const li = el("li"), about = el("div"), acts = el("div", "acts");
-    about.append(el("b", "", p.title), el("span", "", `${p.year}, ${terms[p.term]}, Grade ${p.grades.join(", ")}`));
-    if (p.lessons.length) about.append(el("span", "", `Lessons: ${p.lessons.join(", ")}`));
-    acts.append(link(p, p.pdf ? "Download paper" : "Open paper"));
-    if (p.scheme?.open) acts.append(link(p, "Marking scheme", true));
-    else if (p.scheme) acts.append(el("span", "soft", `Marking scheme opens on ${new Date(p.scheme.from).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`));
+    about.append(el("b", "", p.title), el("span", "", `${p.year}, ${terms[p.term]}, ${t("Grade {n}", { n: p.grades.join(", ") })}`));
+    if (p.lessons.length) about.append(el("span", "", t("Lessons: {list}", { list: p.lessons.join(", ") })));
+    acts.append(link(p, p.pdf ? t("Download paper") : t("Open paper")));
+    if (p.scheme?.open) acts.append(link(p, t("Marking scheme"), true));
+    else if (p.scheme) acts.append(el("span", "soft", t("Marking scheme opens on {date}", { date: dateText(p.scheme.from, { day: "numeric", month: "long", year: "numeric" }) })));
     li.append(about, acts);
     return li;
   };
   const draw = () => {
     const words = $("#find").value.toLowerCase().split(/\s+/).filter(Boolean), grade = Number($("#grade").value), year = Number($("#year").value), lesson = $("#lesson").value;
     const list = papers.filter((p) => {
-      const all = `${p.title} ${p.year} ${terms[p.term]} ${p.lessons.join(" ")} ${p.grades.map((g) => `grade ${g}`).join(" ")}`.toLowerCase();
+      const all = `${p.title} ${p.year} ${terms[p.term]} ${p.lessons.join(" ")} ${p.grades.map((g) => `grade ${g} ${t("Grade {n}", { n: g })}`).join(" ")}`.toLowerCase();
       return words.every((w) => all.includes(w)) && (!grade || p.grades.includes(grade)) && (!year || p.year === year) && (!lesson || p.lessons.some((l) => l.toLowerCase() === lesson));
     });
-    $("#count").textContent = papers.length ? `${list.length} ${list.length === 1 ? "paper" : "papers"}` : "";
-    $("#papers").replaceChildren(...(list.length ? list.map(card) : [el("li", "", papers.length ? "No papers match. Change the search or the filters." : "No papers here yet.")]));
+    $("#count").textContent = papers.length ? list.length === 1 ? t("1 paper") : t("{n} papers", { n: list.length }) : "";
+    $("#papers").replaceChildren(...(list.length ? list.map(card) : [el("li", "", papers.length ? t("No papers match. Change the search or the filters.") : t("No papers here yet."))]));
   };
   $("#filters").addEventListener("input", draw);
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
@@ -41,15 +41,15 @@
       const res = await fetch(`api/papers${student ? `?student=${student}` : ""}`), value = await res.json();
       if (!res.ok) { $("#say").textContent = value.error; return; }
       ({ papers, student: who } = value);
-      if (who) $("#who").textContent = `For ${who.name}`;
+      if (who) $("#who").textContent = t("For {name}", { name: who.name });
       $("#login").hidden = Boolean(who);
-      $("#grade").append(...[...new Set(papers.flatMap((p) => p.grades))].sort((a, b) => a - b).map((g) => new Option(`Grade ${g}`, g)));
+      $("#grade").append(...[...new Set(papers.flatMap((p) => p.grades))].sort((a, b) => a - b).map((g) => new Option(t("Grade {n}", { n: g }), g)));
       $("#year").append(...[...new Set(papers.map((p) => p.year))].map((y) => new Option(y)));
       // "algebra" and "Algebra" are one lesson
       const lessons = new Map(papers.flatMap((p) => p.lessons).map((l) => [l.toLowerCase(), l]));
       $("#lesson").append(...[...lessons].sort((a, b) => a[0].localeCompare(b[0])).map(([value, text]) => new Option(text, value)));
       $("#panel").hidden = false;
       draw();
-    } catch { $("#say").textContent = "This page did not load. Check your internet and refresh."; }
+    } catch { $("#say").textContent = t("This page did not load. Check your internet and refresh."); }
   })();
 }

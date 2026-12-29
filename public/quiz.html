@@ -6,9 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="images/icon-180.png">
+<link rel="manifest" href="app.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Amila Maths">
+<meta name="theme-color" content="#4338CA">
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="plain">
+<body class="plain student" data-page="quizzes">
 <header>
   <div class="wrap bar">
     <a class="logo" href="index.html#top">Amila Manoj <small>Maths classes</small></a>
@@ -26,12 +30,13 @@
       <a href="papers.html">Papers</a>
       <a href="index.html#contact">Contact</a>
     </nav>
+    <button class="lang" id="lang" type="button"><span lang="en">English</span> / <span lang="si">සිංහල</span></button>
     <a class="btn small" id="account-link" href="account.html">Login</a>
   </div>
 </header>
 <main>
   <div class="wrap test">
-    <p class="crumbs"><a href="classes.html">My classes</a></p>
+    <p class="crumbs" hidden><a href="quiz.html">All quizzes</a></p>
     <h1 id="title">Quiz</h1>
     <p id="who"></p>
     <div id="facts"></div>
@@ -46,8 +51,13 @@
   </div>
 </main>
 <footer class="foot"><a href="privacy.html">Privacy</a></footer>
+<script src="words.js"></script>
+<script src="language.js"></script>
 <script src="details.js"></script>
 <script src="site.js"></script>
+<script src="app.js"></script>
+<script src="shell.js"></script>
+<script src="student.js"></script>
 <script src="quiz-tools.js"></script>
 <script src="quiz.js"></script>
 </body>
