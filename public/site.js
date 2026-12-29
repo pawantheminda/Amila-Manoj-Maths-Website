@@ -46,7 +46,7 @@ const mapLink = (href) => {
   // Login turns into My classes for a student who is logged in, and Admin page for the teacher
   const account = $("#account-link");
   if (!document.body.classList.contains("student")) fetch("api/me").then((r) => r.json()).then(({ student, teacher }) => {
-    if (student) { account.textContent = t("My classes"); account.href = "classes.html"; }
+    if (student) { account.textContent = t("My classes"); account.href = "my-classes.html"; }
     else if (teacher) { account.textContent = t("Admin page"); account.href = "/admin"; }
   }).catch(() => {});
 

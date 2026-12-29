@@ -40,14 +40,18 @@
   <div class="wrap mine profile">
     <h1>Profile</h1>
     <p id="say" role="status"></p>
-    <section class="panel me-card" id="me" hidden>
-      <div class="me-photo"><div id="photo"></div><div class="chooser"><div class="picks" id="picks"></div></div></div>
-      <div class="me-words">
-        <h2 id="name"></h2>
-        <dl><dt>WhatsApp number</dt><dd id="number"></dd><dt>Classes</dt><dd id="grades"></dd></dl>
-        <div class="row start"><button class="line" id="new-name" type="button">Correct the name</button><button class="line" id="new-number" type="button">Change the number</button><button class="line" id="new-password" type="button">Change the password</button></div>
+    <section class="me-card" id="me" hidden>
+      <div class="me-banner" id="banner" aria-hidden="true"></div>
+      <div class="me-line">
+        <div class="me-photo" id="photo"></div>
+        <div class="me-words"><h2 id="name"></h2><div id="grades"></div></div>
+        <button class="go" id="card" type="button">QR card</button>
       </div>
     </section>
+    <div class="me-two" id="two" hidden>
+      <section class="panel"><h2>My details</h2><ul class="lines" id="details"></ul></section>
+      <section class="panel"><h2>My progress</h2><ul class="lines" id="progress"></ul></section>
+    </div>
   </div>
 </main>
 <footer class="foot"><p><b>Enjoy with Mathematics</b> <span>Amila Manoj</span></p><a href="courses.html">All classes</a><a href="tutes.html">Tutes</a><a href="papers.html">Past papers</a><a data-link="storeLink" hidden>Store</a><a href="privacy.html">Privacy</a></footer>
@@ -59,6 +63,7 @@
 <script src="tools.js"></script>
 <script src="shell.js"></script>
 <script src="student.js"></script>
+<script src="class-tools.js"></script>
 <script src="my-photo.js"></script>
 <script src="profile.js"></script>
 </body>

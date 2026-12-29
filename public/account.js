@@ -6,7 +6,7 @@
   const after = () => {
     let grade = "";
     try { grade = sessionStorage.getItem("grade") || ""; } catch { /* storage is off */ }
-    return `classes.html${/^\d+$/.test(grade) ? `#grade-${grade}` : ""}`;
+    return /^\d+$/.test(grade) ? `my-classes.html#grade-${grade}` : "classes.html";
   };
   const showForm = () => {
     const open = location.hash === "#create" ? "#create" : "#login";

@@ -1101,6 +1101,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     };
   };
 
+  // Every mark of a student, for the Marks page and the average on the profile
+  const marksOf = (s) => {
+    finishLate();
+    const quizzes = db.prepare("SELECT 'quiz' AS kind, q.id, q.grade, q.title AS name, a.submitted, a.score AS mark, a.total FROM attempts a JOIN quizzes q ON q.id = a.quiz WHERE a.student = ? AND a.submitted IS NOT NULL AND q.status = 'published'").all(s.id).map(({ submitted, ...q }) => ({ ...q, date: dateOf(submitted) }));
+    const papers = db.prepare("SELECT 'paper' AS kind, p.id, p.grade, p.name, p.date, m.mark, p.total FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ?").all(s.id);
+    const homework = db.prepare("SELECT 'homework' AS kind, h.id, h.grade, h.title AS name, w.sent, w.mark, h.total FROM handins w JOIN homework h ON h.id = w.homework WHERE w.student = ? AND w.mark IS NOT NULL").all(s.id).map(({ sent, ...h }) => ({ ...h, date: dateOf(sent) }));
+    return [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  };
+
   const orderId = () => { const letters = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; return "AM-" + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join(""); };
   const money = (c) => `LKR ${languageNow().amount(c)}`;
   // The months cash can be for: a year back and three months ahead, newest first
@@ -1473,11 +1482,17 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // One student's own marks, and nothing about anyone else
     "GET /api/marks": (req, res, url) => {
       const s = studentIn(req, url);
-      finishLate();
-      const quizzes = db.prepare("SELECT 'quiz' AS kind, q.id, q.grade, q.title AS name, a.submitted, a.score AS mark, a.total FROM attempts a JOIN quizzes q ON q.id = a.quiz WHERE a.student = ? AND a.submitted IS NOT NULL AND q.status = 'published'").all(s.id).map(({ submitted, ...q }) => ({ ...q, date: dateOf(submitted) }));
-      const papers = db.prepare("SELECT 'paper' AS kind, p.id, p.grade, p.name, p.date, m.mark, p.total FROM marks m JOIN papers p ON p.id = m.paper WHERE m.student = ?").all(s.id);
-      const homework = db.prepare("SELECT 'homework' AS kind, h.id, h.grade, h.title AS name, w.sent, w.mark, h.total FROM handins w JOIN homework h ON h.id = w.homework WHERE w.student = ? AND w.mark IS NOT NULL").all(s.id).map(({ sent, ...h }) => ({ ...h, date: dateOf(sent) }));
-      send(res, 200, { student: { id: s.id, name: shownName(s.name) }, marks: [...quizzes, ...papers, ...homework].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id) });
+      send(res, 200, { student: { id: s.id, name: shownName(s.name) }, marks: marksOf(s) });
+    },
+    // The numbers on the profile page. Attendance and homework are counted as in the monthly report, but sir's comment is not sent before the report is ready.
+    "GET /api/progress": (req, res, url) => {
+      const s = studentIn(req, url), d = details(), month = months()[0], r = reportOf(s, month), held = [...r.classes, ...r.physical], got = marksOf(s).filter((m) => m.mark !== null && m.total > 0);
+      send(res, 200, {
+        month, classes: held.length, came: held.filter((c) => c.joined).length,
+        average: got.length ? Math.round((got.reduce((n, m) => n + m.mark / m.total, 0) / got.length) * 100) : null,
+        homework: r.homework.length, sent: r.homework.filter((h) => h.state !== "missed").length,
+        fees: gradesOf.all(s.id).map(({ grade }) => ({ grade, status: feeState(s.id, grade, month, d) })).filter((f) => f.status), canPay: Boolean(lk) || bankReady(d)
+      });
     },
     // Past papers. A visitor gets only the ones for everyone. A hidden marking scheme is not sent, only the day it opens.
     // everyone: only the papers that are open to all, for the page of a grade.

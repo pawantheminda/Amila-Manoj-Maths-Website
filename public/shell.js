@@ -19,6 +19,10 @@ const Shell = (() => {
     qr: "M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H16 M20 14 V16 M14 18 V20 M18 20 H20 M17 17 H17.01",
     leave: "M14 4 H5 V20 H14 M10 12 H21 M17 8 L21 12 L17 16",
     camera: "M3 8 H7 L9 5 H15 L17 8 H21 V19 H3 Z M12 16.500 A3.250 3.250 0 1 0 12 10 A3.250 3.250 0 0 0 12 16.500 Z",
+    play: "M3 5 H21 V19 H3 Z M10 9 L15 12 L10 15 Z",
+    bell: "M6 17 V11 A6 6 0 0 1 18 11 V17 M4 17 H20 M10 20.500 H14 M12 5 V3",
+    phone: "M7 3 H17 V21 H7 Z M11 18 H13",
+    lock: "M5 11 H19 V21 H5 Z M8 11 V8 A4 4 0 0 1 16 8 V11 M12 15 V17",
     down: "M6 9 L12 15 L18 9",
     more: "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01"
   };
@@ -65,12 +69,12 @@ const Shell = (() => {
     document.body.append(dialog);
     dialog.showModal();
   });
-  // Actions that are not needed often, behind three dots
-  const more = (label, buttons) => {
+  // Actions that are not needed often, behind three dots or another icon
+  const more = (label, buttons, picture = "more") => {
     const menu = make("details", "", "dots"), dots = make("summary"), list = make("div");
     dots.setAttribute("aria-label", label);
     dots.title = label;
-    dots.append(icon("more"));
+    dots.append(icon(picture));
     list.append(...buttons);
     list.addEventListener("click", () => { menu.open = false; });
     menu.append(dots, list);

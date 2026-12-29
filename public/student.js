@@ -8,7 +8,7 @@ const Student = (() => {
   const menu = (me) => {
     const who = me?.student ? `?student=${me.student.id}` : "", all = (lists) => Object.values(lists || {}).flat();
     const links = [
-      ["home", t("Home"), "classes.html"], ["classes", t("Classes"), "classes.html#my-classes"],
+      ["home", t("Home"), "classes.html"], ["classes", t("Classes"), `my-classes.html${who}`],
       ["homework", t("Homework"), `homework.html${who}`, all(me?.homework).filter(todo.homework).length], ["quizzes", t("Quizzes"), `quiz.html${who}`, all(me?.quizzes).filter(todo.quiz).length],
       ["marks", t("Marks"), `marks.html${who}`], ["questions", t("Questions"), `questions.html${who}`], ["papers", t("Papers"), `papers.html${who}`],
       ...(me?.reports?.length ? [["report", t("Report"), `report.html${who}`]] : [])
@@ -170,8 +170,8 @@ const Student = (() => {
     where.replaceChildren(...(full.length ? full.map(([title, rows]) => { const part = make("section", "", "panel"), ul = make("ul"); ul.append(...rows); part.append(make("h2", title), ul); return part; }) : [make("p", empty, "panel")]));
   };
   if (document.body.classList.contains("student")) { heading(); menu(null); }
-  const ready = page === "home" ? null : load();
+  const ready = ["home", "classes"].includes(page) ? null : load();
   // refresh: a page that shows the photo itself puts its own load() here
-  const api = { load, ready, refresh: null, photo, todo, row, go, lists, tell, wrong };
+  const api = { load, ready, refresh: null, photo, todo, row, go, lists, tell, wrong, card };
   return api;
 })();

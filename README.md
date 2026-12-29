@@ -26,12 +26,14 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/results.html`, `public/students.html`, `public/why.html`, `public/contact.html`, `public/tutes.html` | The other public pages |
 | `public/pages.js` | Fills these pages, and their previews on the home page |
 | `public/site.js` | The menu, class times and contact list |
-| `public/classes.html` | A student's home page: next class, to do, classes, marks, and adding a class |
+| `public/classes.html`, `public/classes.js` | A student's home page: next class, to do, and the last marks. It keeps this address, so phones that have the site still open it |
+| `public/my-classes.html`, `public/my-classes.js` | The Classes page: each class with its countdown, fee, recordings, tutes and notices, and adding a class. Old links such as `classes.html#grade-8` come here |
+| `public/class-tools.js` | What these two pages share: the countdown, the Zoom button and the fee |
 | `public/student.js`, `public/shell.js` | The menu of the student pages with the profile button at the top right, and the icons, question boxes and ⋯ menus they share with sir's page |
 | `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` and `public/images/icon*` hold copies of the pi sign |
-| `public/profile.html`, `public/profile.js` | A student's profile: photo, name, number, and password |
+| `public/profile.html`, `public/profile.js` | A student's profile: photo, QR card, name, number and password, and this month's progress |
 | `public/my-photo.js` | Choosing or taking a profile photo, and moving and zooming it |
-| `public/marks-graph.js` | The small progress graph |
+| `public/marks-graph.js` | The progress graph on the Marks page |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |
 | `public/style.css` | Colours and layout |
@@ -162,6 +164,8 @@ Names are shown with capital first letters, on every page, in messages and in th
 - The photo opens only for that family, sir, and assistants with **Attendance**. It shows in **Students**, on **Edit details** of a student, in **Attendance** and when a QR card is scanned. It is never on a public page.
 - To remove a photo that is not suitable: **Students**, ⋯, **Edit details**, **Remove the photo**.
 - Photos are in the database, so the backup has them. Deleting a student deletes the photo.
+- The small camera on the photo opens a menu: choose a photo, take a photo, or remove it.
+- **My progress** shows only what the site has: attendance and homework of this month, counted as in the monthly report, the average of all marks, and this month's fee. Where there is nothing, it says "Nothing yet".
 - **Name, number and password:** a family can correct a name. A new number or password needs the password used now, and is for everyone on that number. A new password logs out their other phones.
 - **Brothers and sisters:** only sir can add one. Under **Students**, press ⋯ and **Add a brother or sister**, or use the same button on **Edit details**. They share the number and password. Someone who creates an account with a number that is already used is told to log in, or to ask sir on WhatsApp.
 
@@ -297,6 +301,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, the profile page and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, the Classes page and its old links, the profile page with its progress numbers, and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.
