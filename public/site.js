@@ -1,4 +1,4 @@
-// Fills the page from details.js and runs the menu and the question.
+// Fills the page from details.js (with sir's changes from /admin) and runs the menu and the question.
 // "16:00" and "18:00" become "4.00 PM to 6.00 PM"
 const classTime = (c) => [c.start, c.end].map((v) => {
   const m = /^(\d{1,2})[:.](\d\d)$/.exec(String(v || "").trim());
@@ -47,6 +47,22 @@ const classTime = (c) => [c.start, c.end].map((v) => {
     else if (menu.classList.contains("open")) { setMenu(false); menuBtn.focus(); }
   });
 
+  // Class cards, on the home page and the Classes page
+  for (const el of all("[data-when]")) {
+    const c = D.classes[el.dataset.when];
+    put(el, line([[c.day, "day"], [classTime(c), "time"]], (...when) => `Online: ${when.join(", ")}`) || "Ask on WhatsApp for the class time");
+  }
+  for (const el of all("[data-hall]")) {
+    const c = D.classes[el.dataset.hall];
+    put(el, c.hall === "none" ? "" : line([[c.hallDay, "day"], [c.hallTime, "time"], [c.hall, "place"]], (...where) => `Physical: ${where.join(", ")}`));
+  }
+  for (const el of all("[data-price]")) {
+    put(el, line([[D.classes[el.dataset.price].price, "price"]], (p) => `LKR ${p}`));
+  }
+
+  // The enrolment fee, on the Classes page while sir has it on
+  if ($("#enrol-fee")) put($("#enrol-fee"), D.enrolFeeOn && D.enrolFee ? `New students pay an enrolment fee of LKR ${D.enrolFee} once.` : "");
+
   // The rest is only on the home page
   if ($("#classes")) {
     // Top of the page
@@ -94,31 +110,6 @@ const classTime = (c) => [c.start, c.end].map((v) => {
     });
     document.documentElement.addEventListener("pointerleave", rest);
     still.addEventListener("change", rest);
-
-    // Class cards
-    // Label on the left, then the day in bold with the time (and place) under it
-    const slot = (el, label, parts, otherwise) => {
-      const filled = line(parts, (...values) => values);
-      if (!filled) return put(el, otherwise);
-      el.classList.add("slot");
-      el.replaceChildren(...[label, ...filled].flatMap((text, i) => {
-        const part = document.createElement(i === 1 ? "b" : "span");
-        part.textContent = text;
-        return [part, " "];
-      }));
-    };
-    for (const el of all("[data-when]")) {
-      const c = D.classes[el.dataset.when];
-      slot(el, "Online:", [[c.day, "day"], [classTime(c), "time"]], "Ask on WhatsApp for the class time");
-    }
-    for (const el of all("[data-hall]")) {
-      const c = D.classes[el.dataset.hall];
-      if (c.hall === "none") put(el, "");
-      else slot(el, "Physical:", [[c.hallDay, "day"], [c.hallTime, "time"], [c.hall, "place"]], "");
-    }
-    for (const el of all("[data-price]")) {
-      put(el, line([[D.classes[el.dataset.price].price, "price"]], (p) => `LKR ${p}`));
-    }
 
     // WhatsApp buttons. Until there is a number, they go to the contact section.
     const number = D.whatsapp.replace(/\D/g, "").replace(/^0/, "94");

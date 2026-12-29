@@ -1,6 +1,8 @@
 /*
-  ALL OF SIR'S DETAILS LIVE IN THIS FILE.
-  Type between the "quotes" and save. Nothing else needs to change.
+  STARTING VALUES FOR SIR'S DETAILS.
+  Sir changes the class details, contact and bank account on the /admin page. Once he saves a grade there,
+  that grade here is no longer used. The same goes for "Contact and bank" and "Settings". Everything else is changed only here.
+  Type between the "quotes" and save.
   Anything left empty shows on the site as [something], so you can see what is missing.
   Before the site goes live, set showMissing to false. Empty details are then hidden.
 */
@@ -38,9 +40,10 @@ const DETAILS = {
     11: { day: "", start: "", end: "", price: "", hallDay: "", hallTime: "", hall: "" }
   },
 
-  // Enrolment fee, paid once by each student before the first class, for example "500".
-  // Empty means enrolling is free.
-  enrolFee: "",
+  // Enrolment fee, paid once by each student before the first enrolment. Sir turns it on under Settings on /admin.
+  // Creating an account is always free.
+  enrolFeeOn: false,
+  enrolFee: "",         // for example "500"
 
   // The Zoom button opens this many minutes before the class. Sir adds the links on the /admin page.
   openMinutesBefore: 15,

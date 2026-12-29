@@ -6,12 +6,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHmac } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../server.js";
 
 const SECRET = "whsec_test", PASS = "a-long-password";
 const quiet = { error() {}, log() {} };
 const checkouts = new Map();
-let gateway, app, base, dir, lastBody, down = false, time = 0;
+let gateway, app, base, dir, env, again, lastBody, down = false, time = 0;
 const write = (more) => fs.writeFileSync(path.join(dir, "details.js"), `const DETAILS = ${JSON.stringify({
   classes: { 6: { price: "" }, 7: { price: "" }, 8: { price: "2,000", day: "Friday", start: "16:00", end: "18:00" } },
   bank: { bankName: "B", accountName: "N", accountNumber: "1" }, ...more
@@ -37,7 +38,10 @@ before(async () => {
   const api = await listen(gateway);
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-"));
   write({});
-  app = createApp({ SITE_URL: "https://site.example", PAYMENTS_LK_SECRET_KEY: "sk_test_abc", PAYMENTS_LK_WEBHOOK_SECRET: SECRET, ADMIN_PASSWORD: PASS, DATA_DIR: path.join(dir, "data"), DETAILS_FILE: path.join(dir, "details.js") }, { apiBase: api, log: quiet, clock: () => time || Date.now() });
+  env = { SITE_URL: "https://site.example", PAYMENTS_LK_SECRET_KEY: "sk_test_abc", PAYMENTS_LK_WEBHOOK_SECRET: SECRET, ADMIN_PASSWORD: PASS, DATA_DIR: path.join(dir, "data"), DETAILS_FILE: path.join(dir, "details.js") };
+  // The same site and the same data once more, as after a restart
+  again = () => createApp(env, { apiBase: api, log: quiet, clock: () => time || Date.now() });
+  app = again();
   base = await listen(app);
   auth.Cookie = await teacher();
 });
@@ -115,7 +119,7 @@ test("enrol: needs an account, takes several grades, can be undone", async () =>
   assert.deepEqual((await s.me()).grades, [8]);
 });
 test("enrolment fee: when it is on, it is paid once before enrolling", async () => {
-  write({ enrolFee: "500" });
+  write({ enrolFeeOn: true, enrolFee: "500" });
   const s = await join("Fee Student", []);
   assert.equal((await s.me()).feeDue, 50000);
   assert.equal((await post("/api/enrol", { grade: 8 }, s.as)).status, 402);
@@ -227,7 +231,7 @@ test("sir can give a new password and remove a student", async () => {
 });
 test("private files are not served", async () => {
   for (const p of ["/.env", "/server.js", "/data/site.db", "/..%2fserver.js", "/%2e%2e/server.js", "/admin.html"]) assert.equal((await get(p)).status, 404, p);
-  for (const p of ["/", "/account.html", "/classes.html", "/pay.html"]) assert.equal((await get(p)).status, 200, p);
+  for (const p of ["/", "/account.html", "/courses.html", "/classes.html", "/pay.html"]) assert.equal((await get(p)).status, 200, p);
 });
 test("teacher: logs in on the same form, and the cookie is safe", async () => {
   const res = await post("/api/login", { user: " Sir ", password: PASS });
@@ -277,6 +281,341 @@ test("teacher: a student login in the same browser ends the teacher's", async ()
   await refused(as, "old teacher code");
   await teacher("sir", s.as);
   assert.equal((await s.me()).student, null);
+});
+// What the pages get as DETAILS
+const pageDetails = async (at = base) => new Function(`${await (await fetch(at + "/details.js")).text()};return DETAILS`)();
+const CLASS = { grade: 8, day: "Friday", start: "16:00", end: "18:00", price: "2,000", hallDay: "", hallTime: "", hall: "" };
+const CONTACT = { whatsapp: "", phone: "", facebook: "", youtube: "", bank: { bankName: "B", branch: "", accountName: "N", accountNumber: "12345" } };
+const close = (server) => new Promise((r) => { server.close(r); server.closeAllConnections(); });
+test("details: what sir saves is used by the pages, countdown, Zoom button and payment", async () => {
+  const s = await join("Moved Class");
+  assert.equal((await pageDetails()).classes[8].price, "2,000");
+  await post("/api/admin/link", { grade: 8, url: "https://zoom.us/j/9" }, auth);
+  const res = await post("/api/admin/class", { grade: 8, day: "monday", start: "9:00", end: "10:30", price: "2500", hallDay: "Sunday", hallTime: "8.00 AM", hall: " Galle,  Hall 1 " }, auth);
+  assert.equal(res.status, 200);
+  const now = { day: "Monday", start: "09:00", end: "10:30", price: "2,500", hallDay: "Sunday", hallTime: "8.00 AM", hall: "Galle, Hall 1" };
+  assert.deepEqual(await res.json(), now);
+  assert.deepEqual((await pageDetails()).classes[8], now);
+  assert.deepEqual((await (await get("/api/options")).json()).grades, [{ grade: 8, cents: 250000 }]);
+  // Monday 09:00 in Sri Lanka is 03:30 UTC. 4 January 2027 is a Monday.
+  time = Date.parse("2027-01-04T03:14:00Z");
+  assert.equal(new Date((await s.me()).lessons[8].startsAt).toISOString(), "2027-01-04T03:30:00.000Z");
+  assert.equal((await get("/api/join?grade=8", s.as)).status, 403);
+  time = Date.parse("2027-01-04T03:16:00Z");
+  assert.equal((await get("/api/join?grade=8", s.as)).status, 302);
+  time = 0;
+  await buy(s);
+  assert.equal(lastBody.amountCents, 250000);
+  // Other grades, and other settings, still come from details.js
+  write({ classes: { 6: { price: "900" }, 8: { price: "1" } }, students: "500+" });
+  const d = await pageDetails();
+  assert.deepEqual([d.classes[6].price, d.classes[8].price, d.students], ["900", "2,500", "500+"]);
+  write({});
+  const second = again(), at = await listen(second);
+  assert.equal((await pageDetails(at)).classes[8].price, "2,500", "kept after a restart");
+  await close(second);
+  await post("/api/admin/class", CLASS, auth);
+});
+test("details: contact and bank are saved and used", async () => {
+  const res = await post("/api/admin/contact", { whatsapp: "077 123 4567", phone: "+94 91 222 3333", facebook: "https://www.facebook.com/sir", youtube: "https://youtu.be/abc", bank: { bankName: "Test Bank", branch: "Galle", accountName: "A Sir", accountNumber: "1234 5678-90" } }, auth);
+  assert.equal(res.status, 200);
+  const d = await pageDetails();
+  assert.deepEqual([d.whatsapp, d.phone, d.facebook, d.youtube], ["94771234567", "+94 91 222 3333", "https://www.facebook.com/sir", "https://youtu.be/abc"]);
+  assert.deepEqual(d.bank, { bankName: "Test Bank", branch: "Galle", accountName: "A Sir", accountNumber: "1234567890" });
+  const none = { bankName: "", branch: "", accountName: "", accountNumber: "" };
+  assert.equal((await post("/api/admin/contact", { ...CONTACT, bank: none }, auth)).status, 200);
+  assert.equal((await (await get("/api/options")).json()).bank, false);
+  await post("/api/admin/contact", CONTACT, auth);
+});
+test("details: wrong values are refused and nothing changes", async () => {
+  const before = await pageDetails();
+  for (const bad of [{ grade: 12 }, { grade: "8" }, { day: "Someday" }, { day: "" }, { start: "25:00" }, { start: "" }, { end: "16:00" }, { end: "15:00" }, { price: "free" }, { price: "-5" }, { price: "5" }, { price: "2.000" }, { price: "1e5" }, { price: "100,001" }, { price: 2000 }, { price: ["2000"] }, { price: undefined }, { hall: "Galle" }, { hallDay: "Sunday" }, { hallDay: "Sunday", hallTime: "8.00 AM", hall: "x".repeat(121) }]) assert.equal((await post("/api/admin/class", { ...CLASS, ...bad }, auth)).status, 400, JSON.stringify(bad));
+  for (const bad of [{ whatsapp: "123" }, { whatsapp: "077 123 4567 x" }, { phone: "call me" }, { facebook: "javascript:alert(1)" }, { facebook: "http://facebook.com/sir" }, { facebook: "https://facebook.com.evil.example/" }, { facebook: "https://facebook.com@evil.example/" }, { youtube: "https://evil-youtube.com/" }, { youtube: null }, { bank: null }, { bank: { ...CONTACT.bank, accountNumber: "12AB5" } }, { bank: { ...CONTACT.bank, accountName: "" } }]) assert.equal((await post("/api/admin/contact", { ...CONTACT, ...bad }, auth)).status, 400, JSON.stringify(bad));
+  assert.deepEqual(await pageDetails(), before);
+});
+test("details: only the teacher can save", async () => {
+  const s = await join("Cheap Class"), before = await pageDetails();
+  for (const [p, v] of [["class", { ...CLASS, price: "10" }], ["contact", CONTACT]]) {
+    assert.equal((await post(`/api/admin/${p}`, v)).status, 401);
+    assert.equal((await post(`/api/admin/${p}`, v, s.as)).status, 401);
+    assert.equal((await post(`/api/admin/${p}`, v, { ...auth, Origin: "https://evil.example" })).status, 403);
+  }
+  assert.deepEqual(await pageDetails(), before);
+});
+test("details: a new price does not change payments already made", async () => {
+  const early = await buy(await join("Paid Early")), open = await buy(await join("Card Page Open")), late = await join("Paid Late");
+  const paid = (id) => hook({ type: "payment.succeeded", data: { reference: id, mode: "test", currency: "LKR", amountCents: 200000, status: "succeeded", id: `pay_${id}` } });
+  await paid(early.id);
+  const slip = new URL((await (await post("/api/pay/bank", { grade: 8, month: await month(), slip: PNG, shown: 200000 }, (await join("Slip Early")).as)).json()).url, base).searchParams.get("order");
+  await post("/api/admin/class", { ...CLASS, price: "3,000" }, auth);
+  await paid(open.id);
+  assert.equal(await open.status(), "paid");
+  const { orders } = await (await get("/api/admin/orders", auth)).json();
+  for (const id of [early.id, open.id, slip]) assert.equal(orders.find((o) => o.id === id).cents, 200000);
+  // A page opened before the change is told about it, and is not charged a price it did not show
+  const old = await post("/api/pay/card", { grade: 8, month: await month(), shown: 200000 }, late.as);
+  assert.equal(old.status, 409);
+  assert.match((await old.json()).error, /3,000/);
+  await buy(late);
+  assert.equal(lastBody.amountCents, 300000);
+  await post("/api/admin/class", CLASS, auth);
+});
+const setFee = (enrolFeeOn, enrolFee = "500", headers = auth) => post("/api/admin/settings", { enrolFeeOn, enrolFee }, headers);
+test("settings: only sir can turn the enrolment fee on, with a good amount", async () => {
+  const s = await join("Fee Changer", []);
+  assert.deepEqual((await (await get("/api/admin/details", auth)).json()).settings, { enrolFeeOn: false, enrolFee: "" });
+  assert.equal((await setFee(true, "10", s.as)).status, 401);
+  assert.equal((await setFee(true, "10", { ...auth, Origin: "https://evil.example" })).status, 403);
+  for (const [on, amount] of [[true, ""], [true, "free"], [true, "5"], [false, "-1"], ["yes", "500"], [undefined, "500"], [true, 500]]) assert.equal((await setFee(on, amount)).status, 400, JSON.stringify([on, amount]));
+  assert.equal((await s.me()).feeDue, 0);
+  assert.deepEqual(await (await setFee(true, "1500")).json(), { enrolFeeOn: true, enrolFee: "1,500" });
+  assert.equal((await s.me()).feeDue, 150000);
+  assert.equal((await setFee(false, "1500")).status, 200);
+  assert.equal((await s.me()).feeDue, 0);
+  assert.equal((await post("/api/pay/card", { kind: "enrol" }, s.as)).status, 400);
+  assert.equal((await post("/api/enrol", { grade: 8 }, s.as)).status, 200);
+});
+test("enrolment fee: a bank slip counts once sir accepts it, for every grade after that", async () => {
+  const old = await join("Already In", [6]);
+  await setFee(true);
+  assert.equal((await old.me()).feeDue, 0, "already in a class");
+  assert.equal((await post("/api/enrol", { grade: 7 }, old.as)).status, 200);
+  assert.equal((await post("/api/pay/card", { kind: "enrol" }, old.as)).status, 409);
+  const s = await join("Slip Fee", []);
+  const enrol = async (grade) => (await post("/api/enrol", { grade }, s.as)).status;
+  assert.equal(await enrol(6), 402);
+  const sent = await post("/api/pay/bank", { kind: "enrol", slip: PNG, shown: 50000 }, s.as);
+  assert.equal(sent.status, 200);
+  const id = new URL((await sent.json()).url, base).searchParams.get("order");
+  assert.equal(await enrol(6), 402, "slip not checked yet");
+  assert.equal((await post("/api/pay/bank", { kind: "enrol", slip: PNG }, s.as)).status, 409, "not asked twice");
+  await post("/api/admin/decide", { id, paid: false }, auth);
+  assert.equal(await enrol(6), 402, "slip refused");
+  await post("/api/admin/decide", { id, paid: true }, auth);
+  for (const grade of [6, 7, 8]) assert.equal(await enrol(grade), 200);
+  await setFee(true, "900");
+  assert.equal((await s.me()).feeDue, 0, "a new amount is not asked from those who paid");
+  await post("/api/admin/decide", { id, paid: false }, auth);
+  assert.equal((await s.me()).feeDue, 90000, "sir took the payment back");
+  await setFee(false);
+});
+test("several grades: each has its own countdown and opens 15 minutes before its own class", async () => {
+  const s = await join("Three Grades", [6, 7, 8]);
+  await post("/api/admin/class", { ...CLASS, grade: 6, day: "Saturday", start: "08:00", end: "10:00" }, auth);
+  await post("/api/admin/class", { ...CLASS, grade: 7, day: "Saturday", start: "10:30", end: "12:00" }, auth);
+  for (const grade of [6, 7]) await post("/api/admin/link", { grade, url: `https://zoom.us/j/${grade}` }, auth);
+  // Saturday 2 January 2027, 08:00 and 10:30 in Sri Lanka
+  time = Date.parse("2027-01-02T02:16:00Z");
+  const { lessons } = await s.me();
+  assert.deepEqual([6, 7, 8].map((g) => new Date(lessons[g].startsAt).toISOString()), ["2027-01-02T02:30:00.000Z", "2027-01-02T05:00:00.000Z", "2027-01-08T10:30:00.000Z"]);
+  assert.deepEqual([6, 7, 8].map((g) => lessons[g].open), [true, false, false]);
+  for (const g of [6, 7, 8]) assert.equal(lessons[g].startsAt - lessons[g].opensAt, 15 * 60_000);
+  assert.equal((await get("/api/join?grade=6", s.as)).headers.get("location"), "https://zoom.us/j/6");
+  for (const g of [7, 8]) assert.equal((await get(`/api/join?grade=${g}`, s.as)).status, 403);
+  time = 0;
+});
+test("Classes page: open to everyone, in every menu, and English medium is written", async () => {
+  const page = async (p) => (await get(p)).text();
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/pay.html", "/thanks.html"]) assert.match((await page(p)).match(/<nav[\s\S]*?<\/nav>/)[0], /<a href="courses\.html"[^>]*>Classes<\/a>/, p);
+  for (const p of ["/", "/courses.html", "/classes.html"]) assert.match(await page(p), /English medium/, p);
+  const html = await page("/courses.html");
+  for (const g of [6, 7, 8, 9, 10, 11]) for (const part of [`data-when="${g}"`, `data-hall="${g}"`, `data-price="${g}"`, `href="classes.html#grade-${g}"`]) assert.ok(html.includes(part), part);
+});
+test("teacher: a stranger's wrong passwords do not lock sir out", async () => {
+  env.TRUST_PROXY = "1";
+  const from = (address, more = {}) => ({ "X-Forwarded-For": address, ...more });
+  const login = async (password, headers) => (await post("/api/login", { user: "sir", password }, headers)).status;
+  const first = await post("/api/login", { user: "sir", password: PASS }, from("10.0.0.1"));
+  const known = first.headers.getSetCookie().find((c) => c.startsWith("device="));
+  assert.match(known, /HttpOnly; SameSite=Lax; .*Secure$/);
+  const device = { Cookie: known.split(";")[0] };
+  for (let i = 0; i < 12; i++) await login(`guess-${i}`, from("10.0.0.1"));
+  assert.equal(await login(PASS, from("10.0.0.1")), 429, "the stranger's network waits");
+  assert.equal(await login(PASS, from("10.0.0.2")), 200, "another network");
+  assert.equal(await login(PASS, from("10.0.0.1", device)), 200, "sir's own device on the same network");
+  // Wrong student logins on the same network do not count against sir either
+  for (let i = 0; i < 101; i++) await post("/api/login", { user: "x", password: "x" }, from("10.0.0.3"));
+  assert.equal(await login(PASS, from("10.0.0.3")), 200);
+  // The device code opens nothing by itself, a made-up one does not help, and it has its own limit
+  await refused(device, "device code only");
+  assert.equal(await login(PASS, from("10.0.0.1", { Cookie: `device=${"a".repeat(64)}` })), 429);
+  for (let i = 0; i < 10; i++) assert.equal(await login("wrong", from("10.0.0.4", device)), 401);
+  assert.equal(await login(PASS, from("10.0.0.4", device)), 429);
+  const second = again(), at = await listen(second);
+  for (let i = 0; i < 11; i++) await fetch(at + "/api/login", { method: "POST", headers: { "Content-Type": "application/json", ...from("10.0.0.1") }, body: JSON.stringify({ user: "sir", password: "wrong" }) });
+  const after = await fetch(at + "/api/login", { method: "POST", headers: { "Content-Type": "application/json", ...from("10.0.0.1", device) }, body: JSON.stringify({ user: "sir", password: PASS }) });
+  assert.equal(after.status, 200, "still known after a restart");
+  await close(second);
+  delete env.TRUST_PROXY;
+});
+// Grade 8 is on Fridays, 16:00 to 18:00 in Sri Lanka (10:30 to 12:30 UTC). 7 January 2028 is a Friday.
+const on = (iso) => { time = Date.parse(iso); };
+// Sir's login lasts 12 hours, so a test that moves the clock logs in again
+const sirNow = async () => ({ Cookie: await teacher() });
+const realTime = async () => { time = 0; auth.Cookie = await teacher(); };
+const next = async (s, grade = 8) => { const l = (await s.me()).lessons[grade]; return l && new Date(l.startsAt).toISOString(); };
+test("one class: cancelled for one date, and the next week is normal", async () => {
+  on("2028-01-05T04:00:00Z");
+  const sir = await sirNow(), s = await join("Cancelled Class"), other = await join("Other Grade", [6]), change = (v) => post("/api/admin/change", { grade: 8, date: "2028-01-07", cancel: true, ...v }, sir);
+  await post("/api/admin/link", { grade: 8, url: "https://zoom.us/j/8" }, sir);
+  const before = await next(other, 6);
+  assert.equal(await next(s), "2028-01-07T10:30:00.000Z");
+  assert.equal((await change()).status, 200);
+  assert.equal(await next(s), "2028-01-14T10:30:00.000Z");
+  assert.equal(await next(other, 6), before, "other grades stay");
+  assert.deepEqual((await s.me()).changes[8], [{ date: "2028-01-07", day: "", start: "", end: "" }]);
+  on("2028-01-07T10:31:00Z");
+  assert.equal((await get("/api/join?grade=8", s.as)).status, 403, "no Zoom link on the cancelled day");
+  assert.equal((await post("/api/admin/change-undo", { grade: 8, date: "2028-01-07" }, await sirNow())).status, 200);
+  assert.equal((await get("/api/join?grade=8", s.as)).status, 302);
+  await realTime();
+});
+test("one class: the countdown and Zoom button follow a moved class", async () => {
+  on("2028-01-05T04:00:00Z");
+  let sir = await sirNow();
+  const s = await join("Class On Sunday"), change = (v) => post("/api/admin/change", { grade: 8, date: "2028-01-07", cancel: false, day: "2028-01-09", start: "08:00", end: "09:30", ...v }, sir);
+  for (const bad of [{ grade: 12 }, { grade: "8" }, { date: "2028-01-08" }, { date: "2027-12-31" }, { date: null }, { cancel: "no" }, { day: "2028-02-31" }, { day: "" }, { day: "2028-01-04" }, { day: "2029-01-01" }, { start: "" }, { end: "08:00" }, { day: "2028-01-07", start: "16:00", end: "18:00" }]) assert.equal((await change(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await change({ day: "2028-01-14", start: "17:00", end: "19:00" })).status, 409, "on top of another class");
+  assert.equal((await change()).status, 200);
+  assert.equal(await next(s), "2028-01-09T02:30:00.000Z");
+  const tryJoin = async () => (await get("/api/join?grade=8", s.as)).status;
+  on("2028-01-07T10:31:00Z"); assert.equal(await tryJoin(), 403, "the usual time is closed");
+  on("2028-01-09T02:14:00Z"); assert.equal(await tryJoin(), 403);
+  on("2028-01-09T02:15:00Z"); assert.equal(await tryJoin(), 302);
+  // The usual date is over, but the moved class can still be moved again or cancelled
+  on("2028-01-08T04:00:00Z");
+  sir = await sirNow();
+  assert.equal((await change({ start: "10:00", end: "11:00" })).status, 200);
+  assert.equal(await next(s), "2028-01-09T04:30:00.000Z");
+  on("2028-01-09T05:30:00Z");
+  assert.equal(await next(s), "2028-01-14T10:30:00.000Z", "back to normal");
+  assert.deepEqual((await s.me()).changes[8], []);
+  await realTime();
+});
+test("notices: for one grade or all, until the end of the last day", async () => {
+  on("2028-01-05T04:00:00Z");
+  const sir = await sirNow(), eight = await join("Notice Eight"), six = await join("Notice Six", [6]), seen = async (s) => (await s.me()).notices.map((n) => n.text);
+  const add = (v) => post("/api/admin/notice", { grade: 8, text: "Bring a ruler", until: "2028-01-06", ...v }, sir);
+  for (const bad of [{ grade: 5 }, { grade: "0" }, { text: " " }, { text: 5 }, { text: "x".repeat(501) }, { until: "2028-01-04" }, { until: "soon" }, { until: "" }]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await add()).status, 200);
+  assert.equal((await add({ grade: 0, text: "Holiday <b>week</b>\nSee you soon" })).status, 200);
+  assert.deepEqual(await seen(eight), ["Holiday <b>week</b>\nSee you soon", "Bring a ruler"]);
+  assert.deepEqual(await seen(six), ["Holiday <b>week</b>\nSee you soon"]);
+  on("2028-01-06T18:29:00Z"); assert.equal((await seen(eight)).length, 2, "23:59 in Sri Lanka");
+  on("2028-01-06T18:30:00Z"); assert.equal((await seen(eight)).length, 0);
+  on("2028-01-05T05:00:00Z");
+  const { notices } = await (await get("/api/admin/notices", sir)).json();
+  for (const { id } of notices) assert.equal((await post("/api/admin/notice-remove", { id }, sir)).status, 200);
+  assert.deepEqual(await seen(eight), []);
+  await realTime();
+});
+const PDF = Buffer.from("%PDF-1.4\nsecret tute\n%%EOF");
+test("recordings and tutes: only students enrolled in that grade can open them", async () => {
+  const s = await join("Tute Reader"), other = await join("Tute Outsider", [6]), files = path.join(dir, "data", "files");
+  const add = (v, as = auth) => post("/api/admin/material", { grade: 8, kind: "tute", title: "Algebra (1) අ", ...v }, as);
+  const pdf = PDF.toString("base64"), url = "https://youtu.be/abc?t=1";
+  for (const bad of [{}, { pdf, url }, { pdf, title: "" }, { pdf, title: "x".repeat(101) }, { pdf, kind: "game" }, { pdf, grade: 12 }, { url: "http://youtu.be/abc" }, { url: "javascript:alert(1)" }, { pdf: Buffer.from("<script>alert(1)</script>").toString("base64") }, { pdf: PNG }, { pdf: ["JVBERi0="] }]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await add({ pdf }, s.as)).status, 401);
+  assert.equal((await add({ pdf }, { ...auth, Origin: "https://evil.example" })).status, 403);
+  assert.deepEqual(fs.readdirSync(files), [], "nothing is kept from refused files");
+  assert.equal((await add({ pdf })).status, 200);
+  assert.equal((await add({ url, kind: "recording", title: "Lesson 1" })).status, 200);
+  const me = await s.me(), [video, tute] = me.materials[8];
+  assert.deepEqual([video.title, video.pdf, tute.title, tute.pdf], ["Lesson 1", 0, "Algebra (1) අ", 1]);
+  assert.equal(JSON.stringify(me).includes("youtu.be"), false, "the link is not in the page");
+  const open = (m, as) => get(`/api/material?id=${m.id}`, as);
+  const got = await open(tute, s.as);
+  assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("cache-control"), got.headers.get("x-content-type-options")], [200, "application/pdf", "no-store", "nosniff"]);
+  assert.match(got.headers.get("content-disposition"), /^attachment; .*filename\*=UTF-8''Algebra%20%281%29%20%E0%B6%85\.pdf$/);
+  assert.deepEqual(Buffer.from(await got.arrayBuffer()), PDF);
+  assert.equal((await open(video, s.as)).headers.get("location"), url);
+  for (const m of [video, tute]) {
+    assert.equal((await open(m, {})).status, 401, "visitor");
+    assert.equal((await open(m, other.as)).status, 403, "another grade");
+    assert.equal((await get(`/api/admin/material?id=${m.id}`, s.as)).status, 401);
+  }
+  assert.equal((await get(`/api/admin/material?id=${tute.id}`, auth)).status, 200);
+  const [name] = fs.readdirSync(files);
+  for (const p of [`/data/files/${name}`, `/files/${name}`, `/..%2fdata/files/${name}`]) assert.equal((await get(p)).status, 404, p);
+  await post("/api/leave", { grade: 8 }, s.as);
+  assert.equal((await open(tute, s.as)).status, 403, "left the class");
+  assert.equal((await post("/api/admin/material-remove", { id: tute.id }, auth)).status, 200);
+  assert.deepEqual(fs.readdirSync(files), [], "the file goes too");
+  assert.equal((await open(tute, s.as)).status, 404);
+  await post("/api/admin/material-remove", { id: video.id }, auth);
+});
+test("tutes: 10 MB is allowed and more is not", async () => {
+  const full = Buffer.alloc(10 * 1024 * 1024, 32), add = (b) => post("/api/admin/material", { grade: 8, kind: "tute", title: "Big", pdf: b.toString("base64") }, auth);
+  full.write("%PDF-1.4");
+  const over = await add(Buffer.concat([full, Buffer.from(" ")]));
+  assert.equal(over.status, 413);
+  assert.match((await over.json()).error, /10 MB/);
+  assert.equal((await add(full)).status, 200);
+  const { materials: [m] } = await (await get("/api/admin/materials", auth)).json();
+  // A file missing on the server gives an answer and does not stop the site
+  for (const f of fs.readdirSync(path.join(dir, "data", "files"))) fs.rmSync(path.join(dir, "data", "files", f));
+  assert.equal((await get(`/api/admin/material?id=${m.id}`, auth)).status, 404);
+  assert.equal((await post("/api/admin/material-remove", { id: m.id }, auth)).status, 200);
+});
+test("not paid this month: leaves out paid students and slips being checked", async () => {
+  on("2028-03-08T04:00:00Z");
+  const sir = await sirNow(), owes = await join("March Owes"), paid = await join("March Paid"), slip = await join("March Slip"), last = await join("February Paid");
+  const pay = async (s, m) => new URL((await (await post("/api/pay/bank", { grade: 8, month: m, slip: PNG }, s.as)).json()).url, base).searchParams.get("order");
+  await post("/api/admin/decide", { id: await pay(paid, "2028-03"), paid: true }, sir);
+  await post("/api/admin/decide", { id: await pay(last, "2028-02"), paid: true }, sir);
+  const id = await pay(slip, "2028-03");
+  const list = async () => { const u = await (await get("/api/admin/unpaid", sir)).json(), g = u.grades.find((x) => x.grade === 8); assert.equal(u.month, "2028-03"); return { ...g, names: g.students.map((s) => s.name).filter((n) => /March|February/.test(n)) }; };
+  const now = await list();
+  assert.deepEqual([now.names, now.checking, now.cents], [["February Paid", "March Owes"], 1, 200000]);
+  assert.equal(now.students.find((s) => s.name === "March Owes").phone, `94${owes.phone.slice(1)}`);
+  await post("/api/admin/decide", { id, paid: false }, sir);
+  assert.deepEqual((await list()).names, ["February Paid", "March Owes", "March Slip"]);
+  await realTime();
+});
+test("attendance: the Zoom button marks a student once, under the right class date", async () => {
+  on("2028-04-05T04:00:00Z");
+  const here = await join("April Here"), away = await join("April Away");
+  await post("/api/admin/link", { grade: 8, url: "https://zoom.us/j/8" }, await sirNow());
+  const press = (s) => get("/api/join?grade=8", s.as);
+  // Friday 7 April 2028. Too early is not attendance.
+  on("2028-04-07T10:00:00Z"); assert.equal((await press(here)).status, 403);
+  on("2028-04-07T10:20:00Z"); await press(here);
+  on("2028-04-07T11:00:00Z"); await press(here);
+  const late = await join("April New");
+  const sheet = async (starts = "") => { const a = await (await get(`/api/admin/attendance?grade=8&starts=${starts}`, await sirNow())).json(), only = (l) => l.map((s) => s.name).filter((n) => n.startsWith("April")); return { ...a, in: only(a.joined), out: only(a.missed) }; };
+  const first = Date.parse("2028-04-07T10:30:00Z"), a = await sheet();
+  assert.deepEqual([a.starts, a.in, a.out], [first, ["April Here"], ["April Away"]], "April New enrolled after the class started");
+  assert.equal(a.joined[0].joined, "2028-04-07T10:20:00.000Z");
+  on("2028-04-14T10:30:00Z"); await press(away); await press(late);
+  const b = await sheet();
+  assert.deepEqual([b.dates.slice(0, 2).map((d) => d.count), b.in, b.out], [[2, 1], ["April Away", "April New"], ["April Here"]]);
+  assert.deepEqual((await sheet(first)).in, ["April Here"], "the older class is still there");
+  await realTime();
+});
+test("downloads: CSV opens safely in Excel, and the backup is a whole database", async () => {
+  const s = await join('=HYPERLINK("http://evil.example","x")', [6, 8], { town: "@Galle, South" });
+  await post("/api/pay/bank", { grade: 8, month: await month(), slip: PNG }, s.as);
+  const res = await get("/api/admin/students.csv", auth), raw = Buffer.from(await res.arrayBuffer());
+  assert.match(res.headers.get("content-disposition"), /^attachment; filename="students-\d{4}-\d\d-\d\d\.csv"$/);
+  assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf], "Excel needs this to read Sinhala names");
+  const p = s.phone, phone = `"${p.slice(0, 3)} ${p.slice(3, 6)} ${p.slice(6)}"`;
+  assert.ok(raw.toString().includes(`"'=HYPERLINK(""http://evil.example"",""x"")","'@Galle, South","13",${phone},"Grade 6, Grade 8",`), raw.toString());
+  const money = await (await get("/api/admin/payments.csv", auth)).text();
+  assert.match(money, /"'=HYPERLINK[^\r]*"Grade 8","\d{4}-\d\d","2000\.00","Bank transfer","Slip to check","Real"\r\n/);
+  for (const line of [...raw.toString().slice(1).split("\r\n"), ...money.split("\r\n")]) assert.doesNotMatch(line, /(^|,)"\s*[=+@-]/);
+  const file = path.join(dir, "restored.db"), backup = await get("/api/admin/backup", auth);
+  assert.match(backup.headers.get("content-disposition"), /^attachment; filename="maths-site-backup-/);
+  fs.writeFileSync(file, Buffer.from(await backup.arrayBuffer()));
+  const copy = new DatabaseSync(file);
+  assert.equal(copy.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+  assert.equal(copy.prepare("SELECT COUNT(*) AS n FROM students").get().n, (await (await get("/api/admin/students", auth)).json()).students.length);
+  copy.close();
+  assert.equal(fs.readdirSync(path.join(dir, "data")).some((f) => f.startsWith("backup")), false, "no copy is left on the server");
+});
+test("admin page: the menu has five parts, and each part is there", async () => {
+  const html = await (await get("/admin", auth)).text(), menu = html.match(/<nav[\s\S]*?<\/nav>/)[0];
+  assert.deepEqual([...menu.matchAll(/href="#\/(\w+)"/g)].map((m) => m[1]), ["home", "payments", "classes", "students", "settings"]);
+  for (const [, name] of menu.matchAll(/href="#\/(\w+)"/g)) assert.ok(html.includes(`data-page="${name}"`), name);
 });
 test("password guessing is slowed down", async () => {
   const s = await join("Guessed At", []);

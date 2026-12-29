@@ -17,24 +17,52 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 
 | File | What it does |
 | --- | --- |
-| `public/details.js` | Class times, prices, phone numbers, bank account and settings. Start here |
+| `public/details.js` | Starting values for class times, prices, contact and bank account, and the other settings |
 | `public/index.html` | Home page. Anyone can see it |
 | `public/account.html` | Log in for students and sir. Create account, for students only |
+| `public/courses.html` | All classes. Anyone can see it without logging in |
 | `public/classes.html` | A student's classes, countdowns and Zoom buttons |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/style.css` | Colours and layout |
-| `admin.html`, `public/admin.js` | Sir's page: payments, Zoom links, students |
+| `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page, with a menu: Home, Payments, Classes, Students, Settings |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
-| `data` | Made by the site. Holds students' details, payments and slips |
+| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs (`data/files`) and what sir saved on `/admin` |
+
+## Sir's page
+
+The menu is on the left, or at the bottom on a phone.
+
+| Menu | What sir does there |
+| --- | --- |
+| Home | Sees what needs doing and the next classes. Adds notices |
+| Payments | Checks slips, sees who has not paid this month, downloads payments |
+| Classes | Cancels or moves one class, changes class details and Zoom links, adds recordings and tutes, sees attendance |
+| Students | Finds students, gives new passwords, downloads the list |
+| Settings | Contact and bank, enrolment fee, backup |
+
+- **Cancel or move a class** changes one date for one grade. The student's countdown and Zoom button follow it, and the next week is normal again. **Back to normal** undoes it. The weekly time on the home page does not change.
+- **Notices** are for one grade or all grades. They show on the student's page until the end of the last day.
+- **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
+- **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Money paid by hand is not known to the site. The WhatsApp button only writes the reminder; sir presses send.
+- **Attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
+
+## Change class details
+
+Sir logs in, opens `/admin` and uses **Class details** under Classes (days, times, places, prices) and **Contact and bank** under Settings (WhatsApp, phone, Facebook, YouTube, bank account). Each grade has its own **Save** button. The home page, countdowns, Zoom buttons and payments use the new values straight away. Pages already open need a refresh.
+
+- `public/details.js` has only the starting values. Once sir saves a grade, that grade in `details.js` is no longer used. The same goes for **Contact and bank** and **Settings**.
+- A new price is for new payments only. Payments already made, and card pages already opened, keep the old amount.
+- **Settings** turns the enrolment fee on or off and sets the amount. It starts off. When it is on, an account is still free, but a new student pays once, by card or bank slip, before the first enrolment. A slip counts only after sir marks it as paid. Students already in a class when it is turned on do not pay.
+- Everything else (photo, results, other settings) is still changed in `details.js`.
 
 ## How it works
 
 - Sir's login ends after 12 hours, when he presses **Log out**, or when the site restarts. A student login never opens `/admin`.
-- After 10 wrong tries for `sir`, wait 15 minutes. Restarting the site also clears this.
+- After 10 wrong tries for `sir`, that network waits 15 minutes. A browser where sir has logged in during the last year has its own count, so a stranger's wrong tries cannot lock it, even on the same Wi-Fi. A browser sir has never used, on the same network as the stranger, still has to wait. Restarting the site also clears this.
 - Class times, physical classes and prices need no login. An account is needed only to enrol.
 - One WhatsApp number makes one account. A student can enrol in as many grades as they like.
 - The Zoom button opens 15 minutes before the class. Until then the link is not in the page at all. Sir pastes the links on `/admin`.
-- Settings in `public/details.js`: `openMinutesBefore`, `enrolFee` (empty means free) and `feeBeforeZoom` (off).
+- Settings in `public/details.js`: `openMinutesBefore` and `feeBeforeZoom` (off).
 - If a student forgets their password, sir presses **New password** on `/admin` and sends it on WhatsApp.
 - Empty details show as `[...]`. Before going live, set `showMissing` to `false`.
 
@@ -52,10 +80,16 @@ payments.lk does not document bank transfer, so the site does it. The student se
 
 ## Put it online
 
-The host must run Node.js, use https and keep the `data` folder between restarts. HTML-only hosting is not enough. Back up `data` often. Never put `data` or `.env` on GitHub (`.gitignore` already keeps them out).
+The host must run Node.js, use https and keep the `data` folder between restarts. HTML-only hosting is not enough. Back up `data` often. If the host puts a proxy in front of the site (most do), set `TRUST_PROXY=1` in `.env`, or all visitors look like one network and share the same limit on wrong passwords. Never put `data` or `.env` on GitHub (`.gitignore` already keeps them out).
+
+## Backup
+
+**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. Slip photos and PDFs are not in it: copy `data/slips` and `data/files` too.
+
+To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
 
 ## Tests
 
-`npm test` checks accounts, sir's login (visitors and students are refused on every admin address), enrolling, Zoom links and payments against a stand-in for payments.lk.
+`npm test` checks accounts, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, the not paid list, downloads and payments against a stand-in for payments.lk.
 
 The font is Lexend, licence in `public/fonts/OFL.txt`.

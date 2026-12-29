@@ -79,6 +79,7 @@
     button.textContent = bank ? "Sending the slip" : "Opening the card page";
     try {
       const data = enrolling ? { kind: "enrol" } : { grade: Number($("#grade").value), month: $("#month").value };
+      data.shown = price(); // so a price that changed meanwhile is noticed
       if (bank) data.slip = await read(slip);
       const res = await fetch(`api/pay/${method()}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
       const answer = await res.json();

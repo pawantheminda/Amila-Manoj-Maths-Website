@@ -13,10 +13,17 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 const SLIP_LIMIT = 5 * 1024 * 1024;
+const PDF_LIMIT = 10 * 1024 * 1024;
 
 const stretch = promisify(scrypt);
 const SESSION_DAYS = 30;
 const TEACHER_HOURS = 12;
+const DEVICE_DAYS = 365;
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// Sri Lanka is always 5 hours 30 minutes ahead of UTC.
+const MIN = 60_000, DAY = 1440 * MIN, LOCAL = 330 * MIN;
+const dateOf = (ms) => new Date(ms + LOCAL).toISOString().slice(0, 10);
+const WEEKS = 8; // how many coming classes sir can cancel or move
 
 class Refuse extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -29,7 +36,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const lk = key ? new PaymentsLk(key, apiBase ? { apiBase, maxRetries: 0 } : {}) : null;
   const dataDir = env.DATA_DIR || path.join(HERE, "data");
   const slipDir = path.join(dataDir, "slips");
-  fs.mkdirSync(slipDir, { recursive: true, mode: 0o700 });
+  const fileDir = path.join(dataDir, "files"); // sir's PDFs, never inside public
+  for (const dir of [slipDir, fileDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
   const db = new DatabaseSync(path.join(dataDir, "site.db"));
   db.exec(`PRAGMA journal_mode = WAL;
@@ -45,6 +53,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL, created TEXT NOT NULL,
       PRIMARY KEY (student, grade)
     );
+    CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS links (grade INTEGER PRIMARY KEY, url TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY, token TEXT NOT NULL, created TEXT NOT NULL,
@@ -53,6 +63,22 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       cents INTEGER NOT NULL, method TEXT NOT NULL, mode TEXT NOT NULL,
       status TEXT NOT NULL, checkout TEXT, slip TEXT, note TEXT, updated TEXT NOT NULL
     );
+    -- One class date that sir cancelled (day is empty) or moved. date is the usual date.
+    CREATE TABLE IF NOT EXISTS changes (
+      grade INTEGER NOT NULL, date TEXT NOT NULL, day TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, PRIMARY KEY (grade, date)
+    );
+    -- Grade 0 is all grades. until is the last day it shows.
+    CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, text TEXT NOT NULL, until TEXT NOT NULL);
+    -- Each has a url or a file, not both.
+    CREATE TABLE IF NOT EXISTS materials (
+      id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, url TEXT, file TEXT
+    );
+    -- starts is when that class started, so two classes on one day stay apart.
+    CREATE TABLE IF NOT EXISTS attendance (
+      student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, grade INTEGER NOT NULL, starts INTEGER NOT NULL, joined TEXT NOT NULL,
+      PRIMARY KEY (student, grade, starts)
+    );
+    CREATE INDEX IF NOT EXISTS by_class ON attendance (grade, starts);
     CREATE INDEX IF NOT EXISTS by_month ON orders (month, grade);
     CREATE INDEX IF NOT EXISTS by_student ON orders (student);`);
   const find = db.prepare("SELECT * FROM orders WHERE id = ?");
@@ -65,10 +91,20 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const counted = db.prepare("SELECT kind, grade, month, status FROM orders WHERE student = ? AND status IN ('paid', 'review') AND mode IN ('live', ?)");
   const byPhone = db.prepare("SELECT * FROM students WHERE phone = ?");
   const gradesOf = db.prepare("SELECT grade FROM enrolments WHERE student = ? ORDER BY grade");
-  const now = () => new Date().toISOString();
+  const now = () => new Date(clock()).toISOString();
 
-  // Prices and bank details come from the same details.js the pages use, read fresh each time.
-  const details = () => vm.runInNewContext(`${fs.readFileSync(env.DETAILS_FILE || path.join(PUBLIC, "details.js"), "utf8")};DETAILS`, {}, { timeout: 500 });
+  // details.js has the starting values. What sir saved on /admin goes on top: "contact", "settings", or "grade 6" and so on.
+  const saved = db.prepare("SELECT name, value FROM settings");
+  const save = (name, value) => db.prepare("INSERT INTO settings VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(name, JSON.stringify(value));
+  const details = () => {
+    const d = vm.runInNewContext(`${fs.readFileSync(env.DETAILS_FILE || path.join(PUBLIC, "details.js"), "utf8")};DETAILS`, {}, { timeout: 500 });
+    for (const { name, value } of saved.all()) {
+      const grade = /^grade (\d+)$/.exec(name)?.[1];
+      if (!grade) Object.assign(d, JSON.parse(value));
+      else if (Object.hasOwn(d.classes, grade)) Object.assign(d.classes[grade], JSON.parse(value));
+    }
+    return d;
+  };
   const cents = (price) => {
     const text = String(price || "").replace(/[,\s]/g, "");
     return /^\d+(\.\d{1,2})?$/.test(text) && Number(text) >= 10 ? Math.round(Number(text) * 100) : 0;
@@ -91,7 +127,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   };
   const ip = (req) => (env.TRUST_PROXY === "1" && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || req.socket.remoteAddress || "";
 
-  const body = (req, max) => new Promise((resolve, reject) => {
+  const body = (req, max, most = "5 MB") => new Promise((resolve, reject) => {
     const parts = [];
     let size = 0;
     req.on("data", (part) => {
@@ -99,13 +135,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       if (size <= max) parts.push(part);
       else if (parts.length) parts.length = 0;
     });
-    req.on("end", () => (size > max ? reject(new Refuse(413, "That file is too big. Use one under 5 MB.")) : resolve(Buffer.concat(parts))));
+    req.on("end", () => (size > max ? reject(new Refuse(413, `That file is too big. Use one under ${most}.`)) : resolve(Buffer.concat(parts))));
     req.on("error", reject);
   });
-  const json = async (req, max = 20_000) => {
+  const json = async (req, max = 20_000, most) => {
     if (!/^application\/json/.test(req.headers["content-type"] || "")) throw new Refuse(415, "Send JSON.");
     try {
-      const value = JSON.parse((await body(req, max)).toString("utf8"));
+      const value = JSON.parse((await body(req, max, most)).toString("utf8"));
       if (value && typeof value === "object") return value;
     } catch (e) {
       if (e instanceof Refuse) throw e;
@@ -126,6 +162,74 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     const phone = String(value ?? "").replace(/\D/g, "").replace(/^0(?=\d{9}$)/, "94");
     if (!/^94\d{9}$/.test(phone)) throw new Refuse(400, "Write a Sri Lankan phone number, for example 077 123 4567.");
     return phone;
+  };
+
+  // Checks for what sir types on /admin. Each gives back the clean value, or refuses with a reason.
+  const typed = (value, max, label) => {
+    const clean = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : null;
+    if (clean === null || clean.length > max || /\p{Cc}/u.test(clean)) throw new Refuse(400, `Check the ${label}. It is missing or too long.`);
+    return clean;
+  };
+  const dayName = (value) => DAYS.find((d) => d.toLowerCase() === String(value ?? "").trim().toLowerCase()) || "";
+  const time24 = (value) => { const m = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(String(value ?? "").trim()); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : ""; };
+  const checked = (value, label, clean) => {
+    const wrote = typed(value, 20, label);
+    if (wrote && !clean(wrote)) throw new Refuse(400, `Check the ${label}.`);
+    return clean(wrote);
+  };
+  const minutesOf = (value) => { const t = time24(value); return t ? t.slice(0, 2) * 60 + Number(t.slice(3)) : -1; };
+  // A real date like 2027-01-31, or nothing
+  const realDate = (value) => (typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) && new Date(Date.parse(value) || 0).toISOString().slice(0, 10) === value ? value : "");
+  const gradeOf = (value, d = details()) => {
+    if (typeof value !== "number" || !Object.hasOwn(d.classes, value)) throw new Refuse(400, "Pick a grade.");
+    return value;
+  };
+  const httpsLink = (value) => {
+    const link = String(value ?? "").trim();
+    if (link.length > 1000 || !URL.canParse(link) || new URL(link).protocol !== "https:") throw new Refuse(400, "Paste the whole link, starting with https://");
+    return new URL(link).href;
+  };
+  const allOrNone = (values, message) => { if (values.some(Boolean) && !values.every(Boolean)) throw new Refuse(400, message); };
+  const pageLink = (value, label, hosts) => {
+    const link = typed(value, 300, `${label} link`);
+    if (!link) return "";
+    const url = URL.canParse(link) ? new URL(link) : null;
+    if (url?.protocol !== "https:" || !hosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`))) throw new Refuse(400, `Paste the whole ${label} link, starting with https://`);
+    return url.href;
+  };
+  const priceOf = (value, label) => {
+    const wrote = typed(value, 20, label), amount = cents(wrote);
+    if (wrote && (!amount || amount > 10_000_000)) throw new Refuse(400, `Write the ${label} in rupees, from 10 to 100,000. For example 2,000.`);
+    return amount ? (amount / 100).toLocaleString("en-US", { minimumFractionDigits: amount % 100 ? 2 : 0 }) : "";
+  };
+  const classOf = (input) => {
+    const day = checked(input.day, "online day", dayName), start = checked(input.start, "start time", time24), end = checked(input.end, "end time", time24);
+    allOrNone([day, start, end], "Fill in the online day, start time and end time, or leave all three empty.");
+    if (start && end <= start) throw new Refuse(400, "The end time must be after the start time.");
+    let hall = typed(input.hall, 120, "place"), hallDay = checked(input.hallDay, "physical class day", dayName), hallTime = typed(input.hallTime, 40, "physical class time");
+    if (hall.toLowerCase() === "none") { hall = "none"; hallDay = hallTime = ""; }
+    else allOrNone([hallDay, hallTime, hall], "Fill in the physical class day, time and place, or leave all three empty.");
+    return { day, start, end, price: priceOf(input.price, "price"), hallDay, hallTime, hall };
+  };
+  const settingsOf = (input) => {
+    if (typeof input.enrolFeeOn !== "boolean") throw new Refuse(400, "Choose if the enrolment fee is on or off.");
+    const enrolFee = priceOf(input.enrolFee, "enrolment fee");
+    if (input.enrolFeeOn && !enrolFee) throw new Refuse(400, "Write the enrolment fee before you turn it on.");
+    return { enrolFeeOn: input.enrolFeeOn, enrolFee };
+  };
+  const contactOf = (input) => {
+    const whatsapp = typed(input.whatsapp, 20, "WhatsApp number"), phone = typed(input.phone, 20, "phone number"), b = input.bank || {};
+    if (phone) phoneOf(phone);
+    if (/[^\d\s+()-]/.test(whatsapp + phone)) throw new Refuse(400, "Write phone numbers with numbers only, for example 077 123 4567.");
+    const bank = { bankName: typed(b.bankName, 60, "bank name"), branch: typed(b.branch, 60, "branch"), accountName: typed(b.accountName, 80, "account name"), accountNumber: typed(b.accountNumber, 30, "account number").replace(/[\s-]/g, "") };
+    if (bank.accountNumber && !/^\d{5,20}$/.test(bank.accountNumber)) throw new Refuse(400, "Write the account number with numbers only.");
+    const needed = [bank.bankName, bank.accountName, bank.accountNumber];
+    allOrNone(bank.branch ? [...needed, bank.branch] : needed, "Fill in the bank, account name and account number, or leave the whole bank account empty.");
+    return {
+      whatsapp: whatsapp && phoneOf(whatsapp), phone, bank,
+      facebook: pageLink(input.facebook, "Facebook", ["facebook.com", "fb.com", "fb.me"]),
+      youtube: pageLink(input.youtube, "YouTube", ["youtube.com", "youtu.be"])
+    };
   };
 
   // Passwords are stored stretched and salted, never as typed.
@@ -149,12 +253,20 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     db.prepare("DELETE FROM sessions WHERE token = ?").run(print(codeIn(req, "session")));
     teachers.delete(print(codeIn(req, "teacher")));
   };
+  // A browser where sir has logged in before. It opens nothing without the password: it only gets its own count of wrong tries.
+  const knownDevice = (req) => {
+    const token = print(codeIn(req, "device"));
+    return db.prepare("SELECT 1 FROM devices WHERE token = ? AND until > ?").get(token, clock()) ? token : "";
+  };
   const startTeacher = (req) => {
     endLogins(req);
     for (const [k, until] of teachers) if (until <= clock()) teachers.delete(k);
     const token = randomBytes(32).toString("hex");
     teachers.set(print(token), clock() + TEACHER_HOURS * 3_600_000);
-    return { "Set-Cookie": [cookie("teacher", token, TEACHER_HOURS * 3600), cookie("session", "", 0)] };
+    const device = knownDevice(req) ? codeIn(req, "device") : randomBytes(32).toString("hex");
+    db.prepare("DELETE FROM devices WHERE until <= ?").run(clock());
+    db.prepare("INSERT INTO devices VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET until = excluded.until").run(print(device), clock() + DEVICE_DAYS * 86_400_000);
+    return { "Set-Cookie": [cookie("teacher", token, TEACHER_HOURS * 3600), cookie("session", "", 0), cookie("device", device, DEVICE_DAYS * 86_400)] };
   };
   const startSession = (req, id) => {
     endLogins(req);
@@ -175,26 +287,67 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new Refuse(403, "Not allowed.");
   };
 
-  const enrolCents = (d) => cents(d.enrolFee);
+  const enrolCents = (d) => (d.enrolFeeOn === true ? cents(d.enrolFee) : 0);
   const feePaid = (s) => counted.all(s.id, mode).some((o) => o.kind === "enrol" && o.status === "paid");
+  // What the student must pay before enrolling. Someone already in a class when the fee was turned on does not pay,
+  // but someone whose slip sir refused does.
+  const refusedSlip = db.prepare("SELECT 1 FROM orders WHERE student = ? AND kind = 'enrol' AND status = 'rejected'");
+  const feeDue = (d, s) => (feePaid(s) || (gradesOf.all(s.id).length && !refusedSlip.get(s.id)) ? 0 : enrolCents(d));
 
-  // The class that is on now, or the next one. Sri Lanka is always 5 hours 30 minutes ahead of UTC.
+  // The coming classes of a grade. usual: by the weekly time. held: the ones that really happen, with sir's changes. changes: what he changed.
   const linkOf = db.prepare("SELECT url FROM links WHERE grade = ?");
-  const lesson = (d, s, grade) => {
-    const c = d.classes[grade] || {};
-    const day = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(String(c.day).trim().toLowerCase());
-    const minutes = (v) => { const m = /^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(String(v).trim()); return m ? m[1] * 60 + Number(m[2]) : -1; };
-    const start = minutes(c.start);
-    if (day < 0 || start < 0) return null;
-    const length = minutes(c.end) > start ? minutes(c.end) - start : 120;
-    const MIN = 60_000, DAY = 1440 * MIN, LOCAL = 330 * MIN;
-    const t = clock(), midnight = Math.floor((t + LOCAL) / DAY) * DAY - LOCAL;
-    let startsAt = midnight + ((day - new Date(t + LOCAL).getUTCDay() + 7) % 7) * DAY + start * MIN;
-    if (startsAt + length * MIN <= t) startsAt += 7 * DAY;
-    const opensAt = startsAt - (Number(d.openMinutesBefore) || 15) * MIN;
-    const unpaid = d.feeBeforeZoom === true && !counted.all(s.id, mode).some((o) => o.kind === "fee" && o.grade === grade && o.month === months()[0]);
-    return { startsAt, opensAt, endsAt: startsAt + length * MIN, unpaid, open: t >= opensAt && !unpaid, link: Boolean(linkOf.get(grade)) };
+  const changesOf = db.prepare("SELECT date, day, start, end FROM changes WHERE grade = ? ORDER BY date");
+  const at = (date, minutes) => Date.parse(date) - LOCAL + minutes * MIN;
+  const coming = (d, grade) => {
+    const c = d.classes[grade] || {}, t = clock(), all = changesOf.all(grade), usual = [];
+    const day = DAYS.indexOf(dayName(c.day)), start = minutesOf(c.start), end = minutesOf(c.end);
+    if (day >= 0 && start >= 0) {
+      const today = Date.parse(dateOf(t)), first = today + ((day - new Date(today).getUTCDay() + 7) % 7) * DAY;
+      // Enough weeks that one is left even if every change is a cancelled class
+      for (let i = 0; i <= WEEKS + all.length; i++) {
+        const date = new Date(first + i * 7 * DAY).toISOString().slice(0, 10), startsAt = at(date, start);
+        const endsAt = startsAt + (end > start ? end - start : 120) * MIN;
+        if (endsAt > t) usual.push({ date, startsAt, endsAt });
+      }
+    }
+    const moved = all.filter((x) => x.day).map((x) => ({ date: x.date, startsAt: at(x.day, minutesOf(x.start)), endsAt: at(x.day, minutesOf(x.end)) })).filter((x) => x.endsAt > t);
+    const held = [...usual.filter((u) => !all.some((x) => x.date === u.date)), ...moved].sort((x, y) => x.startsAt - y.startsAt);
+    const changes = all.filter((x) => (x.day ? moved.some((m) => m.date === x.date) : x.date >= dateOf(t)));
+    return { usual: usual.slice(0, WEEKS), held, changes };
   };
+  // The class that is on now, or the next one
+  const lesson = (d, s, grade) => {
+    const next = coming(d, grade).held[0], t = clock();
+    if (!next) return null;
+    const opensAt = next.startsAt - (Number(d.openMinutesBefore) || 15) * MIN;
+    const unpaid = d.feeBeforeZoom === true && !counted.all(s.id, mode).some((o) => o.kind === "fee" && o.grade === grade && o.month === months()[0]);
+    return { startsAt: next.startsAt, opensAt, endsAt: next.endsAt, unpaid, open: t >= opensAt && !unpaid, link: Boolean(linkOf.get(grade)) };
+  };
+
+  const materialsOf = db.prepare("SELECT id, kind, title, file IS NOT NULL AS pdf FROM materials WHERE grade = ? ORDER BY id DESC");
+  const material = (url) => {
+    const m = db.prepare("SELECT * FROM materials WHERE id = ?").get(Number(url.searchParams.get("id")) || 0);
+    if (!m) throw new Refuse(404, "That is no longer here.");
+    return m;
+  };
+  const openMaterial = (res, m) => {
+    if (m.file) return privateFile(res, path.join(fileDir, m.file), "application/pdf", `${m.title}.pdf`);
+    res.writeHead(302, { Location: m.url, "Cache-Control": "no-store" });
+    res.end();
+  };
+
+  // For Excel: a name like =1+1 must stay a name and never run as a formula.
+  const csv = (res, name, rows) => {
+    const cell = (v) => { const t = String(v ?? ""); return `"${(/^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+    download(res, "text/csv; charset=utf-8", `${name}-${dateOf(clock())}.csv`, "\uFEFF" + rows.map((r) => r.map(cell).join(",") + "\r\n").join(""));
+  };
+  const download = (res, type, name, content) => {
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", "Content-Disposition": `attachment; filename="${name}"` });
+    res.end(content);
+  };
+  // With spaces, Excel keeps the first 0.
+  const phoneText = (phone) => `0${phone.slice(2, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}`;
+  const timeText = (iso) => new Date(Date.parse(iso) + LOCAL).toISOString().slice(0, 16).replace("T", " ");
 
   // The price is always ours, never the browser's.
   const newOrder = (s, input, method, status, slip) => {
@@ -206,6 +359,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     if (!price) throw new Refuse(400, "That is not open for payment yet.");
     if (kind === "fee" && !gradesOf.all(s.id).some((g) => g.grade === grade)) throw new Refuse(400, "Enrol in that class first.");
     if (!months().includes(month)) throw new Refuse(400, "Pick a month.");
+    if (kind === "enrol" && !feeDue(d, s)) throw new Refuse(409, "You do not need to pay the enrolment fee.");
+    // Sir may have changed the price while this page was open.
+    if (input.shown !== undefined && input.shown !== price) throw new Refuse(409, `The fee is now LKR ${(price / 100).toLocaleString("en-US")}. Refresh the page before you pay.${method === "bank" ? " If you already sent the old amount, tell sir on WhatsApp." : ""}`);
     if (counted.all(s.id, mode).some((o) => o.kind === kind && (kind === "enrol" || (o.grade === grade && o.month === month)))) throw new Refuse(409, "That fee is already paid or being checked.");
     const letters = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
     const id = "AM-" + Array.from({ length: 7 }, () => letters[randomInt(letters.length)]).join("");
@@ -235,13 +391,21 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
   const same = (a, b) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
   const teacherLogin = (req, password) => {
     if ((env.ADMIN_PASSWORD || "").length < 12) throw new Refuse(503, "Set ADMIN_PASSWORD (12 letters or more) in .env first.");
-    limit(`admin ${ip(req)}`, 10, 15);
+    // Strangers share a count by network. Sir's own browsers each have their own, so nobody else can use it up.
+    const device = knownDevice(req), who = device ? `device ${device}` : `admin ${ip(req)}`;
+    limit(who, 10, 15);
     if (!same(password, env.ADMIN_PASSWORD)) throw new Refuse(401, "The number, user name or password is wrong.");
-    hits.delete(`admin ${ip(req)}`);
+    hits.delete(who);
     return startTeacher(req);
   };
 
   const routes = {
+    // The pages get the details with sir's changes in them, not the file itself.
+    "GET /details.js": (req, res) => {
+      const script = `const DETAILS = ${JSON.stringify(details())};`;
+      res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store" });
+      res.end(script);
+    },
     "GET /api/options": (req, res) => {
       const d = details();
       const open = Object.keys(d.classes).map(Number).filter((g) => cents(d.classes[g].price));
@@ -252,14 +416,18 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/me": (req, res) => {
       const s = visitor(req);
       if (!s) return send(res, 200, { student: null, teacher: isTeacher(req) });
-      const d = details();
+      const d = details(), grades = gradesOf.all(s.id).map((g) => g.grade);
+      const each = (make) => Object.fromEntries(grades.map((g) => [g, make(g)]));
       send(res, 200, {
         now: clock(),
-        lessons: Object.fromEntries(gradesOf.all(s.id).map((g) => [g.grade, lesson(d, s, g.grade)])),
+        lessons: each((g) => lesson(d, s, g)),
+        changes: each((g) => coming(d, g).changes),
+        materials: each((g) => materialsOf.all(g)),
+        notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
         student: { name: s.name, town: s.town, age: s.age, phone: s.phone },
-        grades: gradesOf.all(s.id).map((g) => g.grade),
+        grades,
         payments: counted.all(s.id, mode),
-        feeDue: enrolCents(d) && !feePaid(s) ? enrolCents(d) : 0
+        feeDue: feeDue(d, s)
       });
     },
     "POST /api/signup": async (req, res) => {
@@ -280,8 +448,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       sameSite(req);
       const input = await json(req);
       const user = String(input.user ?? "").trim();
-      limit(`login ${ip(req)}`, 100, 15);
       if (user.toLowerCase() === "sir") return send(res, 200, { ok: true, teacher: true }, teacherLogin(req, String(input.password ?? "")));
+      limit(`login ${ip(req)}`, 100, 15);
       const phone = phoneOf(user);
       limit(`login ${phone}`, 10, 15);
       const s = byPhone.get(phone);
@@ -301,7 +469,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const input = await json(req);
       const d = details();
       if (typeof input.grade !== "number" || !Object.hasOwn(d.classes, input.grade)) throw new Refuse(400, "Pick a grade.");
-      if (enrolCents(d) && !feePaid(s)) throw new Refuse(402, "Pay the enrolment fee first.");
+      if (feeDue(d, s)) throw new Refuse(402, "Pay the enrolment fee first.");
       db.prepare("INSERT OR IGNORE INTO enrolments VALUES (?, ?, ?)").run(s.id, input.grade, now());
       send(res, 200, { ok: true });
     },
@@ -310,12 +478,20 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const s = student(req);
       const grade = Number(url.searchParams.get("grade"));
       if (!gradesOf.all(s.id).some((g) => g.grade === grade)) throw new Refuse(403, "Enrol in that class first.");
-      const now = lesson(details(), s, grade), link = linkOf.get(grade);
-      if (now?.unpaid) throw new Refuse(403, "Pay this month's fee first.");
-      if (!now?.open) throw new Refuse(403, "This class is not open yet.");
+      const next = lesson(details(), s, grade), link = linkOf.get(grade);
+      if (next?.unpaid) throw new Refuse(403, "Pay this month's fee first.");
+      if (!next?.open) throw new Refuse(403, "This class is not open yet.");
       if (!link) throw new Refuse(404, "Sir has not added the Zoom link yet. Ask on WhatsApp.");
+      // Attendance: the first press counts, for the class that is on now
+      db.prepare("INSERT OR IGNORE INTO attendance VALUES (?, ?, ?, ?)").run(s.id, grade, next.startsAt, now());
       res.writeHead(302, { Location: link.url, "Cache-Control": "no-store" });
       res.end();
+    },
+    // Recordings and tutes: the link or PDF is given only here, only to students enrolled in that grade now.
+    "GET /api/material": (req, res, url) => {
+      const s = student(req), m = material(url);
+      if (!gradesOf.all(s.id).some((g) => g.grade === m.grade)) throw new Refuse(403, "Enrol in that class first.");
+      openMaterial(res, m);
     },
     "POST /api/leave": async (req, res) => {
       sameSite(req);
@@ -400,7 +576,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       const month = /^\d{4}-\d{2}$/.test(url.searchParams.get("month")) ? url.searchParams.get("month") : months()[0];
       const orders = db.prepare("SELECT id, created, name, phone, kind, grade, month, cents, method, mode, status, slip IS NOT NULL AS slip FROM orders WHERE month = ? ORDER BY created DESC").all(month);
       const all = db.prepare("SELECT DISTINCT month FROM orders").all().map((r) => r.month);
-      send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders });
+      const waiting = db.prepare("SELECT month, COUNT(*) AS count FROM orders WHERE status = 'review' GROUP BY month ORDER BY month").all();
+      send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders, waiting });
     },
     "POST /api/admin/decide": async (req, res) => {
       sameSite(req);
@@ -410,17 +587,44 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
       db.prepare("UPDATE orders SET status = ?, updated = ? WHERE id = ?").run(paid ? "paid" : "rejected", now(), order.id);
       send(res, 200, { ok: true });
     },
+    "GET /api/admin/details": (req, res) => {
+      const d = details(), words = (from, names) => Object.fromEntries(names.map((n) => [n, String(from?.[n] ?? "")]));
+      send(res, 200, {
+        classes: Object.entries(d.classes).map(([g, c]) => ({ grade: Number(g), ...words(c, ["price", "hallTime", "hall"]), day: dayName(c.day), start: time24(c.start), end: time24(c.end), hallDay: dayName(c.hallDay) })),
+        contact: { ...words(d, ["whatsapp", "phone", "facebook", "youtube"]), bank: words(d.bank, ["bankName", "branch", "accountName", "accountNumber"]) },
+        settings: { enrolFeeOn: d.enrolFeeOn === true, ...words(d, ["enrolFee"]) }
+      });
+    },
+    // A new price is for new payments only. Each order keeps the amount it was made with.
+    "POST /api/admin/class": async (req, res) => {
+      sameSite(req);
+      const input = await json(req);
+      gradeOf(input.grade);
+      const value = classOf(input);
+      save(`grade ${input.grade}`, value);
+      send(res, 200, value);
+    },
+    "POST /api/admin/contact": async (req, res) => {
+      sameSite(req);
+      const value = contactOf(await json(req));
+      save("contact", value);
+      send(res, 200, value);
+    },
+    "POST /api/admin/settings": async (req, res) => {
+      sameSite(req);
+      const value = settingsOf(await json(req));
+      save("settings", value);
+      send(res, 200, value);
+    },
     "GET /api/admin/links": (req, res) => {
       send(res, 200, { links: Object.keys(details().classes).map((g) => ({ grade: Number(g), url: linkOf.get(Number(g))?.url || "" })) });
     },
     "POST /api/admin/link": async (req, res) => {
       sameSite(req);
       const { grade, url } = await json(req);
-      if (typeof grade !== "number" || !Object.hasOwn(details().classes, grade)) throw new Refuse(400, "Pick a grade.");
-      const link = String(url ?? "").trim();
-      if (!link) db.prepare("DELETE FROM links WHERE grade = ?").run(grade);
-      else if (link.length > 1000 || !URL.canParse(link) || new URL(link).protocol !== "https:") throw new Refuse(400, "Paste the whole link, starting with https://");
-      else db.prepare("INSERT INTO links VALUES (?, ?) ON CONFLICT (grade) DO UPDATE SET url = excluded.url").run(grade, new URL(link).href);
+      gradeOf(grade);
+      if (!String(url ?? "").trim()) db.prepare("DELETE FROM links WHERE grade = ?").run(grade);
+      else db.prepare("INSERT INTO links VALUES (?, ?) ON CONFLICT (grade) DO UPDATE SET url = excluded.url").run(grade, httpsLink(url));
       send(res, 200, { ok: true });
     },
     "GET /api/admin/students": (req, res) => {
@@ -447,10 +651,155 @@ export function createApp(env, { apiBase, log = console, clock = Date.now } = {}
     "GET /api/admin/slip": (req, res, url) => {
       const order = find.get(url.searchParams.get("order") || "");
       if (!order?.slip) throw new Refuse(404, "There is no slip.");
-      const type = { jpg: "image/jpeg", png: "image/png", pdf: "application/pdf" }[order.slip.split(".")[1]];
-      res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", "Content-Disposition": `${type === "application/pdf" ? "attachment" : "inline"}; filename="${order.id}.${order.slip.split(".")[1]}"` });
-      fs.createReadStream(path.join(slipDir, order.slip)).pipe(res);
+      const end = order.slip.split(".")[1];
+      privateFile(res, path.join(slipDir, order.slip), { jpg: "image/jpeg", png: "image/png", pdf: "application/pdf" }[end], `${order.id}.${end}`);
+    },
+
+    // One class date cancelled or moved. Every other week stays as it is.
+    "GET /api/admin/schedule": (req, res) => {
+      const d = details();
+      send(res, 200, {
+        today: dateOf(clock()),
+        grades: Object.keys(d.classes).map(Number).map((grade) => {
+          const { usual, held, changes } = coming(d, grade), c = d.classes[grade];
+          // A class already moved can be changed again, even after its usual date has gone
+          const dates = [...new Set([...changes.filter((x) => x.day).map((x) => x.date), ...usual.map((u) => u.date)])].sort();
+          return { grade, start: time24(c.start), end: time24(c.end), link: Boolean(linkOf.get(grade)), next: held[0] || null, dates, changes: changes.map((x) => ({ ...x, undo: usual.some((u) => u.date === x.date) })) };
+        })
+      });
+    },
+    "POST /api/admin/change": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), d = details(), grade = gradeOf(input.grade, d), { usual, held, changes } = coming(d, grade);
+      const before = usual.find((u) => u.date === input.date);
+      if (!before && !changes.some((x) => x.day && x.date === input.date)) throw new Refuse(400, "Pick one of the coming class dates.");
+      if (typeof input.cancel !== "boolean") throw new Refuse(400, "Choose to cancel or move the class.");
+      let day = "", start = "", end = "";
+      if (!input.cancel) {
+        day = realDate(input.day);
+        start = checked(input.start, "start time", time24);
+        end = checked(input.end, "end time", time24);
+        if (!day || !start || !end) throw new Refuse(400, "Fill in the new date, start time and end time.");
+        if (end <= start) throw new Refuse(400, "The end time must be after the start time.");
+        const from = at(day, minutesOf(start)), to = at(day, minutesOf(end));
+        if (from <= clock()) throw new Refuse(400, "The new time has already passed. Pick a later one.");
+        if (from > clock() + 90 * DAY) throw new Refuse(400, "Pick a new date in the next 90 days.");
+        if (before?.startsAt === from && before.endsAt === to) throw new Refuse(400, "That is the usual time. Pick a different date or time.");
+        if (held.some((h) => h.date !== input.date && h.startsAt < to && from < h.endsAt)) throw new Refuse(409, `Grade ${grade} already has a class at that time.`);
+      }
+      db.prepare("INSERT INTO changes VALUES (?, ?, ?, ?, ?) ON CONFLICT (grade, date) DO UPDATE SET day = excluded.day, start = excluded.start, end = excluded.end").run(grade, input.date, day, start, end);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/change-undo": async (req, res) => {
+      sameSite(req);
+      const { grade, date } = await json(req);
+      const { changes } = db.prepare("DELETE FROM changes WHERE grade = ? AND date = ?").run(Number(grade) || 0, String(date));
+      if (!changes) throw new Refuse(404, "That change is no longer here.");
+      send(res, 200, { ok: true });
+    },
+
+    "GET /api/admin/notices": (req, res) => {
+      send(res, 200, { today: dateOf(clock()), notices: db.prepare("SELECT id, grade, text, until FROM notices ORDER BY id DESC").all() });
+    },
+    "POST /api/admin/notice": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), grade = input.grade === 0 ? 0 : gradeOf(input.grade);
+      const words = typeof input.text === "string" ? input.text.toWellFormed().replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : "";
+      if (!words || words.length > 500) throw new Refuse(400, "Write the notice, in 500 letters or less.");
+      const until = realDate(input.until);
+      if (!until || until < dateOf(clock())) throw new Refuse(400, "Pick the last day to show it, today or later.");
+      db.prepare("INSERT INTO notices (created, grade, text, until) VALUES (?, ?, ?, ?)").run(now(), grade, words, until);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/notice-remove": async (req, res) => {
+      sameSite(req);
+      const { changes } = db.prepare("DELETE FROM notices WHERE id = ?").run(Number((await json(req)).id) || 0);
+      if (!changes) throw new Refuse(404, "That notice is no longer here.");
+      send(res, 200, { ok: true });
+    },
+
+    "GET /api/admin/materials": (req, res) => {
+      send(res, 200, { materials: db.prepare("SELECT id, created, grade, kind, title, file IS NOT NULL AS pdf FROM materials ORDER BY id DESC").all() });
+    },
+    "GET /api/admin/material": (req, res, url) => openMaterial(res, material(url)),
+    "POST /api/admin/material": async (req, res) => {
+      sameSite(req);
+      const input = await json(req, PDF_LIMIT * 1.4 + 5000, "10 MB"), grade = gradeOf(input.grade);
+      if (!["recording", "tute"].includes(input.kind)) throw new Refuse(400, "Choose recording or tute.");
+      const title = typed(input.title, 100, "title").toWellFormed();
+      if (!title) throw new Refuse(400, "Write a title.");
+      const link = String(input.url ?? "").trim(), pdf = Buffer.from(typeof input.pdf === "string" ? input.pdf : "", "base64");
+      if (!link === !pdf.length) throw new Refuse(400, "Add a link or a PDF, one of them.");
+      if (pdf.length > PDF_LIMIT) throw new Refuse(413, "That file is too big. Use one under 10 MB.");
+      // Looks inside the file, because a name ending in .pdf proves nothing
+      if (pdf.length && pdf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Refuse(400, "That file is not a PDF.");
+      const url = link ? httpsLink(link) : null, name = link ? null : `${randomBytes(16).toString("hex")}.pdf`;
+      if (name) fs.writeFileSync(path.join(fileDir, name), pdf, { mode: 0o600 });
+      db.prepare("INSERT INTO materials (created, grade, kind, title, url, file) VALUES (?, ?, ?, ?, ?, ?)").run(now(), grade, input.kind, title, url, name);
+      send(res, 200, { ok: true });
+    },
+    "POST /api/admin/material-remove": async (req, res) => {
+      sameSite(req);
+      const m = db.prepare("DELETE FROM materials WHERE id = ? RETURNING file").get(Number((await json(req)).id) || 0);
+      if (!m) throw new Refuse(404, "That is no longer here.");
+      if (m.file) fs.rmSync(path.join(fileDir, m.file), { force: true });
+      send(res, 200, { ok: true });
+    },
+
+    // Enrolled, but no fee paid for this month. A slip waiting for sir is counted apart, so nobody who sent one gets a reminder.
+    "GET /api/admin/unpaid": (req, res) => {
+      const d = details(), month = months()[0];
+      const rows = db.prepare(`SELECT e.grade, s.id, s.name, s.phone, (SELECT MIN(o.status) FROM orders o WHERE o.student = s.id AND o.kind = 'fee' AND o.grade = e.grade
+        AND o.month = ? AND o.status IN ('paid', 'review') AND o.mode IN ('live', ?)) AS fee FROM enrolments e JOIN students s ON s.id = e.student ORDER BY s.name COLLATE NOCASE`).all(month, mode);
+      send(res, 200, {
+        month,
+        grades: Object.keys(d.classes).map(Number).map((grade) => {
+          const mine = rows.filter((r) => r.grade === grade);
+          return { grade, cents: cents(d.classes[grade].price), checking: mine.filter((r) => r.fee === "review").length, students: mine.filter((r) => !r.fee).map(({ id, name, phone }) => ({ id, name, phone })) };
+        })
+      });
+    },
+    "GET /api/admin/attendance": (req, res, url) => {
+      const grade = gradeOf(Number(url.searchParams.get("grade")));
+      const dates = db.prepare("SELECT starts, COUNT(*) AS count FROM attendance WHERE grade = ? GROUP BY starts ORDER BY starts DESC").all(grade);
+      const starts = (dates.find((x) => x.starts === Number(url.searchParams.get("starts"))) || dates[0])?.starts;
+      if (!starts) return send(res, 200, { dates, starts: null, joined: [], missed: [] });
+      const joined = db.prepare("SELECT s.name, s.phone, a.joined FROM attendance a JOIN students s ON s.id = a.student WHERE a.grade = ? AND a.starts = ? ORDER BY s.name COLLATE NOCASE").all(grade, starts);
+      // Only students who were already in the class when it started
+      const missed = db.prepare(`SELECT s.name, s.phone FROM enrolments e JOIN students s ON s.id = e.student WHERE e.grade = ? AND e.created <= ?
+        AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student = s.id AND a.grade = e.grade AND a.starts = ?) ORDER BY s.name COLLATE NOCASE`).all(grade, new Date(starts).toISOString(), starts);
+      send(res, 200, { dates, starts, joined, missed });
+    },
+
+    "GET /api/admin/students.csv": (req, res) => {
+      const rows = db.prepare("SELECT * FROM students ORDER BY name COLLATE NOCASE").all();
+      csv(res, "students", [["Name", "Town", "Age", "WhatsApp", "Grades", "Joined"], ...rows.map((s) => [s.name, s.town, s.age, phoneText(s.phone), gradesOf.all(s.id).map((g) => `Grade ${g.grade}`).join(", "), timeText(s.created)])]);
+    },
+    "GET /api/admin/payments.csv": (req, res) => {
+      const states = { paid: "Paid", review: "Slip to check", rejected: "Slip refused", failed: "Card failed", started: "Card not finished" };
+      const rows = db.prepare("SELECT * FROM orders ORDER BY created DESC").all();
+      csv(res, "payments", [["Payment", "Date", "Name", "WhatsApp", "For", "Month", "Amount (LKR)", "Method", "Status", "Real or test"], ...rows.map((o) => [o.id, timeText(o.created), o.name, phoneText(o.phone), o.kind === "enrol" ? "Enrolment fee" : `Grade ${o.grade}`, o.month, (o.cents / 100).toFixed(2), o.method === "card" ? "Card" : "Bank transfer", states[o.status] || o.status, o.mode === "live" ? "Real" : "Test"])]);
+    },
+    // A whole, clean copy of the database, made while the site runs. The copy on the server is removed at once.
+    "GET /api/admin/backup": (req, res) => {
+      const copy = path.join(dataDir, `backup-${randomBytes(8).toString("hex")}.db`);
+      let content;
+      try {
+        db.prepare("VACUUM INTO ?").run(copy);
+        content = fs.readFileSync(copy);
+      } finally {
+        fs.rmSync(copy, { force: true });
+      }
+      download(res, "application/vnd.sqlite3", `maths-site-backup-${dateOf(clock())}.db`, content);
     }
+  };
+
+  // Slips and PDFs from the data folder. A PDF is always downloaded, never run inside this site.
+  const privateFile = (res, full, type, name) => {
+    if (!fs.existsSync(full)) throw new Refuse(404, "That file is missing on the server.");
+    const coded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", "Content-Disposition": `${type === "application/pdf" ? "attachment" : "inline"}; filename="${name.replace(/[^\w .-]/g, "_")}"; filename*=UTF-8''${coded}` });
+    fs.createReadStream(full).on("error", () => res.destroy()).pipe(res);
   };
 
   const file = (res, full, cache = full.endsWith(".woff2") ? "public, max-age=2592000" : "no-cache") => {

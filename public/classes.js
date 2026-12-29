@@ -46,6 +46,24 @@
     return box;
   };
 
+  // Sir's changes to single dates, so a longer countdown makes sense
+  const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const changed = (grade) => me.changes[grade].map((c) => make("p", c.day ? `The class on ${dayText(c.date)} is moved to ${dayText(c.day)}, ${classTime(c)}.` : `No class on ${dayText(c.date)}.`, "changed"));
+  const files = (grade) => {
+    const list = me.materials[grade], box = make("details", "", "files");
+    if (!list.length) return [];
+    box.open = list.length <= 5;
+    box.append(make("summary", `Recordings and tutes (${list.length})`), ...list.map((m) => {
+      const a = make("a", m.title);
+      a.href = `api/material?id=${m.id}`;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.append(make("small", `${m.kind === "tute" ? "Tute" : "Recording"}${m.pdf ? ", PDF" : ""}`));
+      return a;
+    }));
+    return [box];
+  };
+
   const send = async (path, grade) => {
     $("#say").textContent = "";
     try {
@@ -68,12 +86,13 @@
     const online = [hint(c.day, "day"), hint(classTime(c), "time")];
     const hall = [hint(c.hallDay, "day"), hint(c.hallTime, "time"), hint(c.hall, "place")];
     const times = make("div");
+    times.append(make("p", "English medium"));
     if (online.every(Boolean)) times.append(make("p", `Online: ${online.join(", ")}`));
     if (c.hall !== "none" && hall.every(Boolean)) times.append(make("p", `Physical: ${hall.join(", ")}`));
     const acts = make("div", "", "acts");
     li.append(h, times);
     if (mine) {
-      li.append(countdown(grade));
+      li.append(...changed(grade), countdown(grade), ...files(grade));
       const month = options.months[0];
       const paid = me.payments.find((p) => p.kind === "fee" && p.grade === grade && p.month === month)?.status;
       if (paid) li.append(make("p", paid === "paid" ? `${monthName(month)} fee paid` : `${monthName(month)} slip is being checked`, paid === "paid" ? "ok" : ""));
@@ -118,6 +137,11 @@
     $("#hello").textContent = `Hello, ${me.student.name}`;
     $("#logout").hidden = false;
 
+    $("#notices").replaceChildren(...me.notices.map((n) => {
+      const p = make("p", "", "note news");
+      p.append(make("b", n.grade ? `Grade ${n.grade} notice` : "Notice"), make("span", n.text));
+      return p;
+    }));
     $("#fee").hidden = !me.feeDue;
     if (me.feeDue) {
       const waiting = me.payments.some((p) => p.kind === "enrol");
@@ -136,5 +160,7 @@
     await fetch("api/logout", { method: "POST" }).catch(() => {});
     location.href = "index.html";
   });
+  // Back on this page after a while: sir may have moved a class
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && me?.student) load(); });
   load();
 }

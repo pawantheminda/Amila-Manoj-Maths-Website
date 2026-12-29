@@ -5,9 +5,9 @@
 <title>Amila Manoj maths classes</title>
 <meta name="claude:search" content="Home page of an online maths class website for Grades 6 to 11. Visitors pick a grade, see class times and prices, try a hexagon angle question and create an account to enrol. Colourful, with smiling polygon characters, one for each grade.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Online maths classes for Grades 6 to 11 with Amila Manoj sir. Live lessons, recordings and tutes.">
+<meta name="description" content="English medium online maths classes for Grades 6 to 11 with Amila Manoj sir. Live lessons, recordings and tutes.">
 <meta property="og:title" content="Amila Manoj maths classes">
-<meta property="og:description" content="Online maths classes for Grades 6 to 11. Live lessons, recordings and tutes.">
+<meta property="og:description" content="English medium online maths classes for Grades 6 to 11. Live lessons, recordings and tutes.">
 <link rel="icon" href="images/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -19,12 +19,12 @@
     <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
     <nav id="menu" aria-label="Main menu">
       <a href="#top">Home</a>
-      <a href="#classes">Classes</a>
+      <a href="courses.html">Classes</a>
       <a data-link="storeLink" hidden>Store</a>
       <a href="#results">Results</a>
       <div class="drop">
         <button id="grades-btn" type="button" aria-expanded="false" aria-controls="grades">Grades <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M2 4.5 L7 9.5 L12 4.5"></path></svg></button>
-        <ul id="grades" hidden><li><a href="#grade-6">Grade 6</a></li><li><a href="#grade-7">Grade 7</a></li><li><a href="#grade-8">Grade 8</a></li><li><a href="#grade-9">Grade 9</a></li><li><a href="#grade-10">Grade 10</a></li><li><a href="#grade-11">Grade 11</a></li></ul>
+        <ul id="grades" hidden><li><a href="courses.html#grade-6">Grade 6</a></li><li><a href="courses.html#grade-7">Grade 7</a></li><li><a href="courses.html#grade-8">Grade 8</a></li><li><a href="courses.html#grade-9">Grade 9</a></li><li><a href="courses.html#grade-10">Grade 10</a></li><li><a href="courses.html#grade-11">Grade 11</a></li></ul>
       </div>
       <a href="#tutes">Tutes</a>
       <a href="#contact">Contact</a>
@@ -37,9 +37,9 @@
   <section class="hero" id="top">
     <div class="wrap split">
       <div>
-        <p class="pill">Online classes, Grades 6 to 11</p>
+        <p class="pill">English medium, Grades 6 to 11</p>
         <h1><span>Maths</span> made clear, one step at a time</h1>
-        <p class="lead">Live lessons with Amila Manoj sir, recordings to watch again, and tutes sent to your home.</p>
+        <p class="lead">Live English medium maths lessons with Amila Manoj sir, recordings to watch again, and tutes sent to your home.</p>
         <div class="row start">
           <a class="btn" href="#classes">Find your class</a>
           <p class="facts"><b data-facts="students"></b><span data-facts="passes"></span></p>
@@ -77,8 +77,13 @@
 
   <section class="pad" id="classes">
     <div class="wrap">
-      <h2>Every grade has its own shape</h2>
-      <p class="lead">Count the sides. The Grade 6 shape has 6, the Grade 7 shape has 7, all the way up to 11.</p>
+      <div class="row">
+        <div>
+          <p class="pill live">LIVE CLASSES</p>
+          <h2>Popular Classes</h2>
+        </div>
+        <a class="btn view" href="courses.html">View All Classes <span aria-hidden="true">→</span></a>
+      </div>
       <div class="cards">
         <article class="card" id="grade-6" style="--c: #0B8372">
           <div class="banner">
@@ -89,8 +94,7 @@
             <h3>Grade 6 maths</h3>
             <p data-when="6">Online class</p>
             <p data-hall="6">Physical class</p>
-            <div class="row"><strong data-price="6"></strong></div>
-            <div class="row"><a class="pay" href="classes.html#grade-6" aria-label="Enrol in Grade 6">Enrol</a></div>
+            <div class="row"><strong data-price="6"></strong><a class="pay" href="classes.html#grade-6" aria-label="Enrol in Grade 6">Enrol</a></div>
           </div>
         </article>
         <article class="card" id="grade-7" style="--c: #7A50DB">
@@ -102,8 +106,7 @@
             <h3>Grade 7 maths</h3>
             <p data-when="7">Online class</p>
             <p data-hall="7">Physical class</p>
-            <div class="row"><strong data-price="7"></strong></div>
-            <div class="row"><a class="pay" href="classes.html#grade-7" aria-label="Enrol in Grade 7">Enrol</a></div>
+            <div class="row"><strong data-price="7"></strong><a class="pay" href="classes.html#grade-7" aria-label="Enrol in Grade 7">Enrol</a></div>
           </div>
         </article>
         <article class="card" id="grade-8" style="--c: #2F57EF">
@@ -115,47 +118,7 @@
             <h3>Grade 8 maths</h3>
             <p data-when="8">Online class</p>
             <p data-hall="8">Physical class</p>
-            <div class="row"><strong data-price="8"></strong></div>
-            <div class="row"><a class="pay" href="classes.html#grade-8" aria-label="Enrol in Grade 8">Enrol</a></div>
-          </div>
-        </article>
-        <article class="card" id="grade-9" style="--c: #BF540B">
-          <div class="banner">
-            <p class="grade">Grade <b>9</b></p>
-            <svg aria-hidden="true" viewBox="-84 -84 168 168"><polygon points="-23.9,65.8 -60.6,35.0 -68.9,-12.2 -45.0,-53.6 -0.0,-70.0 45.0,-53.6 68.9,-12.2 60.6,35.0 23.9,65.8" fill="#FFD3A8" stroke="#FFD3A8" stroke-width="14" stroke-linejoin="round"></polygon><g transform="translate(0 14) scale(1.15)"><circle cx="-18" cy="-26" r="11" fill="#ffffff"></circle><circle cx="18" cy="-26" r="11" fill="#ffffff"></circle><circle cx="-21" cy="-24" r="5.5" fill="#1B1A4B"></circle><circle cx="15" cy="-24" r="5.5" fill="#1B1A4B"></circle><path d="M-14 -5 Q2 9 14 -8" fill="none" stroke="#1B1A4B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path></g></svg>
-          </div>
-          <div class="info">
-            <h3>Grade 9 maths</h3>
-            <p data-when="9">Online class</p>
-            <p data-hall="9">Physical class</p>
-            <div class="row"><strong data-price="9"></strong></div>
-            <div class="row"><a class="pay" href="classes.html#grade-9" aria-label="Enrol in Grade 9">Enrol</a></div>
-          </div>
-        </article>
-        <article class="card" id="grade-10" style="--c: #CF3F58">
-          <div class="banner">
-            <p class="grade">Grade <b>10</b></p>
-            <svg aria-hidden="true" viewBox="-84 -84 168 168"><polygon points="-21.6,66.6 -56.6,41.1 -70.0,0.0 -56.6,-41.1 -21.6,-66.6 21.6,-66.6 56.6,-41.1 70.0,-0.0 56.6,41.1 21.6,66.6" fill="#FFC4CD" stroke="#FFC4CD" stroke-width="14" stroke-linejoin="round"></polygon><g transform="translate(0 14) scale(1.15)"><circle cx="-18" cy="-26" r="11" fill="#ffffff"></circle><circle cx="18" cy="-26" r="11" fill="#ffffff"></circle><circle cx="-21" cy="-26" r="5.5" fill="#1B1A4B"></circle><circle cx="15" cy="-26" r="5.5" fill="#1B1A4B"></circle><path d="M-13 -7 Q0 14 13 -7 Z" fill="#1B1A4B" stroke="#1B1A4B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path></g></svg>
-          </div>
-          <div class="info">
-            <h3>Grade 10 maths</h3>
-            <p data-when="10">Online class</p>
-            <p data-hall="10">Physical class</p>
-            <div class="row"><strong data-price="10"></strong></div>
-            <div class="row"><a class="pay" href="classes.html#grade-10" aria-label="Enrol in Grade 10">Enrol</a></div>
-          </div>
-        </article>
-        <article class="card" id="grade-11" style="--c: #A8348D">
-          <div class="banner">
-            <p class="grade">Grade <b>11</b></p>
-            <svg aria-hidden="true" viewBox="-84 -84 168 168"><polygon points="-19.7,67.2 -52.9,45.8 -69.3,10.0 -63.7,-29.1 -37.8,-58.9 -0.0,-70.0 37.8,-58.9 63.7,-29.1 69.3,10.0 52.9,45.8 19.7,67.2" fill="#F8C3EA" stroke="#F8C3EA" stroke-width="14" stroke-linejoin="round"></polygon><g transform="translate(0 14) scale(1.15)"><circle cx="-18" cy="-26" r="11" fill="#ffffff"></circle><circle cx="18" cy="-26" r="11" fill="#ffffff"></circle><circle cx="-21" cy="-29" r="5.5" fill="#1B1A4B"></circle><circle cx="15" cy="-29" r="5.5" fill="#1B1A4B"></circle><path d="M-13 -6 Q0 8 13 -6" fill="none" stroke="#1B1A4B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path></g></svg>
-          </div>
-          <div class="info">
-            <h3>Grade 11 maths</h3>
-            <p data-when="11">Online class</p>
-            <p data-hall="11">Physical class</p>
-            <div class="row"><strong data-price="11"></strong></div>
-            <div class="row"><a class="pay" href="classes.html#grade-11" aria-label="Enrol in Grade 11">Enrol</a></div>
+            <div class="row"><strong data-price="8"></strong><a class="pay" href="classes.html#grade-8" aria-label="Enrol in Grade 8">Enrol</a></div>
           </div>
         </article>
       </div>
@@ -228,7 +191,7 @@
     </div>
   </div>
 </footer>
-<a class="wa" data-join="" href="#contact"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M3 21 L4.4 16.4 A9 9 0 1 1 7.8 19.7 Z"></path><path d="M8.5 11 H15.5 M8.5 14 H13"></path></svg>Ask on WhatsApp</a>
+<a class="wa" data-join="" href="#contact" aria-label="Ask on WhatsApp" title="Ask on WhatsApp"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M3 21 L4.4 16.4 A9 9 0 1 1 7.8 19.7 Z"></path><path d="M8.5 11 H15.5 M8.5 14 H13"></path></svg><span>Ask on WhatsApp</span></a>
 <script src="details.js"></script>
 <script src="site.js"></script>
 </body>

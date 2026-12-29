@@ -1,4 +1,4 @@
-// Sir's page: who paid, which bank slips need checking, and the students.
+// Sir's page. The menu shows one part at a time: Home, Payments, Classes, Students, Settings.
 {
   const $ = (q) => document.querySelector(q);
   const names = { paid: "Paid", review: "Check the slip", rejected: "Slip refused", failed: "Card failed", started: "Card not finished" };
@@ -13,7 +13,53 @@
     return res;
   };
   const post = (path, value) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
-  let data, students = [];
+  const GRADES = [6, 7, 8, 9, 10, 11];
+  for (const q of ["#grade", "#in-grade", "#material-grade", "#unpaid-grade", "#attend-grade"]) $(q).append(...GRADES.map((g) => new Option(`Grade ${g}`, g)));
+  const dayText = (date) => new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const clockText = (t) => { const [h, m] = t.split(":"); return `${h % 12 || 12}.${m} ${h < 12 ? "AM" : "PM"}`; };
+  const whenText = (ms) => { const [date, time] = new Date(ms + 330 * 60_000).toISOString().split("T"); return `${dayText(date)}, ${clockText(time.slice(0, 5))}`; }; // Sri Lanka time
+  const phoneText = (phone) => `0${phone.slice(2)}`;
+  const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const whatsapp = (phone, words, cls) => { const a = make("a", "WhatsApp", cls); a.href = `https://wa.me/${phone}${words ? `?text=${encodeURIComponent(words)}` : ""}`; a.target = "_blank"; a.rel = "noopener"; return a; };
+  const row = (title, more, ...acts) => {
+    const li = document.createElement("li"), who = make("div", "", "who");
+    who.append(make("b", title), make("span", more));
+    li.append(who);
+    if (acts.length) { const box = make("div", "", "acts"); box.append(...acts); li.append(box); }
+    return li;
+  };
+  // A button that asks once more before it does something
+  const sure = (text, again, path, value, done) => {
+    const button = make("button", text);
+    button.type = "button";
+    button.onclick = async () => {
+      if (!button.dataset.sure) { button.dataset.sure = "1"; button.textContent = again; return; }
+      const res = await post(path, value).catch(() => null);
+      if (res?.ok) done(); else button.textContent = "Did not work";
+    };
+    return button;
+  };
+
+  // Menu. The address keeps the place, so Back and refresh work: #/payments, or #/classes/zoom for one part of a page.
+  const showPage = () => {
+    const [, wanted, part] = location.hash.split("/");
+    const name = document.querySelector(`[data-page="${CSS.escape(wanted || "")}"]`) ? wanted : "home";
+    for (const el of document.querySelectorAll("[data-page]")) el.hidden = el.dataset.page !== name;
+    for (const a of document.querySelectorAll(".side nav a")) {
+      if (a.hash === `#/${name}`) { a.setAttribute("aria-current", "page"); document.title = `${a.textContent}, admin page`; } else a.removeAttribute("aria-current");
+    }
+    const target = part && document.getElementById(`at-${part}`);
+    if (target) target.scrollIntoView();
+    else scrollTo({ top: 0, behavior: "instant" });
+  };
+  addEventListener("hashchange", () => {
+    showPage();
+    if (location.hash.startsWith("#/classes")) loadAttendance($("#attend-date").value); // students may have joined since
+    if (!location.hash.split("/")[2]) $("[data-page]:not([hidden]) h1").focus({ preventScroll: true });
+  });
+  showPage();
+
+  let data, unpaid, schedule, students = [], materials = [];
 
   const load = async (month = "") => {
     const res = await api(`/api/admin/orders?month=${month}`);
@@ -21,11 +67,12 @@
     data = await res.json();
     $("#month").replaceChildren(...data.months.map((m) => new Option(monthName(m), m, false, m === data.month)));
     draw();
+    drawHome();
   };
   const decide = async (order, paid) => {
     const res = await api("/api/admin/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: order.id, paid }) });
     if (!res.ok) $("#sum").textContent = "That did not save. Try again.";
-    else load(data.month);
+    else { load(data.month); loadUnpaid(); }
   };
   const draw = () => {
     const grade = $("#grade").value, status = $("#status").value;
@@ -98,7 +145,7 @@
       remove.onclick = async () => {
         if (!remove.dataset.sure) { remove.dataset.sure = "1"; remove.textContent = "Yes, delete for good"; return; }
         const res = await post("/api/admin/remove", { id: s.id });
-        if (res.ok) loadStudents(); else remove.textContent = "Did not work";
+        if (res.ok) { loadStudents(); loadUnpaid(); loadAttendance(); } else remove.textContent = "Did not work";
       };
       acts.append(chat, reset, remove);
       li.append(who, make("span", s.grades.length ? `Grade ${s.grades.join(", ")}` : "Not enrolled", "state"), acts);
@@ -108,6 +155,93 @@
   };
   $("#find").addEventListener("input", drawStudents);
   $("#in-grade").addEventListener("change", drawStudents);
+
+  // Class details, contact and bank. The server checks every value and sends back what it saved.
+  const input = (name, text, more = {}) => {
+    const label = make("label", text), el = document.createElement("input");
+    Object.assign(el, { name, autocomplete: "off", ...more });
+    label.append(el);
+    return label;
+  };
+  const dayPicker = (name, text) => {
+    const label = make("label", text), el = document.createElement("select");
+    el.name = name;
+    el.append(new Option("Not set", ""), ...["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d) => new Option(d)));
+    label.append(el);
+    return label;
+  };
+  const group = (title, ...fields) => {
+    const set = document.createElement("fieldset");
+    set.append(make("legend", title), ...fields);
+    return set;
+  };
+  const fill = (form, values) => { for (const [name, value] of Object.entries(values)) if (form.elements[name]) form.elements[name].value = value; };
+  const read = (form, names) => Object.fromEntries(names.map((n) => [n, form.elements[n].value]));
+  // Adds the Save button. value() is what to send, done() gets what was saved.
+  const saver = (form, path, value, done, text = "Save") => {
+    const acts = make("div", "", "acts"), button = make("button", text, "yes"), said = make("span");
+    said.setAttribute("role", "status");
+    acts.append(button, said);
+    form.append(acts);
+    form.addEventListener("input", () => (said.textContent = ""));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      button.disabled = true;
+      said.textContent = "Saving";
+      try {
+        const res = await post(path, await value()), answer = await res.json();
+        if (res.ok) done(answer);
+        said.textContent = res.ok ? "Saved" : answer.error;
+      } catch (err) {
+        said.textContent = err.cause === "form" ? err.message : "That did not save. Check your internet and try again.";
+      }
+      button.disabled = false;
+    });
+  };
+  const classForm = ({ grade, ...start }) => {
+    const box = document.createElement("details"), title = document.createElement("summary"), form = make("form", "", "edit");
+    form.noValidate = true;
+    const none = input("none", "No physical class", { type: "checkbox" }), off = none.firstElementChild;
+    none.className = "check";
+    const hall = [dayPicker("hallDay", "Day"), input("hallTime", "Time", { placeholder: "8.00 AM to 10.00 AM", maxLength: 40 }), input("hall", "Place", { placeholder: "Town, institute name", maxLength: 120 })];
+    const hide = () => { for (const el of hall) el.hidden = off.checked; };
+    off.onchange = hide;
+    const show = (c) => {
+      off.checked = c.hall === "none";
+      fill(form, { ...c, hall: off.checked ? "" : c.hall });
+      hide();
+      title.replaceChildren(make("b", `Grade ${grade}`), make("span", [c.day && `${c.day} ${c.start} to ${c.end}`, c.price && `LKR ${c.price}`].filter(Boolean).join(", ") || "Not filled in yet"));
+    };
+    form.append(
+      group("Online class", dayPicker("day", "Day"), input("start", "Starts", { type: "time" }), input("end", "Ends", { type: "time" })),
+      group("Physical class", none, ...hall),
+      group("Fee", input("price", "Price for a month (LKR)", { placeholder: "2,000", inputMode: "decimal", maxLength: 20 }))
+    );
+    saver(form, "/api/admin/class", () => ({ grade, ...read(form, ["day", "start", "end", "price", "hallDay", "hallTime", "hall"]), ...(off.checked ? { hallDay: "", hallTime: "", hall: "none" } : {}) }), (c) => { show(c); loadSchedule(); loadUnpaid(); });
+    show(start);
+    box.append(title, form);
+    return box;
+  };
+  const loadDetails = async () => {
+    const res = await api("/api/admin/details");
+    if (!res.ok) { $("#class-details").textContent = $("#contact").textContent = $("#settings").textContent = "Could not load the details. Refresh the page."; return; }
+    const { classes, contact, settings } = await res.json(), form = $("#contact"), more = $("#settings");
+    $("#class-details").replaceChildren(...classes.map(classForm));
+    form.append(
+      group("Contact", input("whatsapp", "WhatsApp", { type: "tel", placeholder: "077 123 4567", maxLength: 20 }), input("phone", "Phone", { type: "tel", placeholder: "077 123 4567", maxLength: 20 }), input("facebook", "Facebook link", { type: "url", placeholder: "https://facebook.com/..." }), input("youtube", "YouTube link", { type: "url", placeholder: "https://youtube.com/..." })),
+      group("Bank account", input("bankName", "Bank", { maxLength: 60 }), input("branch", "Branch", { maxLength: 60 }), input("accountName", "Account name", { maxLength: 80 }), input("accountNumber", "Account number", { inputMode: "numeric", maxLength: 30 }))
+    );
+    const show = ({ bank, ...rest }) => fill(form, { ...rest, ...bank });
+    saver(form, "/api/admin/contact", () => ({ ...read(form, ["whatsapp", "phone", "facebook", "youtube"]), bank: read(form, ["bankName", "branch", "accountName", "accountNumber"]) }), show);
+    show(contact);
+
+    const fee = input("enrolFeeOn", "Ask new students for an enrolment fee", { type: "checkbox" }), on = fee.firstElementChild;
+    fee.className = "check";
+    more.append(group("Enrolment fee", fee, input("enrolFee", "Amount, paid once (LKR)", { placeholder: "500", inputMode: "decimal", maxLength: 20 })));
+    const showSettings = (s) => { on.checked = s.enrolFeeOn; more.elements.enrolFee.value = s.enrolFee; };
+    saver(more, "/api/admin/settings", () => ({ enrolFeeOn: on.checked, enrolFee: more.elements.enrolFee.value }), showSettings);
+    showSettings(settings);
+  };
 
   // Zoom links
   const loadLinks = async () => {
@@ -123,6 +257,7 @@
       save.onclick = async () => {
         const r = await post("/api/admin/link", { grade, url: input.value });
         said.textContent = r.ok ? (input.value.trim() ? "Saved" : "Link removed") : (await r.json()).error;
+        if (r.ok) loadSchedule();
       };
       input.oninput = () => (said.textContent = "");
       label.append(input);
@@ -131,6 +266,157 @@
       return li;
     }));
   };
+  // Home: what needs sir now, built from the other lists
+  const drawHome = () => {
+    if (!data || !unpaid || !schedule) return;
+    const go = (text, hash, first) => { const a = make("a", text); a.href = hash; if (first) a.onclick = first; return a; };
+    const todo = data.waiting.map(({ month, count: n }) => row(`${count(n, "bank slip")} to check`, monthName(month), go("Check slips", "#/payments", () => { $("#grade").value = ""; $("#status").value = "review"; load(month); })));
+    for (const g of unpaid.grades) if (g.cents && g.students.length) todo.push(row(`${count(g.students.length, "student has", "students have")} not paid`, `Grade ${g.grade}, ${monthName(unpaid.month)}`, go("See who", "#/payments/unpaid", () => { $("#unpaid-grade").value = g.grade; drawUnpaid(); })));
+    for (const g of schedule.grades) if (g.next && !g.link) todo.push(row("Zoom link is missing", `Grade ${g.grade}, next class ${whenText(g.next.startsAt)}`, go("Add the link", "#/classes/zoom")));
+    $("#todo").replaceChildren(...(todo.length ? todo : [make("li", "Nothing to do now.")]));
+    const next = schedule.grades.filter((g) => g.next).sort((a, b) => a.next.startsAt - b.next.startsAt);
+    $("#next").replaceChildren(...(next.length ? next.map((g) => {
+      const moved = g.changes.some((c) => c.day && c.date === g.next.date);
+      return row(`Grade ${g.grade}`, whenText(g.next.startsAt) + (moved ? " (moved)" : ""), go("Cancel or move", "#/classes/change", () => pickChange(g.grade)));
+    }) : [make("li", "No class times yet. Add them under Classes.")]));
+  };
+
+  // Not paid this month
+  const loadUnpaid = async () => {
+    const res = await api("/api/admin/unpaid");
+    if (!res.ok) { $("#unpaid-sum").textContent = "Could not load this list. Refresh the page."; return; }
+    const first = !unpaid;
+    unpaid = await res.json();
+    if (first) $("#unpaid-grade").value = (unpaid.grades.find((g) => g.cents && g.students.length) || unpaid.grades[0]).grade;
+    $("#at-unpaid").textContent = `Not paid for ${monthName(unpaid.month)}`;
+    drawUnpaid();
+    drawHome();
+  };
+  const drawUnpaid = () => {
+    const g = unpaid.grades.find((x) => x.grade === Number($("#unpaid-grade").value)), month = monthName(unpaid.month);
+    if (!g.cents) { $("#unpaid-sum").textContent = `Grade ${g.grade} has no price yet. Add it under Classes.`; $("#unpaid").replaceChildren(); return; }
+    $("#unpaid-sum").textContent = `${count(g.students.length, "student has", "students have")} not paid.${g.checking ? ` ${count(g.checking, "more has a slip", "more have slips")} for you to check.` : ""}`;
+    // An address on sir's own computer is no use to a student
+    const link = ["localhost", "127.0.0.1"].includes(location.hostname) ? "" : ` You can pay here: ${location.origin}/pay.html#grade-${g.grade}`;
+    $("#unpaid").replaceChildren(...g.students.map((s) => row(s.name, phoneText(s.phone), whatsapp(s.phone, `Hello ${s.name}, this is a kind reminder that the Grade ${g.grade} maths fee for ${month} (${rupees(g.cents)}) is not paid yet.${link} If you have already paid, please ignore this message. Thank you!`, "chat"))));
+  };
+  $("#unpaid-grade").addEventListener("change", drawUnpaid);
+
+  // Forms that add something
+  const picker = (name, text, options) => {
+    const label = make("label", text), el = document.createElement("select");
+    el.name = name;
+    el.append(...options.map(([value, words]) => new Option(words, value)));
+    label.append(el);
+    return label;
+  };
+  const gradeOptions = GRADES.map((g) => [g, `Grade ${g}`]);
+
+  // Cancel or move one class
+  const change = $("#change"), changeTo = [input("day", "New date", { type: "date" }), input("start", "Starts", { type: "time" }), input("end", "Ends", { type: "time" })];
+  change.append(
+    group("Which class", picker("grade", "Grade", gradeOptions), picker("date", "Class date", [])),
+    group("What to do", picker("what", "Change", [["cancel", "Cancel this class"], ["move", "Move it to another time"]]), ...changeTo)
+  );
+  const showChange = () => { for (const el of changeTo) el.hidden = change.elements.what.value !== "move"; };
+  const fillDates = () => {
+    const g = schedule.grades.find((x) => x.grade === Number(change.elements.grade.value)), before = change.elements.date.value;
+    const label = (date) => { const c = g.changes.find((x) => x.date === date); return dayText(date) + (!c ? "" : c.day ? ` (moved to ${dayText(c.day)})` : " (cancelled)"); };
+    change.elements.date.replaceChildren(...(g.dates.length ? g.dates.map((d) => new Option(label(d), d)) : [new Option("No class time yet", "")]));
+    if (g.dates.includes(before)) change.elements.date.value = before;
+    change.elements.day.min = schedule.today;
+  };
+  const fillTimes = () => { const g = schedule.grades.find((x) => x.grade === Number(change.elements.grade.value)); change.elements.start.value = g.start; change.elements.end.value = g.end; };
+  const pickChange = (grade) => { change.elements.grade.value = grade; fillDates(); fillTimes(); const next = schedule.grades.find((g) => g.grade === grade).next; if (next) change.elements.date.value = next.date; };
+  change.elements.grade.onchange = () => { fillDates(); fillTimes(); };
+  change.elements.what.onchange = showChange;
+  showChange();
+  saver(change, "/api/admin/change", () => ({ grade: Number(change.elements.grade.value), cancel: change.elements.what.value === "cancel", ...read(change, ["date", "day", "start", "end"]) }), () => { change.elements.day.value = ""; loadSchedule(); }, "Save the change");
+  const loadSchedule = async () => {
+    const res = await api("/api/admin/schedule");
+    if (!res.ok) { $("#changes").replaceChildren(make("li", "Could not load the class dates. Refresh the page.")); return; }
+    const first = !schedule;
+    schedule = await res.json();
+    if (first) { const next = schedule.grades.find((g) => g.next); if (next) change.elements.grade.value = $("#attend-grade").value = next.grade; fillTimes(); loadAttendance(); }
+    fillDates();
+    $("#changes").replaceChildren(...schedule.grades.flatMap((g) => g.changes.map((c) => row(
+      `Grade ${g.grade}, ${dayText(c.date)}`,
+      c.day ? `Moved to ${dayText(c.day)}, ${clockText(c.start)} to ${clockText(c.end)}` : "Cancelled",
+      ...(c.undo ? [sure("Back to normal", "Yes, undo this change", "/api/admin/change-undo", { grade: g.grade, date: c.date }, loadSchedule)] : [])
+    ))));
+    drawHome();
+  };
+
+  // Notices
+  const notice = $("#notice"), words = make("label", "Notice", "wide"), box = document.createElement("textarea");
+  Object.assign(box, { name: "text", maxLength: 500, placeholder: "No class this Friday because of the holiday." });
+  words.append(box);
+  notice.append(group("New notice", words, picker("grade", "For", [[0, "All grades"], ...gradeOptions]), input("until", "Last day to show it", { type: "date" })));
+  saver(notice, "/api/admin/notice", () => ({ grade: Number(notice.elements.grade.value), ...read(notice, ["text", "until"]) }), () => { notice.reset(); loadNotices(); }, "Add notice");
+  const loadNotices = async () => {
+    const res = await api("/api/admin/notices");
+    if (!res.ok) { $("#notices").replaceChildren(make("li", "Could not load the notices. Refresh the page.")); return; }
+    const { today, notices } = await res.json();
+    notice.elements.until.min = today;
+    $("#notices").replaceChildren(...notices.map((n) => {
+      const li = row(n.text, `${n.grade ? `Grade ${n.grade}` : "All grades"}, ${n.until < today ? "ended" : "until"} ${dayText(n.until)}`, sure("Delete", "Yes, delete it", "/api/admin/notice-remove", { id: n.id }, loadNotices));
+      li.querySelector("b").className = "words";
+      return li;
+    }));
+  };
+
+  // Recordings and tutes
+  const PDF_LIMIT = 10 * 1024 * 1024;
+  const material = $("#material"), pdf = input("pdf", "PDF, up to 10 MB", { type: "file", accept: "application/pdf,.pdf" }), link = input("url", "Link", { type: "url", placeholder: "https://", maxLength: 1000 });
+  material.append(group("Add a recording or tute", picker("grade", "Grade", gradeOptions), picker("kind", "Type", [["recording", "Recording"], ["tute", "Tute"]]), input("title", "Title", { maxLength: 100, placeholder: "Algebra, lesson 3" }), picker("from", "Add it as", [["url", "Link"], ["pdf", "PDF file"]]), link, pdf));
+  const showFrom = () => { const file = material.elements.from.value === "pdf"; link.hidden = file; pdf.hidden = !file; };
+  material.elements.from.onchange = showFrom;
+  material.elements.kind.onchange = () => { material.elements.from.value = material.elements.kind.value === "tute" ? "pdf" : "url"; showFrom(); };
+  showFrom();
+  const base64 = (file) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] || "");
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+  saver(material, "/api/admin/material", async () => {
+    const file = pdf.firstElementChild.files[0], isPdf = material.elements.from.value === "pdf";
+    // Saves a long upload. The server checks the size again itself.
+    if (isPdf && file?.size > PDF_LIMIT) throw new Error("That file is too big. Use one under 10 MB.", { cause: "form" });
+    return { grade: Number(material.elements.grade.value), ...read(material, ["kind", "title"]), ...(isPdf ? { pdf: file ? await base64(file) : "" } : read(material, ["url"])) };
+  }, () => { for (const n of ["title", "url", "pdf"]) material.elements[n].value = ""; loadMaterials(); }, "Add");
+  const loadMaterials = async () => {
+    const res = await api("/api/admin/materials");
+    if (!res.ok) { $("#materials").replaceChildren(make("li", "Could not load this list. Refresh the page.")); return; }
+    materials = (await res.json()).materials;
+    drawMaterials();
+  };
+  const drawMaterials = () => {
+    const grade = $("#material-grade").value, rows = materials.filter((m) => !grade || m.grade === Number(grade));
+    $("#materials").replaceChildren(...(rows.length ? rows.map((m) => {
+      const open = make("a", "Open");
+      open.href = `/api/admin/material?id=${m.id}`;
+      open.target = "_blank";
+      open.rel = "noopener";
+      return row(m.title, `Grade ${m.grade}, ${m.kind === "tute" ? "tute" : "recording"}, ${m.pdf ? "PDF" : "link"}, added ${whenText(Date.parse(m.created)).split(", ")[0]}`, open, sure("Delete", "Yes, delete it", "/api/admin/material-remove", { id: m.id }, loadMaterials));
+    }) : [make("li", "Nothing here yet.")]));
+  };
+  $("#material-grade").addEventListener("change", drawMaterials);
+
+  // Attendance
+  const loadAttendance = async (starts = "") => {
+    const grade = $("#attend-grade").value, res = await api(`/api/admin/attendance?grade=${grade}&starts=${starts}`);
+    if (!res.ok) { $("#attend-sum").textContent = "Could not load the attendance. Refresh the page."; return; }
+    const a = await res.json();
+    if (grade !== $("#attend-grade").value) return; // another grade was picked meanwhile
+    $("#attend-date").replaceChildren(...(a.dates.length ? a.dates.map((d) => new Option(whenText(d.starts), d.starts, false, d.starts === a.starts)) : [new Option("No classes yet", "")]));
+    $("#attend-sum").textContent = a.starts ? `${a.joined.length} joined, ${a.missed.length} did not.` : "No one has pressed the Zoom button for this grade yet.";
+    const line = (s, text, cls) => { const li = row(s.name, phoneText(s.phone)); li.append(make("span", text, `state ${cls}`)); return li; };
+    $("#attend").replaceChildren(...a.joined.map((s) => line(s, `Joined ${whenText(Date.parse(s.joined)).split(", ").pop()}`, "paid")), ...a.missed.map((s) => line(s, "Did not join", "review")));
+  };
+  $("#attend-grade").addEventListener("change", () => loadAttendance());
+  $("#attend-date").addEventListener("change", (e) => loadAttendance(e.target.value));
+
   $("#log-out").onclick = async () => {
     const res = await post("/api/logout", {}).catch(() => null);
     if (res?.ok) location.replace("/account.html");
@@ -138,5 +424,10 @@
   };
   load();
   loadStudents();
+  loadDetails();
   loadLinks();
+  loadUnpaid();
+  loadSchedule();
+  loadNotices();
+  loadMaterials();
 }

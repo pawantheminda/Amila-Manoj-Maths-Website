@@ -2,35 +2,103 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Classes and fees</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin page</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
+<link rel="icon" href="/images/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/admin.css">
 </head>
-<body>
-<main class="wrap admin">
-  <div class="top">
-    <h1>Class fees</h1>
-    <div class="acts"><span id="log-out-problem" role="alert"></span><button id="log-out" type="button">Log out</button></div>
-  </div>
-  <div class="filters">
-    <label>Month <select id="month"></select></label>
-    <label>Grade <select id="grade"><option value="">All grades</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option></select></label>
-    <label>Show <select id="status"><option value="">Paid and to check</option><option value="review">Slips to check</option><option value="paid">Paid</option><option value="other">Not finished</option></select></label>
-  </div>
-  <p id="sum" aria-live="polite"></p>
-  <ul id="list"></ul>
-  <h2>Zoom links</h2>
-  <p>Students see a link only when their class opens, a few minutes before it starts.</p>
-  <ul id="links"></ul>
-  <h2>Students</h2>
-  <div class="filters">
-    <label>Find <input id="find" type="search" placeholder="Name, town or number"></label>
-    <label>Grade <select id="in-grade"><option value="">All students</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option value="none">Not enrolled</option></select></label>
-  </div>
-  <p id="count" aria-live="polite"></p>
-  <ul id="students"></ul>
+<body class="plain">
+<div class="side">
+  <a class="logo" href="/">Amila Manoj <small>Maths classes</small></a>
+  <nav aria-label="Admin menu">
+    <a href="#/home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11 L12 3 L21 11 M5.5 9.5 V20 H18.5 V9.5"></path></svg>Home</a>
+    <a href="#/payments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6 H21 V18 H3 Z M3 10 H21 M6.5 14.5 H11"></path></svg>Payments</a>
+    <a href="#/classes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6 H20 V20 H4 Z M4 10.5 H20 M8 3 V7 M16 3 V7"></path></svg>Classes</a>
+    <a href="#/students"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 11 A3.5 3.5 0 1 0 9 4 A3.5 3.5 0 0 0 9 11 Z M2.5 20 C2.5 12.5 15.5 12.5 15.5 20 M15.5 4.5 A3.5 3.5 0 0 1 15.5 11 M18 14.5 C20.5 15.5 21.5 17.5 21.5 20"></path></svg>Students</a>
+    <a href="#/settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7 H13 M19 7 H21 M3 17 H5 M11 17 H21 M16 10 A3 3 0 1 0 16 4 A3 3 0 0 0 16 10 Z M8 20 A3 3 0 1 0 8 14 A3 3 0 0 0 8 20 Z"></path></svg>Settings</a>
+  </nav>
+  <div class="out"><button id="log-out" type="button">Log out</button><span id="log-out-problem" role="alert"></span></div>
+</div>
+<main class="admin">
+  <section data-page="home" hidden>
+    <h1 tabindex="-1">Hello, sir</h1>
+    <h2>To do</h2>
+    <ul class="rows" id="todo"></ul>
+    <h2>Next classes</h2>
+    <ul class="rows" id="next"></ul>
+    <h2>Notices</h2>
+    <p>Students see a notice at the top of their page until the end of the last day.</p>
+    <form id="notice" class="edit box" novalidate></form>
+    <ul class="rows" id="notices"></ul>
+  </section>
+
+  <section data-page="payments" hidden>
+    <div class="top"><h1 tabindex="-1">Payments</h1><a class="get" href="/api/admin/payments.csv" download>Download payments (CSV)</a></div>
+    <div class="filters">
+      <label>Month <select id="month"></select></label>
+      <label>Grade <select id="grade"><option value="">All grades</option></select></label>
+      <label>Show <select id="status"><option value="">Paid and to check</option><option value="review">Slips to check</option><option value="paid">Paid</option><option value="other">Not finished</option></select></label>
+    </div>
+    <p class="sum" id="sum" aria-live="polite"></p>
+    <ul class="rows" id="list"></ul>
+    <h2 id="at-unpaid">Not paid this month</h2>
+    <p>The WhatsApp button opens a chat with the reminder already written. Nothing is sent until you press send there.</p>
+    <div class="filters"><label>Grade <select id="unpaid-grade"></select></label></div>
+    <p class="sum" id="unpaid-sum" aria-live="polite"></p>
+    <ul class="rows" id="unpaid"></ul>
+  </section>
+
+  <section data-page="classes" hidden>
+    <h1 tabindex="-1">Classes</h1>
+    <p class="jump"><a href="#/classes/change">Cancel or move a class</a><a href="#/classes/details">Class details</a><a href="#/classes/zoom">Zoom links</a><a href="#/classes/files">Recordings and tutes</a><a href="#/classes/attendance">Attendance</a></p>
+    <h2 id="at-change">Cancel or move a class</h2>
+    <p>This changes one date only. The countdown and the Zoom button follow it, and the next week goes back to normal.</p>
+    <form id="change" class="edit box" novalidate></form>
+    <ul class="rows" id="changes"></ul>
+    <h2 id="at-details">Class details</h2>
+    <p>The home page, countdowns, Zoom buttons and payments all use these. A new price does not change payments already made.</p>
+    <div id="class-details" class="box"></div>
+    <h2 id="at-zoom">Zoom links</h2>
+    <p>Students see a link only when their class opens, a few minutes before it starts.</p>
+    <ul class="rows" id="links"></ul>
+    <h2 id="at-files">Recordings and tutes</h2>
+    <p>Only students enrolled in that grade can open these. Anyone who has a YouTube or Drive link can still share it, so a PDF is safer for tutes.</p>
+    <form id="material" class="edit box" novalidate></form>
+    <div class="filters"><label>Show <select id="material-grade"><option value="">All grades</option></select></label></div>
+    <ul class="rows" id="materials"></ul>
+    <h2 id="at-attendance">Attendance</h2>
+    <p>A student is marked when they press the Zoom button. It does not show how long they stayed.</p>
+    <div class="filters">
+      <label>Grade <select id="attend-grade"></select></label>
+      <label>Class <select id="attend-date"></select></label>
+    </div>
+    <p class="sum" id="attend-sum" aria-live="polite"></p>
+    <ul class="rows" id="attend"></ul>
+  </section>
+
+  <section data-page="students" hidden>
+    <div class="top"><h1 tabindex="-1">Students</h1><a class="get" href="/api/admin/students.csv" download>Download students (CSV)</a></div>
+    <div class="filters">
+      <label>Find <input id="find" type="search" placeholder="Name, town or number"></label>
+      <label>Grade <select id="in-grade"><option value="">All students</option><option value="none">Not enrolled</option></select></label>
+    </div>
+    <p class="sum" id="count" aria-live="polite"></p>
+    <ul class="rows" id="students"></ul>
+  </section>
+
+  <section data-page="settings" hidden>
+    <h1 tabindex="-1">Settings</h1>
+    <h2>Contact and bank</h2>
+    <form id="contact" class="edit box" novalidate></form>
+    <h2>Enrolment fee</h2>
+    <p>With the enrolment fee on, a new student pays it once, by card or bank slip, before the first enrolment. Creating an account stays free. Students already in a class do not pay it.</p>
+    <form id="settings" class="edit box" novalidate></form>
+    <h2>Backup</h2>
+    <p>Saves a copy of the database: students, payments, class details, notices and attendance. Keep it private. Bank slip photos and PDF files are not in it. Copy the <b>data</b> folder to keep those too.</p>
+    <p class="after"><a class="get" href="/api/admin/backup" download>Download backup</a></p>
+  </section>
 </main>
 <script src="/admin.js"></script>
 </body>
