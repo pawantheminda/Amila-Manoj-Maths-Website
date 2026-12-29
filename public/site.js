@@ -145,12 +145,12 @@ const mapLink = (href) => {
       observer.disconnect();
     }, { rootMargin: "0px 0px -80px 0px" }).observe([...all(".friends .step")].pop());
 
-    // The shapes look towards the mouse
+    // The maths tools look towards the mouse
     const still = matchMedia("(prefers-reduced-motion: reduce)");
-    const eyes = [...all(".friends .eyes")].map((el) => {
-      const pupil = el.firstElementChild, white = el.previousElementSibling.previousElementSibling;
-      const from = (name) => pupil.getAttribute(name) - white.getAttribute(name);
-      return { el, x: from("cx"), y: from("cy") };
+    const eyes = [...all(".friends .eye")].map((el) => {
+      const white = el.previousElementSibling, from = (name) => el.getAttribute(name) - white.getAttribute(name);
+      const { a, b } = el.parentNode.getCTM(); // some tools are drawn at an angle
+      return { el, x: from("cx"), y: from("cy"), turn: Math.atan2(b, a) };
     });
     const rest = () => { for (const { el } of eyes) el.style.transform = ""; };
     let mouse = null;
@@ -161,8 +161,8 @@ const mapLink = (href) => {
       const boxes = eyes.map(({ el }) => el.parentNode.getBoundingClientRect());
       eyes.forEach((eye, i) => {
         const dx = x - boxes[i].x - boxes[i].width / 2, dy = y - boxes[i].y - boxes[i].height / 2;
-        const reach = 4.5 / Math.max(60, Math.hypot(dx, dy));
-        eye.el.style.transform = `translate(${dx * reach - eye.x}px, ${dy * reach - eye.y}px)`;
+        const reach = 2.6 / Math.max(60, Math.hypot(dx, dy)), cos = Math.cos(eye.turn), sin = Math.sin(eye.turn);
+        eye.el.style.transform = `translate(${(dx * cos + dy * sin) * reach - eye.x}px, ${(dy * cos - dx * sin) * reach - eye.y}px)`;
       });
     };
     document.addEventListener("pointermove", (e) => {
@@ -189,11 +189,12 @@ const mapLink = (href) => {
     for (const button of all("[data-answer]")) {
       button.addEventListener("click", () => {
         for (const other of all("[data-answer]")) other.setAttribute("aria-pressed", other === button);
-        $("#lines").classList.add("on");
+        const right = button.dataset.answer === "60";
+        $("#third").textContent = right ? "60°" : "?";
         $("#reply").lang = "en";
-        $("#reply").textContent = button.dataset.answer === "720"
-          ? "Yes! The hexagon splits into 4 triangles, and 4 × 180° = 720°."
-          : "Not yet. Count the triangles inside the hexagon, then multiply by 180°.";
+        $("#reply").textContent = right
+          ? "Yes! 90° + 30° = 120°, and 180° − 120° = 60°."
+          : "Not yet. Add 90° and 30°, then take that away from 180°.";
       });
     }
   }

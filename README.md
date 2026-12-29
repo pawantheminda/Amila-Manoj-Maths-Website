@@ -27,7 +27,8 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/pages.js` | Fills these pages, and their previews on the home page |
 | `public/site.js` | The menu, class times and contact list |
 | `public/classes.html` | A student's home page: next class, to do, classes, marks, and adding a class |
-| `public/student.js`, `public/shell.js` | The menu of the student pages, and the shapes, icons, question boxes and ⋯ menus they share with sir's page |
+| `public/student.js`, `public/shell.js` | The menu of the student pages, and the icons, question boxes and ⋯ menus they share with sir's page |
+| `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` and `public/images/icon*` hold copies of the pi sign |
 | `public/marks-graph.js` | The small progress graph |
 | `public/pay.html`, `public/thanks.html` | Payment |
 | `public/privacy.html` | What the site keeps and why. Change it when the site starts keeping something new |

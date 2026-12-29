@@ -3,7 +3,7 @@
   const { $, make, get, row, chip, go, outside, fillList, failed, count, rupees, dayText, timeOf, local, whenText, monthName, can, openers, loadWaiting } = window.adminTools;
   const { face, colour } = Shell;
   $("#hello").textContent = `Hello, ${STAFF.sir ? "sir" : STAFF.name}`;
-  $("#hello-face").append(face(10));
+  $("#hello-face").append(face("pi"));
   $("#hello-day").textContent = dayText(local(Date.now()).slice(0, 10));
   $("#no-parts").hidden = STAFF.sir || STAFF.can.length > 0;
   $("#waiting-part").hidden = !["payments", "questions", "homework"].some(can);

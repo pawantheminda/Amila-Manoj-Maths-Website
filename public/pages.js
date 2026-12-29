@@ -116,7 +116,6 @@
   };
 
   const home = async () => {
-    for (const a of document.querySelectorAll("[data-face]")) a.prepend(face(Number(a.dataset.face)));
     const [best] = D.results || [], facts = sirFacts();
     if (best) {
       const numbers = [["A", best.a], ["B", best.b], ["C", best.c]].filter(([, n]) => n).map(([name, n]) => `${n} ${t("{grade} passes", { grade: name })}`);

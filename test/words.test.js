@@ -55,7 +55,7 @@ const strings = (code) => {
 test("words: every text in the scripts of the public and student pages is there", () => {
   const missing = [], scripts = fs.readdirSync(PUBLIC).filter((f) => f.endsWith(".js") && !/^(admin|words|details|sw)/.test(f));
   // The question on the home page is a maths question, so it stays in English. The rest are for sir, while a detail is still missing.
-  const fine = ["Yes! The hexagon splits into 4 triangles, and 4 × 180° = 720°.", "Not yet. Count the triangles inside the hexagon, then multiply by 180°.", "Qualifications and years of teaching", "What a student says about the class", "Student name, result and year"];
+  const fine = ["Yes! 90° + 30° = 120°, and 180° − 120° = 60°.", "Not yet. Add 90° and 30°, then take that away from 180°.", "Qualifications and years of teaching", "What a student says about the class", "Student name, result and year"];
   for (const f of scripts) {
     const code = read(f);
     for (const [, text] of code.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g)) if (!Language.find(text)) missing.push(`${f}: ${text}`);
@@ -234,4 +234,25 @@ test("menu: every page has the same one, in the right order, and each link has a
   for (const p of ["/grade-5.html", "/grade-12.html", "/grade-06.html"]) assert.equal((await get(p)).status, 404, p);
   assert.equal((await get("/grade.html")).headers.get("location"), "/courses.html");
   assert.match(await (await get("/grade-8.html", "lang=si")).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
+});
+
+test("pictures: one file has a maths tool for every grade, and every page that shows one loads it", async () => {
+  const tools = vm.runInNewContext(`${read("tools.js")}\n;Tools`), names = [6, 7, 8, 9, 10, 11, "pi", "cube"];
+  assert.equal(new Set(names.map(tools.inside)).size, names.length, "each one is a different drawing");
+  for (const n of names) assert.equal(tools.svg(n).match(/class="eye"/g).length, 2, `${n} has two eyes`);
+  assert.equal(new Set([6, 7, 8, 9, 10, 11].map(tools.colour)).size, 6, "each grade keeps its own colour");
+  assert.equal(tools.svg(0), tools.svg("pi"), "the pi sign when there is no grade");
+  for (const [f, html] of [...PAGES.map((x) => [x, read(x)]), ["admin.html", fs.readFileSync(new URL("../admin.html", import.meta.url), "utf8")]]) {
+    const at = html.search(/src="\/?tools\.js"/), shell = html.search(/src="\/?shell\.js"/);
+    if (shell > 0 || (html.includes("data-tool") && f !== "offline.html")) assert.ok(at > 0 && (shell < 0 || at < shell), `${f} loads tools.js first`);
+    for (const [, n] of html.matchAll(/data-tool="(\w+)"/g)) assert.ok(names.map(String).includes(n), `${f}: ${n}`);
+  }
+  // A phone keeps these by themselves, so they hold a copy
+  assert.ok(read("offline.html").includes(tools.inside("pi")), "offline.html has the same pi sign");
+  assert.ok(read("images/icon.svg").includes(/<path d="[^"]*"/.exec(tools.inside("pi"))[0]), "icon.svg has the same pi sign");
+});
+
+test("pictures: nothing is left of the old grade shapes", () => {
+  const files = fs.readdirSync(PUBLIC).filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [f, read(f)]);
+  for (const [f, text] of [...files, ["icon.svg", read("images/icon.svg")]]) assert.doesNotMatch(text, /<polygon|(hexa|hepta|octa|nona|deca)gon|own shape|which shape|හැඩ|ෂඩාස්/i, f);
 });
