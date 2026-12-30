@@ -9,6 +9,8 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { PaymentsLk } from "@payments-lk/node";
+import { checkSettings, dataFolder, mainAddress, shutDown, visitorAddress } from "./hosting.js";
+import { restoreIfAsked, sendBackup } from "./backup.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, "public");
@@ -56,7 +58,7 @@ const saveTeacher = (db, name, password) => db.prepare("INSERT INTO teacher VALU
 
 // npm run reset-login: a new random password for the teacher. It works while the site is running, and ends the teacher's logins.
 export async function resetLogin(env) {
-  const file = path.join(env.DATA_DIR || path.join(HERE, "data"), "site.db");
+  const file = path.join(dataFolder(env), "site.db");
   if (!fs.existsSync(file)) throw new Error("There is no database yet. Start the site once with npm start.");
   const db = new DatabaseSync(file), password = easyCode(12);
   try {
@@ -125,10 +127,11 @@ class Refuse extends Error {
 
 export function createApp(env, { apiBase, log = console, clock = Date.now, twoLanguages = TWO_LANGUAGES } = {}) {
   const site = (env.SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const siteHost = URL.canParse(site) ? new URL(site).host : "";
   const key = env.PAYMENTS_LK_SECRET_KEY || "";
   const mode = key.startsWith("sk_live_") ? "live" : "test";
   const lk = key ? new PaymentsLk(key, apiBase ? { apiBase, maxRetries: 0 } : {}) : null;
-  const dataDir = env.DATA_DIR || path.join(HERE, "data");
+  const dataDir = dataFolder(env);
   const slipDir = path.join(dataDir, "slips");
   const fileDir = path.join(dataDir, "files"); // sir's PDFs, never inside public
   const pictureDir = path.join(dataDir, "pictures"); // pictures in quiz questions
@@ -340,7 +343,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     if (!h || h.until < t) hits.set(name, (h = { n: 0, until: t + minutes * 60_000 }));
     if (++h.n > max) throw new Refuse(429, "Too many tries. Please wait a few minutes and try again.");
   };
-  const ip = (req) => (env.TRUST_PROXY === "1" && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || req.socket.remoteAddress || "";
+  const ip = (req) => visitorAddress(req, env);
 
   const body = (req, max, most = "5 MB") => new Promise((resolve, reject) => {
     const parts = [];
@@ -612,7 +615,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   // Another website cannot make someone's browser do things here.
   const sameSite = (req) => {
     const origin = req.headers.origin;
-    if (origin && (!URL.canParse(origin) || new URL(origin).host !== req.headers.host)) throw new Refuse(403, "Not allowed.");
+    if (origin && (!URL.canParse(origin) || ![req.headers.host, siteHost].includes(new URL(origin).host))) throw new Refuse(403, "Not allowed.");
   };
 
   const enrolCents = (d) => (d.enrolFeeOn === true ? cents(d.enrolFee) : 0);
@@ -2348,7 +2351,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const rows = db.prepare("SELECT * FROM orders ORDER BY created DESC").all();
       csv(res, "payments", [["Payment", "Date", "Name", "WhatsApp", "For", "Month", "Amount (LKR)", "Method", "Status", "Real or test", "Cash given on", "Recorded by", "Reason cancelled"], ...rows.map((o) => [o.id, timeText(o.created), shownName(o.name), phoneText(o.phone), o.kind === "enrol" ? "Enrolment fee" : `Grade ${o.grade}`, o.month, (o.cents / 100).toFixed(2), { card: "Card", cash: "Cash" }[o.method] || "Bank transfer", states[o.status] || o.status, o.mode === "live" ? "Real" : "Test", o.day, o.who, o.status === "cancelled" ? o.note : ""])]);
     },
-    // A whole, clean copy of the database, made while the site runs. The copy on the server is removed at once.
+    // The database and every uploaded file in one .tar
+    "GET /api/admin/full-backup": (req, res) => sendBackup(res, { db, dataDir, name: `maths-site-full-backup-${dateOf(clock())}.tar`, made: now() }),
+    // Only the database: small and quick. A whole, clean copy, made while the site runs. The copy on the server is removed at once.
     "GET /api/admin/backup": (req, res) => {
       const copy = path.join(dataDir, `backup-${randomBytes(8).toString("hex")}.db`);
       let content;
@@ -2395,7 +2400,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     res.end((staffOf(req) ? html.replace(/(<a class="btn" id="onward" href=")[^"]*(">)[^<]*/, "$1/admin$2Admin page") : html).replace(/ (href|src)="(?![/#])/g, ' $1="/'));
   };
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Frame-Options", "DENY");
@@ -2406,6 +2411,17 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       if (!URL.canParse(req.url, "http://x")) throw new Refuse(404, "Page not found.");
       const url = new URL(req.url, "http://x");
       const place = url.pathname.replace(/(.)\/$/, "$1");
+      // For the host: is the site working? It also reads the database.
+      if (place === "/health") {
+        if (server.stopping) throw new Refuse(503, "The site is stopping.");
+        db.prepare("SELECT COUNT(*) FROM students").get();
+        return send(res, 200, { ok: true });
+      }
+      const better = mainAddress(req, site);
+      if (better) {
+        res.writeHead(301, { Location: better });
+        return res.end();
+      }
       if (place === "/admin" || place.startsWith("/api/admin")) {
         const staff = staffOf(req);
         if (!staff && place !== "/admin") throw new Refuse(401, "Log in as the teacher first.");
@@ -2438,6 +2454,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       send(res, status, { error: said });
     }
   }).on("close", () => db.close());
+  return server;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "reset-login") {
@@ -2449,6 +2466,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "r
     process.exitCode = 1;
   }
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const port = Number(process.env.PORT) || 3000;
-  createApp(process.env, { apiBase: process.env.PAYMENTS_LK_API_BASE }).listen(port, () => console.log(`Website running at http://localhost:${port}`));
+  const { online, problems, notes } = checkSettings(process.env), port = Number(process.env.PORT) || 3000;
+  if (problems.length) {
+    console.error(`The site did not start. Fix ${problems.length === 1 ? "this setting" : `these ${problems.length} settings`} first (see HOSTING.md):\n${problems.map((p, i) => `  ${i + 1}. ${p}`).join("\n")}`);
+    process.exit(1);
+  }
+  for (const note of notes) console.log(`Note: ${note}`);
+  restoreIfAsked(dataFolder(process.env));
+  const server = createApp(process.env, { apiBase: process.env.PAYMENTS_LK_API_BASE });
+  // Longer than the 60 seconds the host keeps a quiet connection, so it never sends a visit to one that is just closing
+  if (online) server.keepAliveTimeout = 65_000;
+  server.listen(port, online ? "0.0.0.0" : undefined, () => console.log(online ? `Website running at ${process.env.SITE_URL} (port ${port})` : `Website running at http://localhost:${port}`));
+  // The host sends SIGTERM before an update or restart. Ctrl+C sends SIGINT; pressing it again stops at once.
+  for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, async () => {
+    if (server.stopping) return signal === "SIGINT" && process.exit(1);
+    console.log("Stopping. Waiting for visits to finish...");
+    await shutDown(server);
+    console.log("Stopped cleanly.");
+    process.exit(0);
+  });
 }

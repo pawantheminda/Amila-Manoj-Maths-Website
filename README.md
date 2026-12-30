@@ -42,6 +42,9 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/app.js` | The language button (off now), new versions, and the "Add to phone" tip |
 | `public/app.webmanifest`, `public/images/icon-*.png` | Name, colours and icons on a phone |
 | `public/sw.js`, `public/offline.html` | The page shown when there is no internet |
+| `HOSTING.md` | How to put the site online, update it and go back |
+| `hosting.js` | Checks the settings before the site starts online, finds the visitor's address, and stops the site cleanly |
+| `backup.js` | Makes the full backup and puts it back |
 | `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page. The list of screens, for the menu and the search box, is `SCREENS` in `admin.js` |
 | `public/admin-today.js`, `public/admin-classes.js` | Today, and class times, changes, recordings, tutes and notices |
 | `public/admin-students.js`, `public/admin-payments.js`, `public/admin-settings.js` | Students, payments with Not paid and cash, and Settings |
@@ -276,7 +279,12 @@ payments.lk does not document bank transfer, so the site does it. The student se
 
 ## Put it online
 
-Say on `public/privacy.html` which company hosts the site, because the details are then kept on its computers. The host must run Node.js, use https and keep the `data` folder between restarts. HTML-only hosting is not enough. Back up `data` often. If the host puts a proxy in front of the site (most do), set `TRUST_PROXY=1` in `.env`, or all visitors look like one network and share the same limit on wrong passwords. Never put `data` or `.env` on GitHub (`.gitignore` already keeps them out).
+Follow **[HOSTING.md](HOSTING.md)**: Railway, the domain amilamanoj.lk, every setting, updates, and going back after a bad update.
+
+- Online (on Railway, or when `SITE_URL` is an internet address), the site does not start with a weak or missing `ADMIN_PASSWORD`, a wrong `SITE_URL`, or no volume. It says what to fix. On your own computer these checks are off.
+- On Railway, all data goes on the volume by itself. On any other host, set `DATA_DIR` to a folder that stays between restarts, and `TRUST_PROXY=1` if there is a proxy in front of the site.
+- `public/privacy.html` says that Railway hosts the site. Change it there and in `public/words.js` if you move to another host.
+- Never put `data`, `.env` or a backup on GitHub (`.gitignore` already keeps them out).
 
 ## Sir's login
 
@@ -294,14 +302,14 @@ Putting back an old backup also puts back the login from that day.
 
 ## Backup
 
-**Settings > Download backup** saves the database as one file. It holds students' details, so keep it private. The website pages and their photos, and the students' profile photos, are in it. Slip photos, PDFs, quiz pictures, homework and question photos are not in it: copy `data/slips`, `data/files`, `data/pictures` and `data/work` too.
+**Settings > Backup > Download full backup** saves everything in one `.tar` file: the database and all slips, PDFs, quiz pictures, homework and question photos. It holds students' details, so keep it private. **Download only the database** is smaller, for slow internet, and has no uploaded files.
 
-To put a backup back: stop the site, keep a copy of the `data` folder, delete `site.db`, `site.db-wal` and `site.db-shm` in `data`, copy the backup there, name it `site.db`, and start the site.
+To put a full backup back: copy it into the `data` folder, name it `restore.tar`, and stop and start the site. For a database-only backup the name is `restore.db`. The file is checked first, and a damaged one changes nothing. The data from before is kept in `data/before-restore-...`, so delete that folder once you see that everything works. For the site online, see [HOSTING.md](HOSTING.md).
 
 The first start after family accounts were added changes the database. Before that, the site saves the old one in `data/backups`. It has students' details in it, so delete it once you see that everything works.
 
 ## Tests
 
-`npm test` checks accounts, the Classes page and its old links, the profile page with its progress numbers, and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, the Classes page and its old links, the profile page with its progress numbers, and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, notices, recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/hosting.test.js` checks what the site needs online: the settings, the port and the volume, visitors' addresses behind the proxy, https, health, stopping cleanly, Sri Lanka time, and the full backup with putting it back. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The fonts are Lexend, and Noto Sans Sinhala for Sinhala. Both are on our own server, licence in `public/fonts/OFL.txt`.

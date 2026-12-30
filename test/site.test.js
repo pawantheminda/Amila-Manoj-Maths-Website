@@ -1398,7 +1398,7 @@ const PARTS_OF = {
   papers: ["GET past-papers", "POST past-paper", "POST past-paper-remove", "GET past-paper-open"],
   classes: ["GET schedule", "POST change", "POST change-undo", "GET notices", "POST notice", "POST notice-remove", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
 };
-const SIR_ONLY = ["POST student-photo-remove", "POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST sibling", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records", "GET website", "POST website", "POST album", "POST album-remove", "POST web-photo", "POST web-photo-remove", "POST web-order"];
+const SIR_ONLY = ["POST student-photo-remove", "POST contact", "POST settings", "GET login", "POST login", "GET students", "POST student", "POST sibling", "POST password", "POST remove", "GET report", "POST report", "GET students.csv", "GET backup", "GET full-backup", "GET assistants", "POST assistant", "POST assistant-remove", "GET records", "GET website", "POST website", "POST album", "POST album-remove", "POST web-photo", "POST web-photo-remove", "POST web-order"];
 const HELPER = { user: "Helper1", password: "green-lamp-42", can: [] };
 // A site of its own with sir logged in, and a quick way to add an assistant and log in as them
 const staffSite = async (name) => {
