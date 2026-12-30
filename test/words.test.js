@@ -291,3 +291,12 @@ test("pictures: nothing is left of the old grade shapes", () => {
   const files = fs.readdirSync(PUBLIC).filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [f, read(f)]);
   for (const [f, text] of [...files, ["icon.svg", read("images/icon.svg")]]) assert.doesNotMatch(text, /<polygon|(hexa|hepta|octa|nona|deca)gon|own shape|which shape|හැඩ|ෂඩාස්/i, f);
 });
+test("fonts: Kalam is only for the line under the main heading of the public pages and the greeting of the student home page, and comes from our own server", () => {
+  const folder = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, folder), "utf8"), css = read("style.css");
+  const pages = fs.readdirSync(folder).filter((f) => f.endsWith(".html"));
+  assert.deepEqual(pages.filter((f) => /class="[^"]*\bintro\b/.test(read(f))).sort(), ["classes", "contact", "courses", "grade", "index", "online", "physical", "privacy", "results", "students", "tutes", "why"].map((f) => `${f}.html`));
+  for (const f of pages) assert.ok((read(f).match(/class="[^"]*\bintro\b/g) || []).length <= 1, f);
+  for (const rule of css.match(/^[^@\n]*\{[^}]*Kalam[^}]*\}/gm)) assert.match(rule, /^\.intro:lang\(en\) /);
+  assert.doesNotMatch(css + read("admin.css"), /url\(["']?(https?:)?\/\//);
+  for (const [, file] of css.matchAll(/url\((fonts\/[^)]+)\)/g)) { assert.equal(fs.readFileSync(new URL(file, folder)).toString("latin1", 0, 4), "wOF2", file); assert.ok(read("fonts/OFL.txt").includes(file.slice(6)), `the licence names ${file}`); }
+});
