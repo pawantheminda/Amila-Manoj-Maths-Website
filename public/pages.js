@@ -94,24 +94,42 @@
     if (![...$("#why").children].some((el) => !el.hidden)) soon($("#why"), t("This page will be ready soon"));
   };
 
+  // The page of one grade. A kind of class shows only when sir has saved something for it.
   const grade = async () => {
-    const g = Number($("[data-grade]").dataset.grade), c = D.classes[g], { lessons } = about(g);
-    document.body.style.setProperty("--c", colour(g));
-    $(".all-top h1").prepend(face(g));
-    for (const [id, has, facts] of [["#online-part", isOnline(c), onlineLines(c)], ["#physical-part", inHall(c), hallLines(c, g)]]) if (has) { lines($(`${id} dl`), facts); $(id).hidden = false; }
-    if (!isOnline(c) && !inHall(c)) $(".grade-page").prepend(make("p", t("Class time will be added soon"), "panel soon-note"));
-    $("#fee").textContent = feeText(c);
+    const g = Number(document.body.dataset.grade), c = D.classes[g], { lessons, map } = about(g);
+    const online = Boolean(c.day || c.start || c.end), physical = c.hall !== "none" && Boolean(c.hall || c.hallDay || c.hallTime);
+    const when = (day, time) => (day && time ? [make("p", t(day), "fact-big"), make("p", time, "fact-time")] : [make("p", t("Class time will be added soon"), "fact-soon")]);
+    $("#has-online").hidden = $("#online-part").hidden = !online;
+    $("#has-physical").hidden = $("#physical-part").hidden = !physical;
+    $("#soon-part").hidden = online || physical;
+    $(".facts-row").classList.toggle("three", online && physical);
+    if (online) $("#online-part h2").after(...when(c.day, classTime(c)));
+    if (physical) {
+      const open = mapLink(map);
+      if (open) open.className = "open";
+      $("#physical-part").append(...when(c.hallDay, hallTime(c)), ...(c.hall ? [make("p", c.hall)] : []), ...(open ? [open] : []));
+    }
+    if (c.price) $("#fee").append(t("LKR {amount}", { amount: c.price }), " ", make("small", t("a month")));
+    else { $("#fee").textContent = t("Fee will be added soon"); $("#fee").className = "fact-soon"; }
+    if (D.enrolFeeOn && D.enrolFee) { $("#fee-new").textContent = t("New students also pay LKR {amount} once", { amount: D.enrolFee }); $("#fee-new").hidden = false; }
+    else $("#fee-new").remove();
+    if (sirNumber) { $("#grade-ask").href = sirChat(`${t("Hello sir, I have a question about Grade {n} maths.", { n: g })} `); $("#grade-ask").hidden = false; }
     if (lessons?.length) { $("#lessons").append(...lessons.map((l) => make("li", l))); $("#lessons-part").hidden = false; }
-    const value = await fetch("/api/papers?everyone").then((r) => (r.ok ? r.json() : null)).catch(() => null), mine = value?.papers.filter((p) => p.grades.includes(g)) || [];
-    if (!mine.length) return;
-    $("#papers").append(...mine.slice(0, 5).map((p) => {
-      const li = make("li"), words = make("div"), a = link(p.pdf ? t("Download paper") : t("Open paper"), `/api/papers/open?id=${p.id}`);
-      Object.assign(a, { target: "_blank", rel: "noopener" });
-      a.setAttribute("aria-label", `${a.textContent}, ${p.title}`);
-      words.append(make("b", p.title), make("span", p.year));
-      li.append(words, a);
-      return li;
+    $("#others").append(...GRADES.filter((n) => n !== g).map((n) => {
+      const a = link("", `grade-${n}.html`, ""), top = make("span");
+      a.style.setProperty("--c", colour(n));
+      top.append(face(n));
+      a.append(top, make("b", t("Grade {n}", { n })));
+      return a;
     }));
+    whoIsHere.then((me) => {
+      if (!me?.student || !me.grades.includes(g)) return;
+      for (const a of document.querySelectorAll("[data-enrol]")) { a.textContent = t("Go to my class"); a.href = `my-classes.html?student=${me.student.id}#grade-${g}`; }
+    });
+    // The server sends only the papers this visitor may open, the newest first
+    const value = await fetch("/api/papers").then((r) => (r.ok ? r.json() : null)).catch(() => null), mine = value?.papers.filter((p) => p.grades.includes(g)) || [];
+    if (!mine.length) return;
+    $("#papers").append(...mine.slice(0, 3).map((p) => Shell.paperCard(p, g, value.student)));
     $("#papers-part").hidden = false;
   };
 

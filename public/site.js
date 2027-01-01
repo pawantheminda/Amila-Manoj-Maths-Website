@@ -15,6 +15,8 @@ const classTime = (c) => {
   });
   return from && to ? t("{from} to {to}", { from, to }) : from || to;
 };
+// Who is logged in, for the menu and the page of a grade. null on the student pages, which ask by themselves, and when there is no connection.
+const whoIsHere = document.body.classList.contains("student") ? Promise.resolve(null) : fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
 // The physical class is kept as "8.00 AM to 10.00 AM". This gives it in the language of the page. Another wording stays as sir wrote it.
 const hallTime = (c) => {
   const all = [...String(c.hallTime || "").matchAll(/(\d{1,2})[.:](\d\d) (AM|PM)/g)];
@@ -49,11 +51,14 @@ const mapLink = (href) => {
 
   // Login turns into My classes for a student who is logged in, and Admin page for the teacher
   // The same goes for the button in the footer, and Create account at the bottom of the home page
-  if (!document.body.classList.contains("student")) fetch("/api/me").then((r) => r.json()).then(({ student, teacher }) => {
-    if (!student && !teacher) return;
-    for (const el of all("#account-link, [data-account]")) { el.textContent = student ? t("My classes") : t("Admin page"); el.href = student ? "/my-classes.html" : "/admin"; }
+  whoIsHere.then((me) => {
+    if (!me?.student && !me?.teacher) return;
+    const { student } = me;
+    for (const el of all("#account-link, [data-account]")) { (el.querySelector("span") || el).textContent = student ? t("My classes") : t("Admin page"); el.href = student ? "/my-classes.html" : "/admin"; }
+    // The person in the button turns into a calendar for a student, and a shield for the teacher
+    $("#account-link path")?.setAttribute("d", student ? "M4 6 H20 V20 H4 Z M4 10.5 H20 M8 3 V7 M16 3 V7" : "M12 3 L20 6 V11.5 C20 16.5 16.5 19.5 12 21.5 C7.5 19.5 4 16.5 4 11.5 V6 Z M8.5 12 L11 14.5 L15.5 9.5");
     if ($("#end-words")) put($("#end-words"), sirNumber ? t("Ask us anything on WhatsApp.") : "");
-  }).catch(() => {});
+  });
 
   // The footer of the public pages. What sir has not filled in stays hidden.
   if ($(".base")) {

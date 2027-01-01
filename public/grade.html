@@ -12,10 +12,10 @@
 <meta name="theme-color" content="#4338CA">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-show="grade">
+<body data-show="grade" data-grade="{n}">
 <header>
   <div class="wrap bar">
-    <a class="logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="52" height="52"><span>Enjoy with Mathematics <small>Amila Manoj</small></span></a>
+    <a class="logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="54" height="54"><span class="name"><b>Enjoy with <i>Mathematics</i></b> <small>Amila Manoj</small></span></a>
     <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
     <nav id="menu" aria-label="Main menu">
       <a href="index.html">Home</a>
@@ -33,37 +33,44 @@
       <a href="contact.html">Contact</a>
     </nav>
     <button class="lang" id="lang" type="button"><span lang="en">English</span> / <span lang="si">සිංහල</span></button>
-    <a class="btn small" id="account-link" href="account.html">Login</a>
+    <a class="btn small" id="account-link" href="account.html"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 11 A4 4 0 1 0 12 3 A4 4 0 0 0 12 11 Z M4 21 C4 12.5 20 12.5 20 21"></path></svg><span>Login</span></a>
   </div>
 </header>
 <main>
-  <section class="all-top">
+  <section class="all-top grade-top">
     <div class="wrap">
       <nav class="path" aria-label="Breadcrumb"><ol><li><a href="index.html"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M3 11 L12 3 L21 11 M5.5 9.5 V20 H18.5 V9.5"></path></svg>Home</a></li><li><a href="courses.html">Grades</a></li><li><span aria-current="page">Grade {n} maths</span></li></ol></nav>
-      <h1>Grade {n} maths</h1>
-      <p class="lead intro">English medium maths with Amila Manoj sir.</p>
-      <p id="enrol-fee" hidden></p>
+      <div class="grade-hero">
+        <div>
+          <h1>Grade {n} maths</h1>
+          <p class="lead intro">English medium maths with Amila Manoj sir.</p>
+          <ul class="labels"><li>English medium</li><li id="has-online" hidden>Online</li><li id="has-physical" hidden>Physical</li></ul>
+          <div class="grade-acts">
+            <a class="go" data-enrol href="my-classes.html#grade-{n}">Enrol in Grade {n}</a>
+            <a class="line" id="grade-ask" target="_blank" rel="noopener" hidden><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><path d="M3 21 L4.4 16.4 A9 9 0 1 1 7.8 19.7 Z"></path><path d="M8.5 11 H15.5 M8.5 14 H13"></path></svg>Ask on WhatsApp</a>
+          </div>
+        </div>
+        <span class="grade-tool"><span class="tool" data-tool="{n}"></span></span>
+      </div>
     </div>
   </section>
-  <div class="wrap grade-page" data-grade="{n}">
-    <div class="parts">
-      <section class="panel" id="online-part" hidden><h2>Online class</h2><dl></dl><a class="open" href="online.html">How Zoom classes work</a></section>
-      <section class="panel" id="physical-part" hidden><h2>Physical class</h2><dl></dl></section>
-      <section class="panel" id="fee-part"><h2>Fee</h2><p class="price" id="fee"></p><a class="go" href="my-classes.html#grade-{n}">Enrol in Grade {n}</a></section>
+  <div class="wrap grade-page">
+    <div class="facts-row">
+      <section class="fact" id="soon-part" hidden><span class="fact-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21 A9 9 0 1 0 12 3 A9 9 0 0 0 12 21 Z M12 7 V12 L15.500 14"></path></svg></span><h2>Class time</h2><p class="fact-soon">Class time will be added soon</p></section>
+      <section class="fact" id="online-part" hidden><span class="fact-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6 H15 V18 H3 Z M15 10.5 L21 7 V17 L15 13.5"></path></svg></span><h2>Online class</h2><p>Live on Zoom</p><a class="open" href="online.html">How Zoom classes work</a></section>
+      <section class="fact" id="physical-part" hidden><span class="fact-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21.5 C7.5 16.5 5 13.2 5 9.8 A7 7 0 0 1 19 9.8 C19 13.2 16.500 16.5 12 21.5 Z M12 12.300 A2.600 2.600 0 1 0 12 7.100 A2.600 2.600 0 0 0 12 12.300 Z"></path></svg></span><h2>Physical class</h2></section>
+      <section class="fact" id="fee-part"><span class="fact-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7 H20 V20 H4 Z M4 7 L16 3.500 V7 M20 11.500 H15 V15.500 H20"></path></svg></span><h2>Fee</h2><p class="fact-big" id="fee"></p><p id="fee-new" hidden></p><a class="go" data-enrol href="my-classes.html#grade-{n}">Enrol in Grade {n}</a></section>
     </div>
-    <section class="panel" id="lessons-part" hidden><h2>Lessons</h2><ol class="lessons" id="lessons"></ol></section>
-    <section class="panel" id="papers-part" hidden><h2>Past papers</h2><ul id="papers"></ul><a class="open" href="papers.html?grade={n}">See all papers</a></section>
-  </div>
-  <div class="wrap also">
-    <h2>See also</h2>
-    <div class="row start"><a class="line" href="courses.html">All classes</a><a class="line" href="papers.html">Past papers</a></div>
+    <section class="grade-part" id="lessons-part" hidden><h2>What you will learn</h2><ol class="lessons" id="lessons"></ol></section>
+    <section class="grade-part" id="papers-part" hidden><div class="part-top"><h2>Past papers</h2><a class="open" href="papers.html?grade={n}">See all papers</a></div><div class="paper-box"><ul class="paper-grid" id="papers"></ul></div></section>
+    <section class="grade-part"><div class="part-top"><h2>Other grades</h2><a class="open" href="courses.html">All classes</a></div><div class="others" id="others"></div></section>
   </div>
 </main>
 <footer class="base">
   <div class="wrap">
     <div class="base-parts">
       <div class="base-about">
-        <a class="base-logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="64" height="64"><span><b>Enjoy with Mathematics</b> <small>Amila Manoj</small></span></a>
+        <a class="base-logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="64" height="64"><span class="name"><b>Enjoy with <i>Mathematics</i></b> <small>Amila Manoj</small></span></a>
         <p>English medium maths for Grades 6 to 11.</p>
       </div>
       <div>

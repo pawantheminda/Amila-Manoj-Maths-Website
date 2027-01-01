@@ -1538,10 +1538,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       });
     },
     // Past papers. A visitor gets only the ones for everyone. A hidden marking scheme is not sent, only the day it opens.
-    // everyone: only the papers that are open to all, for the page of a grade.
     // locked: a visitor is told that there are papers for enrolled students, and nothing about them. Sir and the assistants are not.
     "GET /api/papers": (req, res, url) => {
-      const s = url.searchParams.has("everyone") ? null : paperReader(req, url), all = pastPapers();
+      const s = paperReader(req, url), all = pastPapers();
       send(res, 200, {
         student: s && { id: s.id, name: shownName(s.name) },
         locked: !s && !staffOf(req) && all.some((p) => !maySeePaper(s, p)),

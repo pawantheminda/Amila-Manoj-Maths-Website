@@ -15,7 +15,7 @@ const SINHALA = /[\u0D80-\u0DFF]/, LETTER = /[a-z]/i;
 const list = (what, items) => TWO_LANGUAGES && assert.deepEqual([...new Set(items)], [], `${what}. Add it to public/words.js`);
 
 // Names that are the same in both languages
-const SAME = ["Enjoy with Mathematics", "Enjoy with Mathematics, Amila Manoj", "Amila Manoj", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Store", "O/L"];
+const SAME = ["Enjoy with", "Mathematics", "Online", "Physical", "Enjoy with Mathematics", "Enjoy with Mathematics, Amila Manoj", "Amila Manoj", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Store", "O/L"];
 // The parts of server.js that only sir's page uses, which is in English, and body and lines, which are looked at below
 const SIR_ONLY = ["resetLogin", "createApp", "body", "lines", "typed", "checked", "httpsLink", "allOrNone", "pageLink", "priceOf", "classOf", "settingsOf", "contactOf", "record", "person", "timeOf", "quizFrom", "whole", "testOf", "sourceFrom", "hallDate", "userName", "teacherQuiz", "wholeNumber", "textLines", "webParts", "mapOf", "album"];
 
@@ -255,7 +255,7 @@ test("menu: every page has the same one, in the right order, and each link has a
     assert.match(html, / \| Enjoy with Mathematics<\/title>|<title>Enjoy with Mathematics \| /, f);
     if (["offline.html", "checkin.html", "problem.html"].includes(f)) continue;
     assert.equal(plain(menu), home, f);
-    assert.match(html, /<a class="logo" href="index\.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images\/logo\.svg" alt="" width="52" height="52"><span>Enjoy with Mathematics <small>Amila Manoj<\/small><\/span><\/a>/, f);
+    assert.match(html, /<a class="logo" href="index\.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images\/logo\.svg" alt="" width="54" height="54"><span class="name"><b>Enjoy with <i>Mathematics<\/i><\/b> <small>Amila Manoj<\/small><\/span><\/a>/, f);
   }
   const hrefs = [...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   for (const p of [...hrefs, "courses.html", "papers.html"]) {
@@ -305,7 +305,7 @@ test("pictures: one file has a maths tool for every grade, and every page that s
 test("student pages: an empty list has its card, and only these pages have the student menu", () => {
   for (const [f, title] of [["homework.js", "No homework yet"], ["quiz.js", "No quizzes yet"], ["marks.js", "No marks yet"], ["questions.js", "No questions yet"], ["papers.js", "No past papers yet"]]) assert.ok(read(f).includes(`Student.empty(me, t("${title}")`), f);
   // Every page with the student menu has a bottom line for student.js to change, and no other page loads it
-  for (const f of PAGES.filter((x) => read(x).includes('src="student.js"'))) assert.match(read(f), /<footer class="foot"><p><a class="foot-logo" href="index\.html"[^>]*><img src="images\/logo\.svg" alt=""[^>]*><span><b>Enjoy with Mathematics<\/b> <small>Amila Manoj<\/small><\/span><\/a><\/p>/, f);
+  for (const f of PAGES.filter((x) => read(x).includes('src="student.js"'))) assert.match(read(f), /<footer class="foot"><p><a class="foot-logo" href="index\.html"[^>]*><img src="images\/logo\.svg" alt=""[^>]*><span class="name"><b>Enjoy with <i>Mathematics<\/i><\/b> <small>Amila Manoj<\/small><\/span><\/a><\/p>/, f);
   for (const f of ["index.html", "courses.html", "privacy.html"]) assert.ok(!read(f).includes("student.js"), f);
 });
 
@@ -329,6 +329,14 @@ test("past papers page: the top, the filters and the cards are as on All Classes
   assert.match(code, /\$\("#locked"\)\.hidden = !value\.locked/);
   assert.match(code, /\[0, 6, 7, 8, 9, 10, 11\]\.map\(pick\)/);
   assert.match(css, /\.student \.papers-top :is\(\.path, \.intro, \.tool\) \{ display: none; \}/);
+});
+
+test("grade page: each grade has its colour from the start, and a part without saved details waits", () => {
+  const tools = vm.runInNewContext(`${read("tools.js")}\n;Tools`), css = read("style.css"), html = read("grade.html"), code = read("pages.js");
+  for (const g of [6, 7, 8, 9, 10, 11]) assert.ok(css.includes(`[data-grade="${g}"] { --c: ${tools.colour(g)}; }`), `Grade ${g} is as in tools.js`);
+  for (const id of ["has-online", "has-physical", "grade-ask", "soon-part", "online-part", "physical-part", "fee-new", "lessons-part", "papers-part"]) assert.match(html, new RegExp(`id="${id}"[^>]* hidden>`), id);
+  assert.equal(html.match(/data-enrol href="my-classes\.html#grade-\{n\}">Enrol in Grade \{n\}</g).length, 2, "both buttons go where enrolling always was");
+  assert.match(code, /fetch\("\/api\/papers"\)[\s\S]*slice\(0, 3\)/);
 });
 
 test("tutes: no page, script or screen says anything about them", () => {

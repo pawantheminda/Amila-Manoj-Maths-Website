@@ -1,4 +1,4 @@
-/* Weights: 900 main headings and card titles, 700 smaller headings and buttons, 500 menus and labels, 400 normal text */
+/* Weights: 900 main headings and card titles, 700 smaller headings and buttons, 600 the menu at the top, 500 other menus and labels, 400 normal text */
 @font-face { font-family: Archivo; src: url(fonts/archivo.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
 /* Only for .intro, the short line under the main heading of a public page */
 @font-face { font-family: Kalam; src: url(fonts/kalam.woff2) format("woff2"); font-weight: 400; font-display: swap; }
@@ -10,6 +10,7 @@
   --ink: #1B1A4B;
   --soft: #55527A;
   --blue: #4338CA;
+  --purple: #6D3FD4;
   --ground: #FAF9FF;
   --mix: linear-gradient(90deg, #2F57EF, #9B4FDB);
 }
@@ -33,27 +34,42 @@ p { margin: 0; }
 .row.start { justify-content: flex-start; }
 .btn { background: var(--mix); color: #fff; font-size: 19px; font-weight: 700; text-decoration: none; padding: 16px 36px; border-radius: 32px; }
 .btn:hover { color: #fff; filter: brightness(0.9); }
-.btn.small { font-size: 17px; padding: 10px 24px; border-radius: 8px; }
 .skip { position: absolute; left: -999px; top: 0; background: #fff; padding: 12px; z-index: 9; }
 .skip:focus { left: 0; }
 
 /* Menu */
 header { background: #fff; box-shadow: 0 2px 14px rgba(23, 32, 63, 0.07); position: sticky; top: 0; z-index: 5; }
-.bar { max-width: 1360px; min-height: 76px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 18px; }
-.logo { display: flex; align-items: center; gap: 10px; font-size: 22px; line-height: 1.15; font-weight: 700; text-decoration: none; }
-.logo img { flex: none; width: 52px; height: 52px; }
-.logo small { display: block; font-size: 15px; font-weight: 500; color: var(--ink); }
+/* The same space at both ends: 16px on a phone, 48px at 1366px, 64px from 1830px. What is in the bar is never wider than 1800px. */
+.bar { --side: clamp(16px, 3.5vw, 64px); max-width: calc(1800px + 2 * var(--side)); min-height: 76px; padding: 0 var(--side); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 18px; }
+.logo { display: flex; align-items: center; gap: 14px; font-size: 27px; text-decoration: none; }
+.logo img { flex: none; width: 54px; height: 54px; }
+/* The name of the site and sir's name under it, in the menus and the footers */
+.name { display: block; line-height: 1.1; color: var(--ink); }
+.name b { display: block; font-weight: 900; letter-spacing: -0.02em; word-spacing: 0.06em; }
+.name i { font-style: normal; color: var(--purple); }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .name i { background: var(--mix); -webkit-background-clip: text; background-clip: text; color: transparent; }
+}
+/* The E above starts a little inside its own space, so this line moves in as much */
+.name small { display: block; margin: 3px 0 0 1.5px; font-size: 14px; font-weight: 600; letter-spacing: 0.04em; color: #6F6A94; }
+/* Login, My classes or Admin page */
+.btn.small { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 0 24px 0 20px; border-radius: 23px; font-size: 17px; line-height: 1.2; white-space: nowrap; box-shadow: 0 6px 18px rgba(109, 63, 212, 0.3); }
+.btn.small svg { flex: none; }
+.btn.small path { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { .btn.small:hover { filter: none; box-shadow: 0 10px 24px rgba(109, 63, 212, 0.4); } }
+@media (prefers-reduced-motion: no-preference) { .btn.small { transition: transform 0.2s ease, box-shadow 0.2s ease; } }
+@media (prefers-reduced-motion: no-preference) and (hover: hover) { .btn.small:hover { transform: translateY(-2px); } }
 nav { display: flex; align-items: center; gap: 0 30px; font-weight: 500; }
 nav a, nav button { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); text-decoration: none; background: none; border: 0; padding: 0; }
 @media (hover: hover) { nav a:hover, nav button:hover { color: var(--blue); } }
 nav path { fill: none; stroke: currentColor; stroke-width: 2; }
 /* The menu of the site is as tall as the bar, so a panel touches the bar and the mouse never leaves the menu on its way down */
-header nav { align-self: stretch; gap: 0 clamp(18px, 1.6vw, 28px); }
+header nav { align-self: stretch; gap: 0 clamp(18px, 5vw - 50px, 36px); font-weight: 600; }
+@media (hover: hover) { header nav :is(a, button):hover { color: var(--purple); } }
 header nav > *, .drop > button { white-space: nowrap; }
 .drop { position: relative; align-self: stretch; display: flex; }
 .drop > button { min-height: 100%; }
-.drop.open > button, .drop > .here { color: var(--blue); }
-.drop > .here { font-weight: 500; }
+.drop.open > button, .drop > .here, header nav [aria-current] { color: var(--purple); font-weight: 600; }
 .drop.open > button svg { transform: rotate(180deg); }
 .drop ul { position: absolute; top: 100%; left: -18px; min-width: 190px; margin: 0; padding: 8px 0; list-style: none; background: #fff; border-radius: 0 0 12px 12px; box-shadow: 0 14px 30px rgba(23, 32, 63, 0.14); opacity: 0; visibility: hidden; }
 .drop.open ul { opacity: 1; visibility: visible; }
@@ -65,6 +81,19 @@ header nav > *, .drop > button { white-space: nowrap; }
   .drop ul { transition: opacity 0.2s ease, visibility 0s 0.2s; }
   .drop.open ul { transition: opacity 0.2s ease; }
 }
+/* On a computer: the logo at the left end, the menu in the middle of the window and the button at the right end. A short line is under the page you are on, and grows under the others when the mouse is there. */
+@media (min-width: 1366px) {
+  .bar:has(> nav) { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); gap: 0 32px; }
+  .bar:has(> .lang) { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr) auto; gap: 0 18px; }
+  .bar > .logo { justify-self: start; }
+  .bar > :is(.lang, .btn) { justify-self: end; }
+  .bar:has(> .lang) .logo { font-size: 19px; gap: 10px; }
+  header nav > a, .drop > button { position: relative; }
+  header nav > a::after, .drop > button::after { content: ""; position: absolute; left: calc(50% - 13px); top: calc(50% + 15px); width: 26px; height: 3px; border-radius: 2px; background: var(--purple); transform: scaleX(0); }
+  header nav > a[aria-current]::after, .drop > .here::after, .drop.open > button::after { transform: none; }
+}
+@media (min-width: 1366px) and (hover: hover) { header nav > a:hover::after, .drop > button:hover::after { transform: none; } }
+@media (min-width: 1366px) and (prefers-reduced-motion: no-preference) { header nav > a::after, .drop > button::after { transition: transform 0.25s ease; } }
 .menu-btn { display: none; min-height: 44px; font-weight: 700; color: var(--blue); background: #fff; border: 2px solid var(--blue); border-radius: 8px; padding: 0 16px; }
 .lang { min-height: 44px; padding: 0; background: none; border: 0; color: var(--blue); font-size: 15px; white-space: nowrap; }
 .lang:hover { text-decoration: underline; }
@@ -183,18 +212,12 @@ nav [aria-current] { color: var(--blue); font-weight: 500; }
 dd .map { display: flex; width: fit-content; }
 .soon-note { margin: 0; font-size: 19px; }
 .how { margin: 0; }
-.how ol, .lessons { margin: 0; padding-left: 24px; }
-.panel.how li, .panel .lessons li { display: list-item; padding: 6px 0 6px 6px; border: 0; }
-.how li::marker, .lessons li::marker { color: var(--blue); font-weight: 700; }
-.lessons { columns: 2 320px; column-gap: 48px; }
-.lessons li { break-inside: avoid; overflow-wrap: anywhere; }
+.how ol { margin: 0; padding-left: 24px; }
+.panel.how li { display: list-item; padding: 6px 0 6px 6px; border: 0; }
+.how li::marker { color: var(--blue); font-weight: 700; }
 .also { padding-top: 48px; padding-bottom: 32px; }
 .also h2 { margin-bottom: 14px; font-size: 24px; font-weight: 700; }
 .also .row { gap: 12px; }
-.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
-.parts .panel { display: flex; flex-direction: column; margin: 0; }
-.parts .panel > :last-child:not(dl) { margin-top: auto; align-self: flex-start; }
-.price { margin-bottom: 18px; font-size: 26px; font-weight: 700; color: var(--c); }
 .result-card { margin: 0; }
 .grades { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
 .grades p { flex: 1 1 80px; padding: 12px; border-radius: 14px; background: #F1EFFF; text-align: center; }
@@ -218,6 +241,83 @@ dd .map { display: flex; width: fit-content; }
 blockquote { margin: 0; }
 blockquote p { font-size: 24px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
 blockquote footer { margin-top: 8px; color: #6B3A48; }
+/* The page of one grade. The colours are the ones in tools.js: they are here too, so the page has its colour from the start. */
+[data-grade="6"] { --c: #0B8372; }
+[data-grade="7"] { --c: #7A50DB; }
+[data-grade="8"] { --c: #2F57EF; }
+[data-grade="9"] { --c: #BF540B; }
+[data-grade="10"] { --c: #CF3F58; }
+[data-grade="11"] { --c: #A8348D; }
+.grade-top { padding-bottom: 148px; color: #fff; background: linear-gradient(rgba(255, 255, 255, 0.13) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(255, 255, 255, 0.13) 1px, transparent 1px) 0 0 / 28px 28px, var(--c); }
+.grade-top a:focus-visible { outline-color: #fff; }
+.grade-top .path a:focus-visible { outline-color: #E08A00; }
+.grade-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px 48px; }
+.grade-top .lead { margin-top: 10px; color: #fff; }
+.labels { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+.labels li { padding: 4px 16px; border-radius: 18px; background: rgba(27, 26, 75, 0.34); font-size: 16px; font-weight: 500; }
+.grade-acts { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 28px; }
+.grade-acts a { min-height: 54px; gap: 10px; padding: 4px 30px; border-color: #fff; border-radius: 28px; font-size: 18px; }
+.grade-acts .go { background: #fff; color: var(--c); }
+.grade-acts .go:hover { color: var(--c); background: #F1EFFF; filter: none; }
+.grade-acts .line { background: none; color: #fff; }
+.grade-acts .line:hover { background: rgba(27, 26, 75, 0.25); color: #fff; }
+:is(.grade-acts, .fact-icon) path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.grade-tool { flex: none; display: grid; place-items: center; width: clamp(240px, 24vw, 320px); aspect-ratio: 1; margin-right: 24px; border-radius: 50%; background: #F1EFFF; background: color-mix(in srgb, var(--c) 14%, #fff); }
+.grade-top .grade-tool .tool .face { position: static; width: 68%; margin: 0; }
+/* Two or three cards of the same height, over the edge of the coloured top */
+.facts-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+@media (min-width: 700px) { .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 700px) and (max-width: 1019px) { .three .fact:last-child { grid-column: 1 / -1; } }
+@media (min-width: 1020px) { .three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fact { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 28px; border-radius: 20px; background: #fff; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.12); overflow-wrap: anywhere; }
+.fact-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; color: var(--c); background: #F1EFFF; background: color-mix(in srgb, var(--c) 14%, #fff); }
+.fact-icon svg { width: 28px; height: 28px; }
+.fact h2 { margin: 16px 0 6px; font-size: 18px; font-weight: 700; letter-spacing: 0; color: var(--soft); }
+.fact p { color: var(--soft); }
+.fact .fact-big { font-size: 34px; line-height: 1.2; font-weight: 900; letter-spacing: -0.02em; color: var(--c); }
+.fact-big small { font-size: 17px; font-weight: 500; letter-spacing: 0; color: var(--soft); }
+.fact .fact-time { margin: 4px 0; font-size: 19px; font-weight: 700; color: var(--ink); }
+.fact .fact-soon { font-size: 19px; font-weight: 500; color: var(--ink); }
+.fact > a { margin-top: auto; }
+.fact > a.open { position: relative; top: 10px; font-weight: 500; }
+.fact > .go { width: 100%; min-height: 50px; border-radius: 26px; }
+.fact > p:has(+ .go) { margin-bottom: 18px; }
+.grade-part { margin-top: 56px; }
+.grade-part > h2, .part-top h2 { font-size: clamp(28px, 2.8vw, 38px); }
+.part-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; }
+.part-top .open { font-weight: 700; }
+.lessons { columns: 2; column-gap: 40px; margin: 22px 0 0; padding: 20px 32px; border-radius: 20px; background: #fff; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); list-style: none; counter-reset: lesson; }
+.lessons li { display: flex; align-items: center; gap: 16px; padding: 9px 0; break-inside: avoid; counter-increment: lesson; overflow-wrap: anywhere; line-height: 1.4; }
+.lessons li::before { content: counter(lesson); flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--c); background: #F1EFFF; background: color-mix(in srgb, var(--c) 12%, #fff); font-size: 16px; font-weight: 700; }
+.paper-box { container: papers / inline-size; }
+.paper-box .paper-grid { margin-top: 22px; }
+.others { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; margin-top: 22px; }
+.others a { overflow: hidden; border-radius: 20px; background: #fff; color: var(--c); text-align: center; text-decoration: none; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); }
+.others span { display: grid; place-items: center; height: 124px; background: linear-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px) 0 0 / 28px 28px, var(--c); }
+.others .face { width: 92px; }
+.others b { display: block; padding: 12px 8px 14px; font-size: 19px; font-weight: 900; }
+@media (hover: hover) { .others a:hover { box-shadow: 0 16px 36px rgba(46, 36, 110, 0.18); } }
+@media (prefers-reduced-motion: no-preference) { .others a { transition: transform 0.25s ease, box-shadow 0.25s ease; } }
+@media (prefers-reduced-motion: no-preference) and (hover: hover) { .others a:hover { transform: translateY(-5px); } }
+@media (max-width: 760px) {
+  .grade-top { padding-bottom: 124px; }
+  .grade-hero { flex-direction: column-reverse; align-items: stretch; gap: 16px; }
+  .grade-tool { width: 128px; margin: 0; }
+  .grade-top h1 { font-size: clamp(30px, 9.6vw, 52px); }
+  .grade-acts { margin-top: 22px; }
+  .grade-acts a { flex: 1 1 220px; }
+  .facts-row { gap: 20px; }
+  .fact { padding: 24px; }
+  .grade-part { margin-top: 44px; }
+  .lessons { columns: 1; padding: 14px 20px; }
+  /* Three, and then two a little wider */
+  .others { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+  .others a { grid-column: span 2; border-radius: 16px; }
+  .others a:nth-child(n + 4) { grid-column: span 3; }
+  .others span { height: 88px; }
+  .others .face { width: 64px; }
+  .others b { padding: 8px 4px 10px; font-size: 16px; }
+}
 /* Contact: a card for each way to reach sir, then the question */
 .contact-top .wrap { position: relative; }
 .contact-page { display: grid; gap: 24px; margin-bottom: 40px; }
@@ -530,7 +630,7 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* The menu of the student pages and the admin page */
 .side { position: fixed; z-index: 5; inset: 0 auto 0 0; width: 236px; display: flex; flex-direction: column; gap: 22px; padding: 24px 16px; overflow-y: auto; background: #fff; box-shadow: 2px 0 14px rgba(23, 32, 63, 0.07); }
-.side .logo { padding: 0 14px; color: var(--blue); }
+.side .logo { gap: 10px; padding: 0 14px; font-size: 20px; }
 .side .logo img { width: 46px; height: 46px; }
 .side nav { display: grid; gap: 4px; padding: 0; }
 .side nav a { min-height: 48px; gap: 14px; padding: 0 14px; border-radius: 12px; line-height: 1.25; }
@@ -551,7 +651,7 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
 .student .side { width: 268px; }
 .student main, .student .foot { margin-left: 268px; }
 .student header { position: static; margin-left: 268px; background: none; box-shadow: none; }
-.student .bar { min-height: 52px; justify-content: flex-end; }
+.student .bar { display: flex; min-height: 52px; justify-content: flex-end; }
 /* On a computer the bar has only the language button in it, so without that there is no bar */
 @media (min-width: 861px) { .student header:not(:has(.lang)) { display: none; } }
 .student header :is(nav, .menu-btn, .btn), .student header .logo { display: none; }
@@ -809,7 +909,6 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .find input, .find select { height: 48px; }
 .find .btn { margin: 0; padding: 10px 24px; font-size: 17px; }
 #login { margin-top: 18px; }
-#papers-part li div span { display: block; }
 /* The Past papers page looks like All Classes. For a student it has no coloured top, and sits beside the student menu. */
 .papers:not(.student) { background: var(--ground); }
 .papers-top .wrap { position: relative; }
@@ -933,10 +1032,13 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .base a:not(.go) { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; color: #D9D5FF; text-decoration: none; }
 .base a:not(.go):focus-visible { color: #fff; text-decoration: underline; }
 @media (hover: hover) { .base a:not(.go):hover { color: #fff; text-decoration: underline; } }
-.base a.base-logo { gap: 14px; margin-bottom: 14px; color: #fff; line-height: 1.25; }
+.base a.base-logo { gap: 14px; margin-bottom: 14px; }
 .base-logo img { flex: none; box-sizing: border-box; width: 64px; height: 64px; padding: 7px; border-radius: 16px; background: #fff; }
-.base-logo b { display: block; font-size: 21px; font-weight: 700; }
-.base-logo small { font-size: 15px; color: #D9D5FF; }
+.base-logo b { font-size: 21px; }
+/* The gradient is too dark to read here */
+.base .name { color: #fff; }
+.base .name i { background: none; color: #C9C2FF; }
+.base .name small { color: #D9D5FF; }
 .base-about p { max-width: 22em; }
 .base-contact li { overflow-wrap: anywhere; }
 #base-place { padding: 5px 0; white-space: pre-line; }
@@ -956,10 +1058,8 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 /* Privacy, and the student and admin footers */
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px; padding: 20px 24px; text-align: center; }
 .foot p { flex: 1 0 100%; }
-.foot b { font-weight: 700; }
-.foot .foot-logo { gap: 10px; color: var(--ink); line-height: 1.3; text-align: left; text-decoration: none; }
+.foot .foot-logo { gap: 10px; text-align: left; text-decoration: none; }
 .foot-logo img { flex: none; width: 44px; height: 44px; }
-.foot-logo small { display: block; font-size: 14px; color: var(--soft); }
 /* The bottom of the student pages (student.js makes it): one line, at the bottom of the window when the page is short */
 @media screen {
   body:has(> .slim) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
@@ -996,7 +1096,8 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 [lang="si"] header nav { gap: 0 18px; font-size: 16px; }
 [lang="si"] .clock span { font-size: 13px; }
 
-@media (max-width: 1320px) {
+@media (max-width: 1320px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 1365px) {
   /* The language is in a line of its own above the menu. It scrolls away, and the menu stays. */
   header:has(.lang) { top: -44px; }
   .lang { order: -1; width: 100%; text-align: right; }
@@ -1011,7 +1112,6 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
   .drop > button { min-height: 44px; width: 100%; }
   .drop ul { position: static; display: none; padding: 0; box-shadow: none; }
   .drop.open ul { display: block; }
-  .tiles { grid-template-columns: repeat(3, 1fr); }
 }
 @media (max-width: 600px) {
   .end { padding: 32px 0 36px; }
@@ -1020,11 +1120,12 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
   .sheet { margin: 16px 12px 48px; padding: 24px 20px; }
   .pad { padding: 48px 0; }
   .previews .wide { flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; }
-  .btn.small { padding: 10px 12px; font-size: 15px; white-space: nowrap; }
-  .menu-btn { font-size: 15px; padding: 0 12px; }
-  .bar { flex-wrap: wrap; gap: 0 8px; padding-left: 16px; padding-right: 16px; }
-  .logo { font-size: 17px; flex: 1 1 0; min-width: 0; }
-  .logo small { font-size: 14px; }
+  .btn.small { gap: 5px; min-height: 44px; padding: 0 12px 0 9px; font-size: 14px; }
+  .btn.small svg { width: 16px; height: 16px; }
+  .menu-btn { font-size: 14px; padding: 0 10px; }
+  .bar { flex-wrap: wrap; gap: 0 8px; }
+  .logo { gap: 8px; font-size: 16px; flex: 1 1 0; min-width: 0; }
+  .name small { margin-left: 1px; font-size: 13px; letter-spacing: 0.02em; }
   .logo img { width: 42px; height: 42px; }
   .tiles { gap: 10px; }
   .tiles .face { width: 64px; }
@@ -1034,6 +1135,19 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+}
+
+/* Small phones: the name, My classes and Menu still fit on one line */
+@media (max-width: 385px) {
+  .logo { font-size: 13px; }
+  .logo img { width: 36px; height: 36px; }
+  .name small { font-size: 12px; }
+}
+@media (max-width: 350px) {
+  .logo { gap: 6px; font-size: 12px; }
+  .logo img { width: 32px; height: 32px; }
+  .btn.small { padding: 0 8px; }
+  .btn.small svg { display: none; }
 }
 
 /* Movement on the home page, only for visitors who have not asked for less */

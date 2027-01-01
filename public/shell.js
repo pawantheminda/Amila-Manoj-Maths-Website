@@ -94,5 +94,33 @@ const Shell = (() => {
   };
   document.addEventListener("click", (e) => { for (const d of document.querySelectorAll(".dots[open]")) if (!d.contains(e.target)) d.open = false; });
   document.addEventListener("keydown", (e) => { const open = e.key === "Escape" && document.querySelector(".dots[open]"); if (open) { open.open = false; open.firstElementChild.focus(); } });
-  return { make, button, face, portrait, icon, colour, box, ask, more, noticeFor, noticeTitle, announcement };
+  // Past papers
+  const paperTerms = () => ({ 1: t("Term 1"), 2: t("Term 2"), 3: t("Term 3"), ol: t("O/L") });
+  const paperLink = (p, who, text, picture, scheme) => {
+    const a = make("a", "", scheme ? "line" : "go");
+    a.href = `api/papers/open?id=${p.id}${scheme ? "&of=scheme" : ""}${who ? `&student=${who.id}` : ""}`;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.append(icon(picture), make("span", text));
+    a.setAttribute("aria-label", `${text}, ${p.title}`);
+    return a;
+  };
+  const sizeText = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+  // One past paper, in the colour of grade g: on the Past papers page and the page of a grade. who is the student who is logged in.
+  const paperCard = (p, g, who) => {
+    const li = make("li", "", "card paper"), top = make("div", "", "banner"), info = make("div", "", "info"), tags = make("div", "", "tags"), acts = make("div", "", "paper-acts"), terms = paperTerms();
+    li.style.setProperty("--c", colour(g));
+    top.append(make("p", p.year, "year"), face(g));
+    tags.append(make("span", terms[p.term], "tag"), ...p.grades.map((n) => make("span", t("Grade {n}", { n }), "tag")));
+    info.append(make("h2", p.title), tags);
+    if (p.lessons.length) info.append(make("p", t(p.lessons.length === 1 ? "Lesson: {list}" : "Lessons: {list}", { list: p.lessons.join(", ") })));
+    info.append(make("p", p.pdf ? ["PDF", p.size && sizeText(p.size)].filter(Boolean).join(", ") : t("Link")));
+    acts.append(p.pdf ? paperLink(p, who, t("Download paper"), "download") : paperLink(p, who, t("Open paper"), "web"));
+    if (p.scheme?.open) acts.append(paperLink(p, who, t("Marking scheme"), p.scheme.pdf ? "download" : "web", true));
+    else if (p.scheme) acts.append(make("p", t("Marking scheme opens on {date}", { date: dateText(p.scheme.from, { day: "numeric", month: "long", year: "numeric" }) })));
+    info.append(acts);
+    li.append(top, info);
+    return li;
+  };
+  return { make, button, face, portrait, icon, colour, box, ask, more, noticeFor, noticeTitle, announcement, paperTerms, paperCard };
 })();

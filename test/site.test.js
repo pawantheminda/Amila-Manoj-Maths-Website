@@ -1984,11 +1984,11 @@ test("photo albums: hidden until sir shows them, in sir's order, without the pla
   assert.deepEqual([(await open(names[0])).status, (await open(newer)).status, (await shown()).photo ?? "", (await list()).length], [404, 404, "", 1]);
   assert.deepEqual(s.errors, []);
 });
-test("papers on a grade's page: only the ones open to everyone, also for a student who is logged in", async () => {
+test("papers on a grade's page: a visitor gets the ones open to everyone, and a student also the ones for the class", async () => {
   const s = await clockSite("web-papers", "2027-04-20T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("Paper Kid", "0771234567", [8]);
   for (const enrolled of [true, false]) assert.equal((await s.send("/api/admin/past-paper", { title: enrolled ? "Closed" : "Open", year: 2026, term: "1", grades: [8], lessons: [], enrolled, paper: { url: "https://example.com/p" }, schemeFrom: "" }, sir)).status, 200);
-  const titles = async (p) => (await s.send(p, null, kid)).value.papers.map((x) => x.title).sort();
-  assert.deepEqual([await titles("/api/papers"), await titles("/api/papers?everyone")], [["Closed", "Open"], ["Open"]]);
+  const titles = async (cookie) => (await s.send("/api/papers", null, cookie)).value.papers.map((x) => x.title).sort();
+  assert.deepEqual([await titles(kid), await titles("")], [["Closed", "Open"], ["Open"]]);
   const locked = async (cookie) => (await s.send("/api/papers", null, cookie)).value.locked;
   await s.send("/api/admin/assistant", { user: "Helper", password: "green-lamp-42", can: [] }, sir);
   const helper = (await s.send("/api/login", { user: "Helper", password: "green-lamp-42" })).cookie;
