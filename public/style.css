@@ -215,23 +215,34 @@ blockquote footer { margin-top: 8px; color: #6B3A48; }
 .contact-card #contacts li { padding: 10px 0; }
 #tutes .panel, .wrap:has(> .contact-card) .panel { margin-top: 0; }
 
-/* Contact */
-.end { background: linear-gradient(100deg, #2F57EF, #8A45D0); color: #fff; padding: 56px 0 72px; }
-.end .lead { color: #fff; font-size: 20px; }
-.faces { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 48px; }
-.faces svg { width: clamp(44px, 9vw, 104px); }
+/* Which grade are you in? At the bottom of the home page */
+.end { position: relative; overflow: hidden; background: linear-gradient(100deg, #2F57EF, #8A45D0); color: #fff; padding: 44px 0 48px; }
+.end .wrap { position: relative; }
+.end .lead { margin: 8px 0 0; color: #fff; font-size: 20px; }
+.end a:focus-visible { outline-color: #fff; }
+.end .row { gap: 20px 40px; }
+.end-acts { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.end-acts a { min-height: 54px; gap: 10px; padding: 4px 30px; border-color: #fff; border-radius: 28px; font-size: 18px; }
+.end-acts .go { background: #fff; color: var(--blue); }
+.end-acts .go:hover { background: #E4E0FF; filter: none; }
+.end-acts .line { background: none; color: #fff; }
+.end-acts .line:hover { background: rgba(255, 255, 255, 0.15); }
+:is(.end-acts, .base) path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.end .tiles { margin-top: 28px; }
+.end .tiles a { box-shadow: 0 8px 24px rgba(27, 26, 75, 0.2); }
+.end .tiles a:hover { outline: none; }
+.end .tiles a:focus-visible { outline: 3px solid #fff; }
+@media (hover: hover) { .end .tiles a:hover { transform: translateY(-5px); box-shadow: 0 14px 30px rgba(27, 26, 75, 0.32); } }
+@media (prefers-reduced-motion: no-preference) { .end .tiles a { transition: transform 0.2s ease, box-shadow 0.2s ease; } }
 /* A place for a picture from tools.js takes no room of its own */
 .tool { display: contents; }
-.end { position: relative; overflow: hidden; }
-.end .wrap { position: relative; }
-.behind svg { position: absolute; width: clamp(180px, 22vw, 300px); opacity: 0.16; }
-.behind[data-tool="pi"] svg { left: -90px; bottom: -70px; transform: rotate(-12deg); }
-.behind[data-tool="cube"] svg { right: -50px; bottom: -60px; transform: rotate(10deg); }
+/* Low in the corners, in the empty space beside the cards, so they are never behind the words */
+.behind svg { position: absolute; bottom: -34px; width: clamp(110px, 14vw, 200px); opacity: 0.1; }
+.behind[data-tool="pi"] svg { left: max(-60px, calc(50% - 820px)); transform: rotate(-12deg); }
+.behind[data-tool="cube"] svg { right: max(-60px, calc(50% - 820px)); transform: rotate(10deg); }
 .lost svg { display: block; width: 104px; margin-bottom: 12px; }
-.end .line { margin-top: 16px; }
 #contacts { list-style: none; margin: 0; padding: 0; font-size: 19px; }
 #contacts li { min-height: 44px; }
-.end #contacts a { color: #fff; }
 /* Small enough to stay in the margin beside the cards, so it never covers Enrol */
 .wa { position: fixed; right: 3px; bottom: 20px; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 10px; width: 44px; height: 44px; background: #0B7A3E; color: #fff; font-weight: 700; text-decoration: none; border-radius: 28px; box-shadow: 0 4px 14px rgba(23, 32, 63, 0.25); }
 .wa span { display: none; }
@@ -783,7 +794,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 @media print {
   @page { size: A4; margin: 12mm 14mm; }
   body, .plain { background: none; font-size: 13px; line-height: 1.4; }
-  header, .side, .me, dialog, .foot, .crumbs, .screen { display: none !important; }
+  header, .side, .me, dialog, .foot, .base, .crumbs, .screen { display: none !important; }
   .test, .admin, .student main { max-width: none; margin: 0; padding: 0; }
   /* The size of a bank card, nine on a page */
   #cards { display: flex; flex-wrap: wrap; gap: 4mm; margin: 0; }
@@ -797,7 +808,44 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
   .panel.report li div span { font-size: 12px; }
 }
 
-/* Privacy, and the link to it at the bottom of every page */
+/* The footer of the public pages. The squares are like the ones at the top of the home page */
+.base { --squares: rgba(201, 194, 255, 0.07); --squares-size: 28px; margin-top: 32px; padding: 52px 0 16px; color: #D9D5FF; background: linear-gradient(var(--squares) 1px, transparent 1px) 0 0 / var(--squares-size) var(--squares-size), linear-gradient(90deg, var(--squares) 1px, transparent 1px) 0 0 / var(--squares-size) var(--squares-size), var(--ink); }
+.end + .base, main:has(> .end:last-child) ~ .base { margin-top: 0; }
+/* At the bottom of the window when the page is short */
+@media screen {
+  body:has(> .base) { min-height: 100vh; min-height: 100dvh; }
+  .base { position: sticky; top: 100vh; }
+}
+/* papers.html has both footers: this one for visitors, and the student one for a student who is logged in */
+.student > .base, body:not(.student) > .base ~ .foot { display: none; }
+.base-parts { display: grid; grid-template-columns: 1.7fr 1fr 1fr 1.2fr; gap: 32px 40px; }
+.base-parts > div { min-width: 0; }
+.base h2 { margin-bottom: 8px; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: 0; }
+.base ul { margin: 0; padding: 0; list-style: none; }
+.base a:not(.go) { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; color: #D9D5FF; text-decoration: none; }
+.base a:not(.go):focus-visible { color: #fff; text-decoration: underline; }
+@media (hover: hover) { .base a:not(.go):hover { color: #fff; text-decoration: underline; } }
+.base a.base-logo { gap: 14px; margin-bottom: 14px; color: #fff; line-height: 1.25; }
+.base-logo img { flex: none; box-sizing: border-box; width: 64px; height: 64px; padding: 7px; border-radius: 16px; background: #fff; }
+.base-logo b { display: block; font-size: 21px; font-weight: 700; }
+.base-logo small { font-size: 15px; color: #D9D5FF; }
+.base-about p { max-width: 22em; }
+.base-contact li { overflow-wrap: anywhere; }
+#base-place { padding: 5px 0; white-space: pre-line; }
+.base .go { margin-top: 12px; background: #fff; border-color: #fff; color: var(--blue); }
+.base .go:hover { background: #E4E0FF; filter: none; }
+.base-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; margin-top: 36px; padding-top: 10px; border-top: 1px solid rgba(201, 194, 255, 0.3); font-size: 16px; }
+@media (max-width: 860px) {
+  .base { --squares-size: 22px; padding-top: 40px; }
+  .base-parts { grid-template-columns: 1fr 1fr; gap: 28px 20px; }
+  .base-about, .base-contact { grid-column: 1 / -1; }
+  .base a:not(.go) { min-height: 44px; }
+  .base .go { min-height: 48px; }
+}
+/* Room under the last line for the round chat button, where the two would meet */
+@media (max-width: 1365px) { .wa:not([hidden]) ~ .base { padding-bottom: 84px; } }
+
+/* Privacy, and the student and admin footers */
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px; padding: 20px 24px; text-align: center; }
 .foot p { flex: 1 0 100%; }
 .foot b { font-weight: 700; }
@@ -858,6 +906,9 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
   .tiles { grid-template-columns: repeat(3, 1fr); }
 }
 @media (max-width: 600px) {
+  .end { padding: 32px 0 36px; }
+  .end-acts { width: 100%; }
+  .end-acts a { flex: 1 1 220px; }
   .sheet { margin: 16px 12px 48px; padding: 24px 20px; }
   .pad { padding: 48px 0; }
   .btn.small { padding: 10px 12px; font-size: 15px; white-space: nowrap; }

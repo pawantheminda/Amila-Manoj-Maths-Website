@@ -44,13 +44,27 @@ const mapLink = (href) => {
   }
 
   // Login turns into My classes for a student who is logged in, and Admin page for the teacher
-  const account = $("#account-link");
-  if (!document.body.classList.contains("student")) fetch("api/me").then((r) => r.json()).then(({ student, teacher }) => {
-    if (student) { account.textContent = t("My classes"); account.href = "my-classes.html"; }
-    else if (teacher) { account.textContent = t("Admin page"); account.href = "/admin"; }
+  // The same goes for the button in the footer, and Create account at the bottom of the home page
+  if (!document.body.classList.contains("student")) fetch("/api/me").then((r) => r.json()).then(({ student, teacher }) => {
+    if (!student && !teacher) return;
+    for (const el of all("#account-link, [data-account]")) { el.textContent = student ? t("My classes") : t("Admin page"); el.href = student ? "/my-classes.html" : "/admin"; }
+    if ($("#end-words")) put($("#end-words"), sirNumber ? t("Ask us anything on WhatsApp.") : "");
   }).catch(() => {});
 
-  // Menu. On a computer it is one line, and Classes and Grades open a panel. On a phone the Menu button opens it, and the panels open inside it.
+  // The footer of the public pages. What sir has not filled in stays hidden.
+  if ($(".base")) {
+    $("#base-year").textContent = new Date().getFullYear();
+    if (sirNumber) {
+      const a = $("#base-whatsapp a");
+      a.href = sirChat(t("Hello sir,") + " ");
+      a.setAttribute("aria-label", `${t("WhatsApp")}: +${sirNumber}`);
+      a.querySelector("span").textContent = `+${sirNumber}`;
+      $("#base-whatsapp").hidden = false;
+    }
+    put($("#base-place"), D.place);
+  }
+
+  // Menu. On a computer it is one line, and Classes and Grades open a panel. On a phone the Menu button opens it, and the panels open inside it. problem.html and checkin.html have no menu.
   const menu = $("#menu"), menuBtn = $("#menu-btn"), drops = [...all(".drop")], inLine = () => !menuBtn.offsetParent;
   const setMenu = (open) => { menu.classList.toggle("open", open); menuBtn.setAttribute("aria-expanded", open); };
   // Only one panel is open at a time. null closes them all.
@@ -74,15 +88,15 @@ const mapLink = (href) => {
     // The page you are on is marked, and so is the part of the menu it is in
     if (drop.querySelector("[aria-current]")) button.classList.add("here");
   }
-  menuBtn.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
-  menu.addEventListener("click", (e) => { if (e.target.closest("a")) { clearTimeout(later); setMenu(false); openDrop(null); } });
+  menuBtn?.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
+  menu?.addEventListener("click", (e) => { if (e.target.closest("a")) { clearTimeout(later); setMenu(false); openDrop(null); } });
   document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".drop")) { clearTimeout(later); openDrop(null); } });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     const open = drops.find(isOpen);
     clearTimeout(later);
     if (open) { const inside = open.contains(document.activeElement); openDrop(null); if (inside) open.firstElementChild.focus(); }
-    else if (menu.classList.contains("open")) { setMenu(false); menuBtn.focus(); }
+    else if (menu?.classList.contains("open")) { setMenu(false); menuBtn.focus(); }
   });
 
   // Class cards, on the home page and the Classes page
@@ -109,7 +123,7 @@ const mapLink = (href) => {
     $("#ask").textContent = t("Message sir on WhatsApp");
   }
 
-  // Contact list, on the home page and the Contact page
+  // Contact list, on the Contact page
   if ($("#contacts")) {
     const contact = (label, text, href, more) => {
       if (!text) return;
@@ -176,7 +190,7 @@ const mapLink = (href) => {
     document.documentElement.addEventListener("pointerleave", rest);
     still.addEventListener("change", rest);
 
-    // The WhatsApp button at the side, once there is a number
+    // The WhatsApp buttons at the side and at the bottom, once there is a number
     if (sirNumber) {
       for (const el of all("[data-join]")) {
         el.href = sirChat(t("Hello sir, I have a question about the maths classes.") + " ");
@@ -184,7 +198,8 @@ const mapLink = (href) => {
         el.rel = "noopener";
       }
     } else {
-      $(".wa").hidden = true;
+      for (const el of all("[data-join]")) el.hidden = true;
+      if (!$("#end-words").hidden) $("#end-words").textContent = t("Create an account to enrol.");
     }
 
 

@@ -872,7 +872,7 @@ test("an older database is backed up, then changed, and nothing is lost", async 
 });
 test("Privacy page: linked at the bottom of every page and beside Create account", async () => {
   const page = async (p, as) => (await get(p, as)).text();
-  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/my-classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/announcements.html", "/report.html", "/checkin.html", "/admin"]) assert.match(await page(p, auth), /<footer class="foot">.*<a href="\/?privacy\.html">Privacy<\/a><\/footer>/, p);
+  for (const p of ["/", "/courses.html", "/account.html", "/classes.html", "/my-classes.html", "/pay.html", "/thanks.html", "/privacy.html", "/quiz.html", "/marks.html", "/homework.html", "/questions.html", "/papers.html", "/announcements.html", "/report.html", "/checkin.html", "/admin"]) assert.match(await page(p, auth), /<footer class="(?:foot|base)">(?:(?!<\/footer>)[\s\S])*<a href="\/?privacy\.html">Privacy<\/a>/, p);
   assert.match(await page("/account.html"), />Create account<\/button><a href="privacy\.html"/);
   const text = await page("/privacy.html");
   for (const word of ["Name, town and age", "WhatsApp number", "Classes", "Payments", "Bank slips", "Attendance", "Quizzes and marks", "Homework", "Questions", "Monthly reports", "past papers", "QR card", "cash", "assistant", "the place, the time and the camera", "payments.lk", "Correct or delete", "Photos on Our Students"]) assert.ok(text.includes(word), word);

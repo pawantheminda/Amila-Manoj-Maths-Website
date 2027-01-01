@@ -118,7 +118,7 @@ test("language: pages come in the chosen one, and English pages are just as they
     assert.match(html, /<html data-version="\w+" lang="si">/, f);
     assert.equal(res.headers.get("vary"), "Cookie", "an English copy is never used for a Sinhala page");
     if (Language.find(/<title>([^|<]+?) \|/.exec(own)[1])) assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>(?:Quiz|Tutes) \| /, f);
-    assert.match(html, /පෞද්ගලිකත්වය<\/a><\/footer>/, f);
+    assert.match(html, /<footer(?:(?!<\/footer>)[\s\S])*පෞද්ගලිකත්වය<\/a>/, f);
     if (f !== "checkin.html") assert.match(html, /<button class="lang" id="lang"/, f);
     // The same links, boxes and scripts in both
     const parts = (s) => [...s.matchAll(/ (?:id|href|src|name)="[^"]*"/g)].map((m) => m[0]).sort().join("\n");
@@ -262,13 +262,25 @@ test("menu: every page has the same one, in the right order, and each link has a
     const res = await get(`/${p}`), html = await res.text();
     assert.equal(res.status, 200, p);
     if (hrefs.includes(p)) assert.deepEqual([...menuOf(html).matchAll(/href="([^"]+)" aria-current="page"/g)].map((m) => m[1]), [p], "only this page is marked");
-    for (const old of ["courses.html", "tutes.html", "papers.html", "privacy.html"]) assert.ok(/<footer class="foot">[\s\S]*<\/footer>/.exec(html)[0].includes(`href="${old}"`), `${p}: ${old}`);
+    for (const old of ["courses.html", "papers.html", "privacy.html"]) assert.ok(/<footer class="base">[\s\S]*?<\/footer>/.exec(html)[0].includes(`href="${old}"`), `${p}: ${old}`);
   }
   // Addresses from before
   for (const id of ["classes", "results", "tutes", "contact", ...[6, 7, 8, 9, 10, 11].map((g) => `grade-${g}`)]) assert.ok(read("index.html").includes(` id="${id}"`), `/#${id}`);
   for (const p of ["/grade-5.html", "/grade-12.html", "/grade-06.html"]) assert.equal((await get(p)).status, 404, p);
   assert.equal((await get("/grade.html")).headers.get("location"), "/courses.html");
   assert.match(await (await get("/grade-8.html", "lang=si", two.base)).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
+});
+
+test("footer: every public page has the same one, without Tutes, and only papers.html has the student one too", () => {
+  const footers = (f) => [...read(f).matchAll(/<footer class="(\w+)">[\s\S]*?<\/footer>/g)], [[home]] = footers("index.html");
+  assert.deepEqual([...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["index.html", "physical.html", "online.html", "courses.html", "papers.html", "results.html", "students.html", "why.html", "contact.html", "account.html", "privacy.html"]);
+  for (const f of PAGES.filter((x) => x !== "offline.html")) {
+    const all = footers(f), student = /<body class="[^"]*\bstudent\b/.test(read(f));
+    assert.deepEqual(all.map((m) => m[1]), student ? ["foot"] : f === "papers.html" ? ["base", "foot"] : ["base"], f);
+    if (student) continue;
+    assert.equal(all[0][0], home, f);
+    for (const script of ["details.js", "site.js"]) assert.ok(read(f).includes(`src="${script}"`), `${f}: ${script}`);
+  }
 });
 
 test("pictures: one file has a maths tool for every grade, and every page that shows one loads it", async () => {

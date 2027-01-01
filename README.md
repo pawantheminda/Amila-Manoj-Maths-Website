@@ -108,7 +108,7 @@ Under **Website pages**, sir fills in the public pages. A part that is empty is 
 
 Days, times, places and the monthly fee come from **Classes**. The browser makes photos smaller, and the server removes the place, time and camera from them. All photos together can use 200 MB. They are in the database, so the backup has them.
 
-The menu is written in every page of `public`, and must be the same in all of them. `npm test` checks this. Tutes, Past papers, All classes and the Store link are at the bottom of each page. On the student pages `public/student.js` makes the bottom line from the same links, without Tutes.
+The menu is written in every page of `public`, and must be the same in all of them. `npm test` checks this. The footer of the public pages is also written in each page, and must be the same in all of them. `public/site.js` adds the year, WhatsApp number, place and Store link to it, and a part that is empty stays hidden. The student pages have their own small footer, made by `public/student.js`. `public/papers.html` has both, because visitors and students use it.
 
 ## Cash payments
 
