@@ -10,7 +10,7 @@
     ["today", "Today", "Today", "", "home start waiting to do income finish setting up"],
     ["classes", "Classes", "Class times", "classes", "day time zoom link fee price place edit details grade"],
     ["classes/change", "Classes", "Cancel or move", "classes", "class date holiday change postpone"],
-    ["classes/files", "Classes", "Recordings and tutes", "classes", "video youtube drive pdf upload"],
+    ["classes/files", "Classes", "Recordings", "classes", "video youtube drive link upload"],
     ["attendance", "Attendance", "Attendance", "attendance", "physical class hall scanner camera code present tick", "Scan QR cards"],
     ["attendance/online", "Attendance", "Online attendance", "attendance", "zoom joined"],
     ["attendance/cards", "Attendance", "QR cards", "attendance", "print card lost"],

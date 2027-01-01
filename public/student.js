@@ -5,12 +5,11 @@ const Student = (() => {
   const todo = { homework: (h) => h.state === "none" && h.canSend, quiz: (q) => q.state === "open" || q.state === "going" };
   const logOut = async () => { await fetch("api/logout", { method: "POST" }).catch(() => {}); location.href = "index.html"; };
   const photo = (s, grade) => portrait(s.photo && `api/student/photo?student=${s.id}&v=${s.photo}`, grade);
-  // The bottom of the student pages. It is made from the links in the page, without Tutes, because a student's tutes are in the class cards.
+  // The bottom of the student pages. It is made from the links in the page.
   const foot = () => {
     const foot = document.querySelector(".foot");
     if (!foot || foot.classList.contains("slim")) return;
     const wrap = make("div", "", "wrap"), row = make("div", "", "foot-row"), links = make("div", "", "foot-links"), name = foot.querySelector("p");
-    foot.querySelector('[href="tutes.html"]')?.remove();
     links.append(...foot.querySelectorAll(":scope > a"));
     row.append(name, links);
     wrap.append(row);

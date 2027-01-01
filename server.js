@@ -208,7 +208,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     CREATE TABLE IF NOT EXISTS notice_reads (
       student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, notice INTEGER NOT NULL REFERENCES notices (id) ON DELETE CASCADE, PRIMARY KEY (student, notice)
     );
-    -- Each has a url or a file, not both.
+    -- Recordings. Each has a url or a file, not both. Older rows of another kind, and their files, stay here and in the backup, but the site does not show them.
     CREATE TABLE IF NOT EXISTS materials (
       id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, url TEXT, file TEXT
     );
@@ -676,9 +676,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   // The grade beside a student's name: the one with the next class, or the lowest while no class time is set. 0 without a class.
   const nextGrade = (d, s) => gradesOf.all(s.id).map(({ grade }) => ({ grade, at: lesson(d, s, grade)?.startsAt ?? Infinity })).sort((a, b) => (a.at === b.at ? a.grade - b.grade : a.at - b.at))[0]?.grade || 0;
 
-  const materialsOf = db.prepare("SELECT id, kind, title, file IS NOT NULL AS pdf FROM materials WHERE grade = ? ORDER BY id DESC");
+  const materialsOf = db.prepare("SELECT id, kind, title, file IS NOT NULL AS pdf FROM materials WHERE grade = ? AND kind = 'recording' ORDER BY id DESC");
   const material = (url) => {
-    const m = db.prepare("SELECT * FROM materials WHERE id = ?").get(Number(url.searchParams.get("id")) || 0);
+    const m = db.prepare("SELECT * FROM materials WHERE id = ? AND kind = 'recording'").get(Number(url.searchParams.get("id")) || 0);
     if (!m) throw new Refuse(404, "That is no longer here.");
     return m;
   };
@@ -1417,7 +1417,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "public, max-age=2592000", Vary: "Accept-Encoding", ...(zip ? { "Content-Encoding": "gzip" } : {}) });
       res.end(zip ? reader : gunzipSync(reader));
     },
-    // Recordings and tutes: the link or PDF is given only here, only to students enrolled in that grade now.
+    // Recordings: the link is given only here, only to students enrolled in that grade now.
     "GET /api/material": (req, res, url) => {
       const s = studentIn(req, url), m = material(url);
       if (!gradesOf.all(s.id).some((g) => g.grade === m.grade)) throw new Refuse(403, "Enrol in that class first.");
@@ -1536,11 +1536,13 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
     // Past papers. A visitor gets only the ones for everyone. A hidden marking scheme is not sent, only the day it opens.
     // everyone: only the papers that are open to all, for the page of a grade.
+    // locked: a visitor is told that there are papers for enrolled students, and nothing about them. Sir and the assistants are not.
     "GET /api/papers": (req, res, url) => {
-      const s = url.searchParams.has("everyone") ? null : paperReader(req, url);
+      const s = url.searchParams.has("everyone") ? null : paperReader(req, url), all = pastPapers();
       send(res, 200, {
         student: s && { id: s.id, name: shownName(s.name) },
-        papers: pastPapers().filter((p) => maySeePaper(s, p)).map((p) => ({ id: p.id, title: p.title, year: p.year, term: p.term, grades: p.grades, lessons: p.lessons, pdf: Boolean(p.file), scheme: !hasScheme(p) ? null : schemeOpen(p) ? { open: true, pdf: Boolean(p.scheme_file) } : { open: false, from: p.scheme_from } }))
+        locked: !s && !staffOf(req) && all.some((p) => !maySeePaper(s, p)),
+        papers: all.filter((p) => maySeePaper(s, p)).map((p) => ({ id: p.id, title: p.title, year: p.year, term: p.term, grades: p.grades, lessons: p.lessons, pdf: Boolean(p.file), size: p.file ? fs.statSync(path.join(fileDir, p.file), { throwIfNoEntry: false })?.size ?? null : null, scheme: !hasScheme(p) ? null : schemeOpen(p) ? { open: true, pdf: Boolean(p.scheme_file) } : { open: false, from: p.scheme_from } }))
       });
     },
     "GET /api/papers/open": (req, res, url) => {
@@ -1955,28 +1957,23 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
 
     "GET /api/admin/materials": (req, res) => {
-      send(res, 200, { materials: db.prepare("SELECT id, created, grade, kind, title, file IS NOT NULL AS pdf FROM materials ORDER BY id DESC").all() });
+      send(res, 200, { materials: db.prepare("SELECT id, created, grade, kind, title, file IS NOT NULL AS pdf FROM materials WHERE kind = 'recording' ORDER BY id DESC").all() });
     },
     "GET /api/admin/material": (req, res, url) => openMaterial(res, material(url)),
     "POST /api/admin/material": async (req, res) => {
       sameSite(req);
-      const input = await json(req, PDF_LIMIT * 1.4 + 5000, "10 MB"), grade = gradeOf(input.grade);
-      if (!["recording", "tute"].includes(input.kind)) throw new Refuse(400, "Choose recording or tute.");
+      const input = await json(req), grade = gradeOf(input.grade);
+      if (input.kind !== "recording" || input.pdf !== undefined) throw new Refuse(400, "Only the link of a recording can be added here.");
       const title = typed(input.title, 100, "title").toWellFormed();
       if (!title) throw new Refuse(400, "Write a title.");
-      const link = String(input.url ?? "").trim(), pdf = Buffer.from(typeof input.pdf === "string" ? input.pdf : "", "base64");
-      if (!link === !pdf.length) throw new Refuse(400, "Add a link or a PDF, one of them.");
-      if (pdf.length > PDF_LIMIT) throw new Refuse(413, "That file is too big. Use one under 10 MB.");
-      // Looks inside the file, because a name ending in .pdf proves nothing
-      if (pdf.length && pdf.subarray(0, 5).toString("latin1") !== "%PDF-") throw new Refuse(400, "That file is not a PDF.");
-      const url = link ? httpsLink(link) : null, name = link ? null : `${randomBytes(16).toString("hex")}.pdf`;
-      if (name) fs.writeFileSync(path.join(fileDir, name), pdf, { mode: 0o600 });
-      db.prepare("INSERT INTO materials (created, grade, kind, title, url, file) VALUES (?, ?, ?, ?, ?, ?)").run(now(), grade, input.kind, title, url, name);
+      const link = String(input.url ?? "").trim();
+      if (!link) throw new Refuse(400, "Add the link.");
+      db.prepare("INSERT INTO materials (created, grade, kind, title, url) VALUES (?, ?, 'recording', ?, ?)").run(now(), grade, title, httpsLink(link));
       send(res, 200, { ok: true });
     },
     "POST /api/admin/material-remove": async (req, res) => {
       sameSite(req);
-      const m = db.prepare("DELETE FROM materials WHERE id = ? RETURNING file").get(Number((await json(req)).id) || 0);
+      const m = db.prepare("DELETE FROM materials WHERE id = ? AND kind = 'recording' RETURNING file").get(Number((await json(req)).id) || 0);
       if (!m) throw new Refuse(404, "That is no longer here.");
       if (m.file) fs.rmSync(path.join(fileDir, m.file), { force: true });
       send(res, 200, { ok: true });
@@ -2479,6 +2476,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       if (!full.startsWith(PUBLIC + path.sep)) throw new Refuse(404, "Page not found.");
       const grade = /^\/grade-(\d{1,2})\.html$/.exec(url.pathname)?.[1];
       if (grade && Object.hasOwn(details().classes, grade)) return page(req, res, path.join(PUBLIC, "grade.html"), grade);
+      // The page of an older menu
+      if (url.pathname === "/tutes.html") {
+        res.writeHead(301, { Location: "/papers.html" });
+        return res.end();
+      }
       if (url.pathname === "/grade.html") {
         res.writeHead(302, { Location: "/courses.html" });
         return res.end();

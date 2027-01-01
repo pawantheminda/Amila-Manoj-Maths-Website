@@ -599,53 +599,46 @@ test("announcements: old notices stay, and assistants who wrote them still can",
   await send("/api/enrol", { grade: 8 }, c);
   assert.deepEqual(await list(), [["Old all", []], ["Old eight", [8]]]);
 });
-const PDF = Buffer.from("%PDF-1.4\nsecret tute\n%%EOF");
-test("recordings and tutes: only students enrolled in that grade can open them", async () => {
-  const s = await join("Tute Reader"), other = await join("Tute Outsider", [6]), files = path.join(dir, "data", "files");
-  const add = (v, as = auth) => post("/api/admin/material", { grade: 8, kind: "tute", title: "Algebra (1) අ", ...v }, as);
-  const pdf = PDF.toString("base64"), url = "https://youtu.be/abc?t=1";
-  for (const bad of [{}, { pdf, url }, { pdf, title: "" }, { pdf, title: "x".repeat(101) }, { pdf, kind: "game" }, { pdf, grade: 12 }, { url: "http://youtu.be/abc" }, { url: "javascript:alert(1)" }, { pdf: Buffer.from("<script>alert(1)</script>").toString("base64") }, { pdf: PNG }, { pdf: ["JVBERi0="] }]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
-  assert.equal((await add({ pdf }, s.as)).status, 401);
-  assert.equal((await add({ pdf }, { ...auth, Origin: "https://evil.example" })).status, 403);
-  assert.deepEqual(fs.readdirSync(files), [], "nothing is kept from refused files");
-  assert.equal((await add({ pdf })).status, 200);
-  assert.equal((await add({ url, kind: "recording", title: "Lesson 1" })).status, 200);
-  const me = await s.me(), [video, tute] = me.materials[8];
-  assert.deepEqual([video.title, video.pdf, tute.title, tute.pdf], ["Lesson 1", 0, "Algebra (1) අ", 1]);
+const PDF = Buffer.from("%PDF-1.4\nsecret paper\n%%EOF");
+test("recordings: only students enrolled in that grade can open them", async () => {
+  const s = await join("Lesson Watcher"), other = await join("Lesson Outsider", [6]), url = "https://youtu.be/abc?t=1";
+  const add = (v, as = auth) => post("/api/admin/material", { grade: 8, kind: "recording", title: "Lesson 1", ...v }, as);
+  for (const bad of [{}, { url: " " }, { url, title: "" }, { url, title: "x".repeat(101) }, { url, kind: "game" }, { url, grade: 12 }, { url: "http://youtu.be/abc" }, { url: "javascript:alert(1)" }]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await add({ url }, s.as)).status, 401);
+  assert.equal((await add({ url }, { ...auth, Origin: "https://evil.example" })).status, 403);
+  assert.equal((await add({ url })).status, 200);
+  const me = await s.me(), [video] = me.materials[8];
+  assert.deepEqual([me.materials[8].length, video.title, video.pdf], [1, "Lesson 1", 0]);
   assert.equal(JSON.stringify(me).includes("youtu.be"), false, "the link is not in the page");
-  const open = (m, as) => get(`/api/material?id=${m.id}`, as);
-  const got = await open(tute, s.as);
-  assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("cache-control"), got.headers.get("x-content-type-options")], [200, "application/pdf", "no-store", "nosniff"]);
-  assert.match(got.headers.get("content-disposition"), /^attachment; .*filename\*=UTF-8''Algebra%20%281%29%20%E0%B6%85\.pdf$/);
-  assert.deepEqual(Buffer.from(await got.arrayBuffer()), PDF);
-  assert.equal((await open(video, s.as)).headers.get("location"), url);
-  for (const m of [video, tute]) {
-    assert.equal((await open(m, {})).status, 401, "visitor");
-    assert.equal((await open(m, other.as)).status, 403, "another grade");
-    assert.equal((await get(`/api/admin/material?id=${m.id}`, s.as)).status, 401);
-  }
-  assert.equal((await get(`/api/admin/material?id=${tute.id}`, auth)).status, 200);
-  const [name] = fs.readdirSync(files);
-  for (const p of [`/data/files/${name}`, `/files/${name}`, `/..%2fdata/files/${name}`]) assert.equal((await get(p)).status, 404, p);
+  const open = (as) => get(`/api/material?id=${video.id}`, as), got = await open(s.as);
+  assert.deepEqual([got.headers.get("location"), got.headers.get("cache-control")], [url, "no-store"]);
+  assert.equal((await open({})).status, 401, "visitor");
+  assert.equal((await open(other.as)).status, 403, "another grade");
+  assert.equal((await get(`/api/admin/material?id=${video.id}`, s.as)).status, 401);
+  assert.equal((await get(`/api/admin/material?id=${video.id}`, auth)).headers.get("location"), url);
   await post("/api/leave", { grade: 8 }, s.as);
-  assert.equal((await open(tute, s.as)).status, 403, "left the class");
-  assert.equal((await post("/api/admin/material-remove", { id: tute.id }, auth)).status, 200);
-  assert.deepEqual(fs.readdirSync(files), [], "the file goes too");
-  assert.equal((await open(tute, s.as)).status, 404);
-  await post("/api/admin/material-remove", { id: video.id }, auth);
+  assert.equal((await open(s.as)).status, 403, "left the class");
+  await post("/api/enrol", { grade: 8 }, s.as);
+  assert.equal((await post("/api/admin/material-remove", { id: video.id }, auth)).status, 200);
+  assert.equal((await open(s.as)).status, 404);
 });
-test("tutes: 10 MB is allowed and more is not", async () => {
-  const full = Buffer.alloc(10 * 1024 * 1024, 32), add = (b) => post("/api/admin/material", { grade: 8, kind: "tute", title: "Big", pdf: b.toString("base64") }, auth);
-  full.write("%PDF-1.4");
-  const over = await add(Buffer.concat([full, Buffer.from(" ")]));
-  assert.equal(over.status, 413);
-  assert.match((await over.json()).error, /10 MB/);
-  assert.equal((await add(full)).status, 200);
-  const { materials: [m] } = await (await get("/api/admin/materials", auth)).json();
-  // A file missing on the server gives an answer and does not stop the site
-  for (const f of fs.readdirSync(path.join(dir, "data", "files"))) fs.rmSync(path.join(dir, "data", "files", f));
-  assert.equal((await get(`/api/admin/material?id=${m.id}`, auth)).status, 404);
-  assert.equal((await post("/api/admin/material-remove", { id: m.id }, auth)).status, 200);
+test("tutes: none can be added, and one saved before is kept but never shown", async () => {
+  const s = await join("After Tutes"), files = path.join(dir, "data", "files"), pdf = PDF.toString("base64"), url = "https://youtu.be/abc", before = fs.readdirSync(files);
+  for (const v of [{ kind: "tute", pdf }, { kind: "tute", url }, { kind: "recording", pdf }, { kind: "recording", url, pdf }]) assert.equal((await post("/api/admin/material", { grade: 8, title: "New", ...v }, auth)).status, 400, JSON.stringify(v));
+  assert.deepEqual(fs.readdirSync(files), before, "no file is kept");
+  const db = new DatabaseSync(path.join(dir, "data", "site.db")), file = path.join(files, "old-tute.pdf");
+  const id = Number(db.prepare("INSERT INTO materials (created, grade, kind, title, file) VALUES ('2026-12-01T00:00:00.000Z', 8, 'tute', 'Old one', 'old-tute.pdf')").run().lastInsertRowid);
+  fs.writeFileSync(file, PDF);
+  assert.deepEqual((await s.me()).materials[8], []);
+  assert.deepEqual((await (await get("/api/admin/materials", auth)).json()).materials, []);
+  assert.equal((await get(`/api/material?id=${id}`, s.as)).status, 404);
+  assert.equal((await get(`/api/admin/material?id=${id}`, auth)).status, 404);
+  assert.equal((await post("/api/admin/material-remove", { id }, auth)).status, 404);
+  assert.equal(db.prepare("SELECT title FROM materials WHERE id = ?").get(id).title, "Old one");
+  assert.ok(fs.existsSync(file));
+  db.prepare("DELETE FROM materials WHERE id = ?").run(id);
+  db.close();
+  fs.rmSync(file);
 });
 test("not paid this month: leaves out paid students and slips being checked", async () => {
   on("2028-03-08T04:00:00Z");
@@ -1343,6 +1336,8 @@ test("past papers: enrolled only or everyone, and the marking scheme waits for i
   const titles = async (as) => (await list(as)).papers.map((p) => p.title);
   assert.deepEqual([await titles(s.as), await titles(away.as), await titles({})], [["Term test", "For all"], ["For all"], ["For all"]], "newest year first");
   const [first] = (await list(s.as)).papers;
+  assert.deepEqual([(await list({})).locked, (await list(s.as)).locked, (await list(away.as)).locked, (await list(sir)).locked], [true, false, false, false], "only a visitor is told about papers for enrolled students");
+  assert.deepEqual([first.size, (await list({})).papers[0].size], [PDF.length, null], "the size of the PDF, and none for a link");
   assert.deepEqual([first.lessons.length, first.grades, first.pdf, first.scheme], [2, [8, 9], true, { open: false, from: "2028-06-10" }]);
   assert.equal(/files\.example|[0-9a-f]{32}/.test(JSON.stringify(await list(s.as))), false, "no link or file name in the list");
   assert.deepEqual([(await open(mine, s.as)).status, (await open(mine, away.as)).status, (await open(mine, {})).status, (await open(all, {})).status, (await open(999999, s.as)).status], [200, 403, 401, 302, 404]);
@@ -1370,6 +1365,19 @@ test("past papers: enrolled only or everyone, and the marking scheme waits for i
   for (const id of [mine, all]) assert.equal((await post("/api/admin/past-paper-remove", { id }, sir2)).status, 200);
   assert.deepEqual([pdfs().length, await titles(s.as)], [before, []]);
   await quizDayOver();
+});
+test("past papers: a PDF of 10 MB is allowed, it comes with its name, and a missing file gives an answer", async () => {
+  const sir = await sirNow(), files = path.join(dir, "data", "files"), before = fs.readdirSync(files), full = Buffer.alloc(10 * 1024 * 1024, 32);
+  full.write("%PDF-1.4");
+  const added = await post("/api/admin/past-paper", PAPER({ title: "Algebra (1) අ", year: 2020, grades: [8], paper: { pdf: full.toString("base64") }, scheme: null, schemeFrom: "" }), sir), { id, error } = await added.json(), open = () => get(`/api/admin/past-paper-open?id=${id}`, sir);
+  assert.equal(added.status, 200, error);
+  const got = await open();
+  assert.deepEqual([got.status, got.headers.get("content-type"), got.headers.get("cache-control"), got.headers.get("x-content-type-options")], [200, "application/pdf", "no-store", "nosniff"]);
+  assert.match(got.headers.get("content-disposition"), /^attachment; .*filename\*=UTF-8''Algebra%20%281%29%20%E0%B6%85\.pdf$/);
+  assert.equal((await got.arrayBuffer()).byteLength, full.length);
+  for (const f of fs.readdirSync(files).filter((x) => !before.includes(x))) fs.rmSync(path.join(files, f));
+  assert.equal((await open()).status, 404);
+  assert.equal((await post("/api/admin/past-paper-remove", { id }, sir)).status, 200);
 });
 // June 2028 for a student in Grade 9, and a brother who is in no class
 test("monthly report: the numbers are right, and only that family sees it once it is ready", async () => {
@@ -1981,6 +1989,12 @@ test("papers on a grade's page: only the ones open to everyone, also for a stude
   for (const enrolled of [true, false]) assert.equal((await s.send("/api/admin/past-paper", { title: enrolled ? "Closed" : "Open", year: 2026, term: "1", grades: [8], lessons: [], enrolled, paper: { url: "https://example.com/p" }, schemeFrom: "" }, sir)).status, 200);
   const titles = async (p) => (await s.send(p, null, kid)).value.papers.map((x) => x.title).sort();
   assert.deepEqual([await titles("/api/papers"), await titles("/api/papers?everyone")], [["Closed", "Open"], ["Open"]]);
+  const locked = async (cookie) => (await s.send("/api/papers", null, cookie)).value.locked;
+  await s.send("/api/admin/assistant", { user: "Helper", password: "green-lamp-42", can: [] }, sir);
+  const helper = (await s.send("/api/login", { user: "Helper", password: "green-lamp-42" })).cookie;
+  assert.deepEqual([await locked(), await locked(helper), await locked(sir)], [true, false, false]);
+  for (const p of (await s.send("/api/admin/past-papers", null, sir)).value.papers.filter((x) => x.enrolled)) await s.send("/api/admin/past-paper-remove", { id: p.id }, sir);
+  assert.equal(await locked(), false, "every paper is open to all");
 });
 
 // The profile page

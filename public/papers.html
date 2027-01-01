@@ -12,7 +12,7 @@
 <meta name="theme-color" content="#4338CA">
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="plain" data-page="papers">
+<body class="plain papers" data-page="papers">
 <header>
   <div class="wrap bar">
     <a class="logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="52" height="52"><span>Enjoy with Mathematics <small>Amila Manoj</small></span></a>
@@ -37,23 +37,28 @@
   </div>
 </header>
 <main>
-  <div class="wrap test">
-    <h1>Past papers</h1>
-    <p id="who"></p>
-    <p id="say" role="status"></p>
-    <p class="note after" id="login" hidden>Some papers are only for enrolled students. <a href="account.html">Log in</a> to see them.</p>
-    <div id="panel" hidden>
-      <form class="panel find" id="filters">
-        <label class="field">Search <input id="find" type="search" placeholder="Title, lesson or year"></label>
-        <label class="field">Grade <select id="grade"><option value="">All grades</option></select></label>
-        <label class="field">Year <select id="year"><option value="">All years</option></select></label>
-        <label class="field">Lesson <select id="lesson"><option value="">All lessons</option></select></label>
-      </form>
-      <section class="panel">
-        <h2 id="count" role="status"></h2>
-        <ul id="papers"></ul>
-      </section>
+  <section class="all-top papers-top">
+    <div class="wrap">
+      <div class="crumbs" role="navigation" aria-label="Where you are"><a href="index.html">Home</a> <span aria-hidden="true">&gt;</span> <span aria-current="page">Past papers</span></div>
+      <div class="head"><h1>Past papers</h1><p class="pill" id="count" role="status"></p></div>
+      <p class="lead intro">Papers and marking schemes to download.</p>
+      <p id="who"></p>
+      <span class="tool" data-tool="6"></span>
     </div>
+  </section>
+  <div class="wrap papers-page">
+    <p id="say" role="status"></p>
+    <form class="panel paper-filters" id="filters" autocomplete="off" hidden>
+      <div class="paper-grades" id="paper-grades" role="group" aria-label="Grade"></div>
+      <div class="paper-find">
+        <span class="search" id="search"><input id="find" type="search" aria-label="Search by title, lesson or year" placeholder="Search by title, lesson or year"></span>
+        <select id="year" aria-label="Year" hidden><option value="">All years</option></select>
+        <select id="lesson" aria-label="Lesson" hidden><option value="">All lessons</option></select>
+        <button class="quiet" id="clear" type="button" hidden>Clear filters</button>
+      </div>
+    </form>
+    <div class="locked" id="locked" hidden><p>Some papers are only for enrolled students. <a href="account.html">Log in</a> to see them.</p></div>
+    <div id="papers"></div>
   </div>
 </main>
 <footer class="base">
@@ -81,7 +86,7 @@
   </div>
 </footer>
 <!-- Only for a student who is logged in. student.js makes the student footer from it -->
-<footer class="foot"><p><a class="foot-logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="44" height="44"><span><b>Enjoy with Mathematics</b> <small>Amila Manoj</small></span></a></p><a href="courses.html">All classes</a><a href="tutes.html">Tutes</a><a href="papers.html">Past papers</a><a data-link="storeLink" hidden>Store</a><a href="privacy.html">Privacy</a></footer>
+<footer class="foot"><p><a class="foot-logo" href="index.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images/logo.svg" alt="" width="44" height="44"><span><b>Enjoy with Mathematics</b> <small>Amila Manoj</small></span></a></p><a href="courses.html">All classes</a><a href="papers.html">Past papers</a><a data-link="storeLink" hidden>Store</a><a href="privacy.html">Privacy</a></footer>
 <script src="words.js"></script>
 <script src="language.js"></script>
 <script src="details.js"></script>
@@ -90,7 +95,6 @@
 <script src="tools.js"></script>
 <script src="shell.js"></script>
 <script src="student.js"></script>
-<script src="quiz-tools.js"></script>
 <script src="papers.js"></script>
 </body>
 </html>

@@ -23,11 +23,11 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/courses.html` | All classes. Anyone can see it without logging in |
 | `public/physical.html`, `public/online.html` | Physical Classes and Online Classes |
 | `public/grade.html` | The page of one grade. The server makes `/grade-6.html` to `/grade-11.html` from it |
-| `public/results.html`, `public/students.html`, `public/why.html`, `public/contact.html`, `public/tutes.html` | The other public pages |
+| `public/results.html`, `public/students.html`, `public/why.html`, `public/contact.html` | The other public pages |
 | `public/pages.js` | Fills these pages, and their previews on the home page |
 | `public/site.js` | The menu, class times and contact list |
 | `public/classes.html`, `public/classes.js` | A student's home page: next class, to do, and the last marks. It keeps this address, so phones that have the site still open it |
-| `public/my-classes.html`, `public/my-classes.js` | The Classes page: each class with its countdown, fee, recordings, tutes and latest announcement, and adding a class. Old links such as `classes.html#grade-8` come here |
+| `public/my-classes.html`, `public/my-classes.js` | The Classes page: each class with its countdown, fee, recordings and latest announcement, and adding a class. Old links such as `classes.html#grade-8` come here |
 | `public/class-tools.js` | What these two pages share: the countdown, the Zoom button and the fee |
 | `public/student.js`, `public/shell.js` | The menu of the student pages with the profile button at the top right, and the icons, question boxes and ⋯ menus they share with sir's page |
 | `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` holds a copy of the pi sign |
@@ -48,7 +48,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `hosting.js` | Checks the settings before the site starts online, finds the visitor's address, and stops the site cleanly |
 | `backup.js` | Makes the full backup and puts it back |
 | `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page. The list of screens, for the menu and the search box, is `SCREENS` in `admin.js` |
-| `public/admin-today.js`, `public/admin-classes.js` | Today, and class times, changes, recordings and tutes |
+| `public/admin-today.js`, `public/admin-classes.js` | Today, and class times, changes and recordings |
 | `public/admin-announcements.js` | Announcements on sir's page |
 | `public/admin-students.js`, `public/admin-payments.js`, `public/admin-settings.js` | Students, payments with Not paid and cash, and Settings |
 | `public/admin-tests.js` | The Quizzes and Marks parts of sir's page |
@@ -60,7 +60,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/checkin.html` | Opens when a QR card is scanned with the phone's own camera app |
 | `public/problem.html` | Shown with the reason when an address does not open, for example a class that has not started |
 | `public/qr-tools.js` | Draws the QR cards as pictures, and the large QR code on the student's screen, with the `qrcode-generator` library from our own server |
-| `public/papers.html` | Past papers with search and filters. Anyone can open it |
+| `public/papers.html`, `public/papers.js` | Past papers as cards, with grade buttons, search, year and lesson. Anyone can open it. A student sees the same cards beside the student menu |
 | `public/report.html` | A student's monthly reports, for the family |
 | `public/report-tools.js` | Draws the report and writes the WhatsApp summary, for the family and sir |
 | `public/homework.html`, `public/questions.html` | A student's homework (all, or one with `?id=`), and their questions to sir |
@@ -68,7 +68,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/quiz.html`, `public/marks.html` | A student's quizzes (all, or one with `?id=`), and their marks with a graph |
 | `public/quiz-tools.js` | Draws questions and simple maths, for students and sir |
 | `server.js` | Accounts, enrolling, Zoom links and payments |
-| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs of tutes and past papers (`data/files`), quiz pictures (`data/pictures`), homework and question photos (`data/work`) and what sir saved on `/admin` |
+| `data` | Made by the site. Holds students' details, payments, attendance, slips (`data/slips`), PDFs of past papers (`data/files`), quiz pictures (`data/pictures`), homework and question photos (`data/work`) and what sir saved on `/admin` |
 
 ## Sir's page
 
@@ -77,7 +77,7 @@ The menu is on the left. On a phone it is at the bottom, and **More** has every 
 | Menu | Screens |
 | --- | --- |
 | Today | **Scan QR cards** at the top, which opens the scanner for today's physical class, or asks which one. Today's classes with **Start** and **Scan QR** buttons, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in. It can be closed, and that browser remembers it |
-| Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings and tutes |
+| Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings |
 | Attendance | Attendance with **Scan QR cards**, Online attendance, QR cards. Only for people with Attendance turned on |
 | Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password, adding a brother or sister, and delete |
 | Payments | Payments and slips to check, Not paid, Cash |
@@ -92,7 +92,8 @@ The menu is on the left. On a phone it is at the bottom, and **More** has every 
 - Back and refresh stay on the same screen. Leaving a form that is not saved asks first.
 - **Cancel or move a class** changes one date for one grade. The student's countdown and Zoom button follow it, and the next week is normal again. **Back to normal** undoes it. The weekly time on the home page does not change.
 - **Announcements** are for one grade, several grades or everyone. **Preview** shows one as students will see it, and then it can be posted. Without a last day it shows until it is deleted. Students see the newest unread one at the top of their home page, and all of them under **Announcements** (the bell at the top on a phone). Changing one does not make it unread again. Notices from before are kept here.
-- **Recordings and tutes** are an https link or a PDF up to 10 MB. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it, so use a PDF for tutes.
+- **Recordings** are https links, for example YouTube or Drive. Only students enrolled in that grade now can open them. After a link opens, a student can still copy and share it.
+- The site has no tutes any more. The old address `/tutes.html` goes to Past papers. If the data folder or an old backup has saved tutes, they and their files stay there and in the full backup, but the site does not show them.
 - **Not paid** lists enrolled students with no payment for this month. Students whose slip is waiting are left out. Record money given by hand as cash, or the student stays in this list. The WhatsApp button only writes the reminder; sir presses send.
 - **Online attendance** is marked the first time a student presses the Zoom button for a class. It does not show how long they stayed. Deleting a student also deletes their attendance.
 
@@ -211,6 +212,8 @@ The buttons above the questions type these signs too.
 3. **Hide it until** keeps the marking scheme closed until the start of that day in Sri Lanka. Students see only the date.
 4. Choose who sees the paper: students enrolled in one of its grades, or everyone, also without logging in.
 
+The cards are newest year first. **Year** and **Lesson** show only when there is more than one to choose. A visitor who is not logged in is told when there are papers only for enrolled students, but not which ones.
+
 Students open **Papers** in the menu. PDFs are in `data/files`, never in `public`, and the server checks every download. After a link opens, a student can still share it, so use a PDF for papers that are only for enrolled students.
 
 ## Monthly reports
@@ -314,6 +317,6 @@ The first start after family accounts were added changes the database. Before th
 
 ## Tests
 
-`npm test` checks accounts, the Classes page and its old links, the profile page with its progress numbers, and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, announcements (who sees each one, unread ones, and old notices), recordings and tutes, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/hosting.test.js` checks what the site needs online: the settings, the port and the volume, visitors' addresses behind the proxy, https, health, stopping cleanly, Sri Lanka time, and the full backup with putting it back. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
+`npm test` checks accounts, the Classes page and its old links, the profile page with its progress numbers, and who can open a student's photo, changing and recovering sir's login, families (only sir adds a brother or sister, a family sees and changes only its own students), the change of an older database, sir's login (visitors and students are refused on every admin address, strangers cannot lock sir out), class details, the enrolment fee, enrolling, Zoom links, cancelled and moved classes, announcements (who sees each one, unread ones, and old notices), recordings, that tutes cannot be added and saved ones are kept, attendance, quizzes (time, one try, hidden answers, pictures), homework (due time, late work, replacing, marks), past papers (who can open them, hidden marking schemes), cash payments, QR cards, the QR scanner and physical attendance, which pages may use the camera, assistants (every admin address against each part), monthly reports (numbers, and only for that family once ready), questions and sharing, photo checks and location data, marks, the website pages (what sir can type, albums, photos, who can see them), the not paid list, downloads and payments against a stand-in for payments.lk. `test/hosting.test.js` checks what the site needs online: the settings, the port and the volume, visitors' addresses behind the proxy, https, health, stopping cleanly, Sri Lanka time, and the full backup with putting it back. `test/words.test.js` checks that every text is there in English and Sinhala, the language choice, that every page has the same menu, and the phone app: only the no internet page is kept.
 
 The font is Archivo: 900 for main headings and card titles, 700 for smaller headings and buttons, 500 for menus and labels, 400 for normal text. Kalam is only for the short line under the main heading of the public pages (`.intro` in `style.css`), and Noto Sans Sinhala is for Sinhala. All are on our own server, licence in `public/fonts/OFL.txt`.

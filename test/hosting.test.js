@@ -5,6 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../server.js";
@@ -150,7 +151,12 @@ const filled = async (name) => {
   const kid = (await ok("/api/signup", { name: "Backup Kid", town: "Galle", age: 13, phone: "0771234567", password: "kite-4242" })).headers.getSetCookie()[0].split(";")[0];
   await ok("/api/enrol", { grade: 8 }, kid);
   await ok("/api/pay/bank", { grade: 8, month: (await (await s.read("/api/options")).json()).months[0], slip: PNG }, kid);
-  await ok("/api/admin/material", { grade: 8, kind: "tute", title: "Tute", pdf: PDF }, sir);
+  await ok("/api/admin/past-paper", { title: "Paper", year: 2026, term: "1", grades: [8], lessons: [], enrolled: true, paper: { pdf: PDF }, scheme: null, schemeFrom: "" }, sir);
+  // A tute from before, when the site had them: the site does not show it, but it stays in the data and in the backup
+  const db = new DatabaseSync(path.join(at, "site.db"));
+  db.prepare("INSERT INTO materials (created, grade, kind, title, file) VALUES ('2026-12-01T00:00:00.000Z', 8, 'tute', 'Old tute', 'old-tute.pdf')").run();
+  db.close();
+  fs.writeFileSync(path.join(at, "files", "old-tute.pdf"), Buffer.from(PDF, "base64"));
   await ok("/api/admin/picture", { picture: JPG }, sir);
   await ok("/api/question", { grade: 8, text: "What is this?", photos: [JPG] }, kid);
   await ok("/api/admin/homework", { grade: 8, title: "Homework", text: "Do it", due: "2099-01-01T18:00", total: 10, late: false }, sir);
@@ -162,7 +168,7 @@ const asked = (folder) => { const said = []; restoreIfAsked(folder, { log: (t) =
 
 test("full backup: every uploaded file is in it, and a new site works with it", async () => {
   const s = await filled("full"), before = filesIn(s.at), { res, tar } = await s.download();
-  assert.deepEqual(FOLDERS.map((d) => Object.keys(before).filter((f) => f.startsWith(d)).length), [1, 1, 1, 3], "slip, tute, quiz picture, question photo and two homework photos");
+  assert.deepEqual(FOLDERS.map((d) => Object.keys(before).filter((f) => f.startsWith(d)).length), [1, 2, 1, 3], "slip, past paper and old tute, quiz picture, question photo and two homework photos");
   assert.match(res.headers.get("content-disposition"), /^attachment; filename="maths-site-full-backup-\d{4}-\d\d-\d\d\.tar"$/);
   assert.equal(Number(res.headers.get("content-length")), tar.length);
   assert.ok(!fs.readdirSync(s.at).some((f) => f.startsWith("backup-")), "no copy is left on the server");
@@ -181,7 +187,10 @@ test("full backup: every uploaded file is in it, and a new site works with it", 
   assert.deepEqual((await (await next.read("/api/me", kid)).json()).grades, [8]);
   const slip = (await (await next.read("/api/admin/orders", sir)).json()).orders[0].id;
   assert.equal(Buffer.from(await (await next.read(`/api/admin/slip?order=${slip}`, sir)).arrayBuffer()).toString("base64"), PNG);
-  assert.equal(Buffer.from(await (await next.read("/api/admin/material?id=1", sir)).arrayBuffer()).toString("base64"), PDF);
+  assert.equal(Buffer.from(await (await next.read("/api/admin/past-paper-open?id=1", sir)).arrayBuffer()).toString("base64"), PDF);
+  const db = new DatabaseSync(path.join(at, "site.db"));
+  assert.deepEqual({ ...db.prepare("SELECT kind, title, file FROM materials").get() }, { kind: "tute", title: "Old tute", file: "old-tute.pdf" }, "the old tute came back too");
+  db.close();
 });
 test("restore over a site that has data: exactly the backup is there, and the newer data is kept aside", async () => {
   const s = await filled("over"), old = filesIn(s.at), { tar } = await s.download();

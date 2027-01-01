@@ -1,6 +1,6 @@
-// Classes: times, fees and Zoom links, one date cancelled or moved, and recordings and tutes. The server checks everything again.
+// Classes: times, fees and Zoom links, one date cancelled or moved, and recordings. The server checks everything again.
 {
-  const { $, make, get, post, row, chip, go, outside, sure, fillList, failed, input, picker, group, fill, read, gradeOptions, dayText, clockText, whenText, base64, saver, tell, can, openers, view, open } = window.adminTools;
+  const { $, make, get, post, row, chip, go, outside, sure, fillList, failed, input, picker, group, fill, read, gradeOptions, dayText, clockText, whenText, saver, tell, can, openers, view, open } = window.adminTools;
   const { face, colour } = Shell;
   const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
   // Everything about the classes, for these screens and Today. Null when it did not load.
@@ -125,28 +125,19 @@
     if (start?.next) f.date.value = start.next.date;
   };
 
-  // Recordings and tutes
-  const PDF_LIMIT = 10 * 1024 * 1024;
+  // Recordings
   let materials = [];
-  const material = $("#material"), pdf = input("pdf", "PDF, up to 10 MB", { type: "file", accept: "application/pdf,.pdf" }), link = input("url", "Link", { type: "url", placeholder: "https://", maxLength: 1000 }), m = material.elements;
-  material.append(group("Recording or tute", picker("grade", "Grade", gradeOptions), picker("kind", "Type", [["recording", "Recording"], ["tute", "Tute"]]), input("title", "Title", { maxLength: 100, placeholder: "Algebra, lesson 3" }), picker("from", "Add it as", [["url", "Link"], ["pdf", "PDF file"]]), link, pdf));
-  const showFrom = () => { const file = m.from.value === "pdf"; link.hidden = file; pdf.hidden = !file; };
-  m.from.addEventListener("change", showFrom);
-  m.kind.addEventListener("change", () => { m.from.value = m.kind.value === "tute" ? "pdf" : "url"; showFrom(); });
-  saver(material, "/api/admin/material", async () => {
-    const file = m.pdf.files[0], isPdf = m.from.value === "pdf";
-    // Saves a long upload. The server checks the size again itself.
-    if (isPdf && file?.size > PDF_LIMIT) throw new Error("That file is too big. Use one under 10 MB.", { cause: "form" });
-    return { grade: Number(m.grade.value), ...read(material, ["kind", "title"]), ...(isPdf ? { pdf: file ? await base64(file) : "" } : read(material, ["url"])) };
-  }, () => { tell("Saved"); open("#/classes/files"); }, "Add");
+  const material = $("#material"), m = material.elements;
+  material.append(group("Recording", picker("grade", "Grade", gradeOptions), input("title", "Title", { maxLength: 100, placeholder: "Algebra, lesson 3" }), input("url", "Link", { type: "url", placeholder: "https://", maxLength: 1000 })));
+  saver(material, "/api/admin/material", () => ({ grade: Number(m.grade.value), kind: "recording", ...read(material, ["title", "url"]) }), () => { tell("Saved"); open("#/classes/files"); }, "Add");
   const drawMaterials = () => {
     const grade = Number($("#material-grade").value);
     fillList($("#materials"), materials.filter((x) => !grade || x.grade === grade).map((x) => {
-      const li = row(x.title, `Grade ${x.grade}, ${x.kind === "tute" ? "tute" : "recording"}, ${x.pdf ? "PDF" : "link"}, added ${whenText(Date.parse(x.created)).split(", ").slice(0, -1).join(", ")}`, outside("Open", `/api/admin/material?id=${x.id}`),
+      const li = row(x.title, `Grade ${x.grade}, ${x.pdf ? "PDF" : "link"}, added ${whenText(Date.parse(x.created)).split(", ").slice(0, -1).join(", ")}`, outside("Open", `/api/admin/material?id=${x.id}`),
         Shell.more(`More for ${x.title}`, [sure("Delete", `Delete "${x.title}"?`, "Yes, delete it", "/api/admin/material-remove", { id: x.id }, loadMaterials, { more: "Students cannot open it any more." })]));
       li.prepend(face(x.grade));
       return li;
-    }), "Nothing here yet. Press Add recording or tute.");
+    }), "Nothing here yet. Press Add recording.");
   };
   const loadMaterials = async () => {
     const value = await get("/api/admin/materials");
@@ -160,6 +151,5 @@
     if (what !== "new") return loadMaterials();
     material.reset();
     if ($("#material-grade").value) m.grade.value = $("#material-grade").value;
-    showFrom();
   };
 }

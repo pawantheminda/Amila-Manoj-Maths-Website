@@ -15,7 +15,7 @@ const SINHALA = /[\u0D80-\u0DFF]/, LETTER = /[a-z]/i;
 const list = (what, items) => TWO_LANGUAGES && assert.deepEqual([...new Set(items)], [], `${what}. Add it to public/words.js`);
 
 // Names that are the same in both languages
-const SAME = ["Enjoy with Mathematics", "Enjoy with Mathematics, Amila Manoj", "Amila Manoj", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Tute", "Tutes", "Store", "O/L"];
+const SAME = ["Enjoy with Mathematics", "Enjoy with Mathematics, Amila Manoj", "Amila Manoj", "WhatsApp", "Facebook", "YouTube", "Zoom", "Quiz", "Quizzes", "quiz", "Store", "O/L"];
 // The parts of server.js that only sir's page uses, which is in English, and body and lines, which are looked at below
 const SIR_ONLY = ["resetLogin", "createApp", "body", "lines", "typed", "checked", "httpsLink", "allOrNone", "pageLink", "priceOf", "classOf", "settingsOf", "contactOf", "record", "person", "timeOf", "quizFrom", "whole", "testOf", "sourceFrom", "hallDate", "userName", "teacherQuiz", "wholeNumber", "textLines", "webParts", "mapOf", "album"];
 
@@ -117,7 +117,7 @@ test("language: pages come in the chosen one, and English pages are just as they
     const res = await get(`/${pattern ? "grade-8.html" : f}`, "lang=si"), html = await res.text();
     assert.match(html, /<html data-version="\w+" lang="si">/, f);
     assert.equal(res.headers.get("vary"), "Cookie", "an English copy is never used for a Sinhala page");
-    if (Language.find(/<title>([^|<]+?) \|/.exec(own)[1])) assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>(?:Quiz|Tutes) \| /, f);
+    if (Language.find(/<title>([^|<]+?) \|/.exec(own)[1])) assert.match(html, /<title>[^<]*[\u0D80-\u0DFF][^<]*<\/title>|<title>Quiz \| /, f);
     assert.match(html, /<footer(?:(?!<\/footer>)[\s\S])*පෞද්ගලිකත්වය<\/a>/, f);
     if (f !== "checkin.html") assert.match(html, /<button class="lang" id="lang"/, f);
     // The same links, boxes and scripts in both
@@ -258,20 +258,22 @@ test("menu: every page has the same one, in the right order, and each link has a
     assert.match(html, /<a class="logo" href="index\.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images\/logo\.svg" alt="" width="52" height="52"><span>Enjoy with Mathematics <small>Amila Manoj<\/small><\/span><\/a>/, f);
   }
   const hrefs = [...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-  for (const p of [...hrefs, "courses.html", "tutes.html", "papers.html"]) {
+  for (const p of [...hrefs, "courses.html", "papers.html"]) {
     const res = await get(`/${p}`), html = await res.text();
     assert.equal(res.status, 200, p);
     if (hrefs.includes(p)) assert.deepEqual([...menuOf(html).matchAll(/href="([^"]+)" aria-current="page"/g)].map((m) => m[1]), [p], "only this page is marked");
     for (const old of ["courses.html", "papers.html", "privacy.html"]) assert.ok(/<footer class="base">[\s\S]*?<\/footer>/.exec(html)[0].includes(`href="${old}"`), `${p}: ${old}`);
   }
   // Addresses from before
-  for (const id of ["classes", "results", "tutes", "contact", ...[6, 7, 8, 9, 10, 11].map((g) => `grade-${g}`)]) assert.ok(read("index.html").includes(` id="${id}"`), `/#${id}`);
+  for (const id of ["classes", "results", "contact", ...[6, 7, 8, 9, 10, 11].map((g) => `grade-${g}`)]) assert.ok(read("index.html").includes(` id="${id}"`), `/#${id}`);
   for (const p of ["/grade-5.html", "/grade-12.html", "/grade-06.html"]) assert.equal((await get(p)).status, 404, p);
   assert.equal((await get("/grade.html")).headers.get("location"), "/courses.html");
+  const tutes = await get("/tutes.html");
+  assert.deepEqual([tutes.status, tutes.headers.get("location")], [301, "/papers.html"]);
   assert.match(await (await get("/grade-8.html", "lang=si", two.base)).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
 });
 
-test("footer: every public page has the same one, without Tutes, and only papers.html has the student one too", () => {
+test("footer: every public page has the same one, and only papers.html has the student one too", () => {
   const footers = (f) => [...read(f).matchAll(/<footer class="(\w+)">[\s\S]*?<\/footer>/g)], [[home]] = footers("index.html");
   assert.deepEqual([...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["index.html", "physical.html", "online.html", "courses.html", "papers.html", "results.html", "students.html", "why.html", "contact.html", "account.html", "privacy.html"]);
   for (const f of PAGES.filter((x) => x !== "offline.html")) {
@@ -300,13 +302,28 @@ test("pictures: one file has a maths tool for every grade, and every page that s
   assert.ok(read("offline.html").includes(tools.inside("pi")), "offline.html has the same pi sign");
 });
 
-test("student pages: an empty list has its card, and the bottom line has no Tutes link", () => {
-  const student = read("student.js");
+test("student pages: an empty list has its card, and only these pages have the student menu", () => {
   for (const [f, title] of [["homework.js", "No homework yet"], ["quiz.js", "No quizzes yet"], ["marks.js", "No marks yet"], ["questions.js", "No questions yet"], ["papers.js", "No past papers yet"]]) assert.ok(read(f).includes(`Student.empty(me, t("${title}")`), f);
-  assert.match(student, /querySelector\('\[href="tutes\.html"\]'\)\?\.remove\(\)/);
   // Every page with the student menu has a bottom line for student.js to change, and no other page loads it
   for (const f of PAGES.filter((x) => read(x).includes('src="student.js"'))) assert.match(read(f), /<footer class="foot"><p><a class="foot-logo" href="index\.html"[^>]*><img src="images\/logo\.svg" alt=""[^>]*><span><b>Enjoy with Mathematics<\/b> <small>Amila Manoj<\/small><\/span><\/a><\/p>/, f);
-  for (const f of ["index.html", "courses.html", "tutes.html", "privacy.html"]) assert.ok(!read(f).includes("student.js"), f);
+  for (const f of ["index.html", "courses.html", "privacy.html"]) assert.ok(!read(f).includes("student.js"), f);
+});
+
+test("past papers page: the top, the filters and the cards are as on All Classes, for visitors and students", () => {
+  const html = read("papers.html"), code = read("papers.js"), css = read("style.css");
+  assert.match(html, /<section class="all-top papers-top">[\s\S]*<h1>Past papers<\/h1><p class="pill" id="count" role="status"><\/p>[\s\S]*<p class="lead intro">Papers and marking schemes to download\.<\/p>/);
+  assert.match(html, /placeholder="Search by title, lesson or year"/);
+  for (const id of ["filters", "year", "lesson", "clear", "locked"]) assert.match(html, new RegExp(`id="${id}"[^>]* hidden>`), `${id} waits until it is needed`);
+  assert.match(code, /\$\("#locked"\)\.hidden = !value\.locked/);
+  assert.match(code, /\[0, 6, 7, 8, 9, 10, 11\]\.map\(pick\)/);
+  assert.match(css, /\.student \.papers-top :is\(\.crumbs, \.intro, \.tool\) \{ display: none; \}/);
+});
+
+test("tutes: no page, script or screen says anything about them", () => {
+  const files = [...fs.readdirSync(PUBLIC).filter((f) => /\.(html|js|css|webmanifest)$/.test(f)).map((f) => [f, read(f)]), ["admin.html", fs.readFileSync(new URL("../admin.html", import.meta.url), "utf8")]];
+  for (const [f, text] of files) assert.doesNotMatch(text, /(?<!insti)tute|ටියුට/i, f);
+  // Past papers has the whole width in their place, with a maths tool without a face
+  assert.match(read("index.html"), /<article class="wide"><span class="tool" data-tool="6"><\/span><div><h2>Past papers<\/h2><p>[^<]+<\/p><\/div><a class="line" href="papers\.html">See the papers<\/a><\/article>/);
 });
 
 test("pictures: nothing is left of the old grade shapes", () => {
@@ -316,7 +333,7 @@ test("pictures: nothing is left of the old grade shapes", () => {
 test("fonts: Kalam is only for the line under the main heading of the public pages, Archivo is for the rest, and all come from our own server", () => {
   const folder = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, folder), "utf8"), css = read("style.css");
   const pages = fs.readdirSync(folder).filter((f) => f.endsWith(".html"));
-  assert.deepEqual(pages.filter((f) => /class="[^"]*\bintro\b/.test(read(f))).sort(), ["contact", "courses", "grade", "index", "online", "physical", "privacy", "results", "students", "tutes", "why"].map((f) => `${f}.html`));
+  assert.deepEqual(pages.filter((f) => /class="[^"]*\bintro\b/.test(read(f))).sort(), ["contact", "courses", "grade", "index", "online", "papers", "physical", "privacy", "results", "students", "why"].map((f) => `${f}.html`));
   for (const f of pages) assert.ok((read(f).match(/class="[^"]*\bintro\b/g) || []).length <= 1, f);
   for (const rule of css.match(/^[^@\n]*\{[^}]*Kalam[^}]*\}/gm)) assert.match(rule, /^\.intro:lang\(en\) /);
   for (const f of fs.readdirSync(folder).filter((x) => /\.(html|js|css)$/.test(x))) assert.doesNotMatch(read(f), /lexend/i, f);
