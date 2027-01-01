@@ -9,8 +9,9 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { PaymentsLk } from "@payments-lk/node";
-import { checkSettings, dataFolder, mainAddress, shutDown, visitorAddress } from "./hosting.js";
+import { checkSettings, dataFolder, mainAddress, onThisComputer, shutDown, visitorAddress } from "./hosting.js";
 import { restoreIfAsked, sendBackup } from "./backup.js";
+import { samplesCommand } from "./samples.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(HERE, "public");
@@ -299,6 +300,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   // The language the family chose on the site, en or si. Empty until they choose one.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('families') WHERE name = 'lang'").get()) db.exec("ALTER TABLE families ADD COLUMN lang TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('assistants') WHERE name = 'phone'").get()) db.exec("ALTER TABLE assistants ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+  // Sample albums and their photos, from npm run samples:add. Everything sir adds has 0.
+  for (const table of ["albums", "web_photos"]) if (!db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name = 'sample'").get(table)) db.exec(`ALTER TABLE ${table} ADD COLUMN sample INTEGER NOT NULL DEFAULT 0`);
+  const samplesShown = onThisComputer(env);
   // Notices became announcements, with a title, several grades, and their own part for assistants. Assistants who could write notices still can.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('notices') WHERE name = 'title'").get()) {
     db.exec("BEGIN IMMEDIATE");
@@ -944,7 +948,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     return a;
   };
   const photosOf = db.prepare("SELECT id, name FROM web_photos WHERE album = ? ORDER BY place, id");
-  const albums = () => db.prepare("SELECT * FROM albums ORDER BY place, id DESC").all().map((a) => ({ id: a.id, title: a.title, date: a.date, shown: Boolean(a.shown), photos: photosOf.all(a.id) }));
+  const albums = () => db.prepare("SELECT * FROM albums ORDER BY place, id DESC").all().map((a) => ({ id: a.id, title: a.title, date: a.date, shown: Boolean(a.shown), sample: Boolean(a.sample), photos: photosOf.all(a.id) }));
   const pdfFrom = (value) => {
     const data = bytesOf(value);
     if (data.length > PDF_LIMIT) throw new Refuse(413, "That file is too big. Use one under 10 MB.");
@@ -1245,11 +1249,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       if (chosen) db.prepare("UPDATE families SET lang = ? WHERE id = ?").run(lang, chosen.family);
       send(res, 200, { ok: true }, { "Set-Cookie": langCookie(lang) });
     },
-    // Our Students: the albums sir shows. Anyone can open these.
-    "GET /api/albums": (req, res) => send(res, 200, { albums: albums().filter((a) => a.shown && a.photos.length).map((a) => ({ title: a.title, date: a.date, photos: a.photos.map((p) => p.name) })) }),
+    // Our Students: the albums sir shows. Anyone can open these. Sample albums show only on this computer, also when a backup with them is put online.
+    "GET /api/albums": (req, res) => send(res, 200, { albums: albums().filter((a) => a.shown && a.photos.length && (!a.sample || samplesShown)).map((a) => ({ id: a.id, title: a.title, date: a.date, sample: a.sample, photos: a.photos.map((p) => p.name) })) }),
     // A photo of an album that is not shown opens only for sir. Browsers keep a photo for an hour at most, so one that is taken away is soon gone.
     "GET /api/photo": (req, res, url) => {
-      const p = db.prepare(`SELECT p.type, ${url.searchParams.has("small") ? "p.small" : "p.data"} AS data, p.album, a.shown FROM web_photos p LEFT JOIN albums a ON a.id = p.album WHERE p.name = ?`).get(url.searchParams.get("name") || ""), open = p && (p.album === null || p.shown);
+      const p = db.prepare(`SELECT p.type, ${url.searchParams.has("small") ? "p.small" : "p.data"} AS data, p.album, a.shown, a.sample FROM web_photos p LEFT JOIN albums a ON a.id = p.album WHERE p.name = ?`).get(url.searchParams.get("name") || ""), open = p && (p.album === null || (p.shown && (!p.sample || samplesShown)));
       if (!p || (!open && !isTeacher(req))) throw new Refuse(404, "There is no picture.");
       res.writeHead(200, { "Content-Type": TYPES[`.${p.type}`], "Cache-Control": open ? "private, max-age=3600" : "no-store" });
       res.end(Buffer.from(p.data));
@@ -2505,6 +2509,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       send(res, status, { error: said });
     }
   }).on("close", () => db.close());
+  server.albumTools = { db, photoFrom }; // for samples.js
   return server;
 }
 
@@ -2513,6 +2518,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "r
     const { user, password } = await resetLogin(process.env);
     console.log(`User name: ${user}\nNew password: ${password}\nLog in with these, then change the password under Settings > Login details.`);
   } catch (e) {
+    console.error(e.message);
+    process.exitCode = 1;
+  }
+} else if (process.argv[1] === fileURLToPath(import.meta.url) && /^samples-(add|remove)$/.test(process.argv[2])) {
+  try { console.log(await samplesCommand(process.argv[2], process.env, createApp)); } catch (e) {
     console.error(e.message);
     process.exitCode = 1;
   }

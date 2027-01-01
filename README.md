@@ -46,6 +46,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/sw.js`, `public/offline.html` | The page shown when there is no internet |
 | `HOSTING.md` | How to put the site online, update it and go back |
 | `hosting.js` | Checks the settings before the site starts online, finds the visitor's address, and stops the site cleanly |
+| `samples.js` | Sample albums for Our Students, only on your own computer |
 | `backup.js` | Makes the full backup and puts it back |
 | `admin.html`, `public/admin.js`, `public/admin.css` | Sir's page. The list of screens, for the menu and the search box, is `SCREENS` in `admin.js` |
 | `public/admin-today.js`, `public/admin-classes.js` | Today, and class times, changes and recordings |
@@ -105,6 +106,7 @@ Under **Website pages**, sir fills in the public pages. A part that is empty is 
 - **Results:** one box for each exam, with the numbers of A, B and C passes.
 - **Lessons and maps:** the lessons on each grade's page, and the Google Maps link of its physical class. When the place of a class changes, its map is removed, so add the new one.
 - **Photo albums:** for Our Students. The arrows change the order. An album is hidden until sir ticks that it can be shown and that the parents gave permission. **Get that permission before posting a photo of a child, and do not write student names in the title.**
+- **Sample albums:** `npm run samples:add` puts 3 albums with free Pexels photos on Our Students, to see how the page looks. It makes a backup of the database in `data/backups` first. `npm run samples:remove` deletes them, and never anything sir added. They have a **Sample** label, and work only when `SITE_URL` is this computer (`localhost`). Online the add command stops, and samples from an old backup stay hidden.
 - **Contact page:** the place and its map. Phone and WhatsApp are under **Settings > Contact details**. A card shows only when its detail is saved. **Have a question?** needs the WhatsApp number. It opens WhatsApp with the message written, and the site keeps nothing.
 
 Days, times, places and the monthly fee come from **Classes**. The browser makes photos smaller, and the server removes the place, time and camera from them. All photos together can use 200 MB. They are in the database, so the backup has them.

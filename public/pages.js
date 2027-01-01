@@ -41,41 +41,74 @@
     }));
   };
 
-  // One photo, large, with next and back. The arrow keys work too.
-  const large = (title, names, at) => {
-    const img = make("img"), count = make("span"), wrap = make("div", "", "photo-large"), acts = make("div", "", "photo-acts"), move = (by) => { at = (at + by + names.length) % names.length; draw(); };
+  // One photo, large, with next and back. The arrow keys and a swipe work too.
+  const sampleTag = () => make("span", t("Sample"), "tag sample");
+  const large = (a, at) => {
+    const names = a.photos, img = make("img"), count = make("span"), wrap = make("div", "", "photo-large"), acts = make("div", "", "photo-acts"), move = (by) => { at = (at + by + names.length) % names.length; draw(); };
     const back = button(t("Back"), () => move(-1), "line"), next = button(t("Next"), () => move(1), "line");
     const draw = () => {
       img.src = photo(names[at]);
       img.alt = count.textContent = t("Photo {n} of {total}", { n: at + 1, total: names.length });
-      new Image().src = photo(names[(at + 1) % names.length]); // so the next one opens at once
+      for (const by of [1, names.length - 1]) new Image().src = photo(names[(at + by) % names.length]); // so the next one opens at once
     };
     count.setAttribute("role", "status");
     back.hidden = next.hidden = names.length < 2;
-    wrap.append(img);
+    wrap.append(img, ...(a.sample ? [sampleTag()] : []));
     acts.append(back, count, next);
     draw();
-    const dialog = box(title, [wrap, acts], "photo-box");
-    dialog.addEventListener("keydown", (e) => { const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); move(by); } });
+    const dialog = box(a.title, [wrap, acts], "photo-box");
+    dialog.addEventListener("keydown", (e) => { const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by && names.length > 1) { e.preventDefault(); move(by); } });
+    // A swipe with one finger, more to the side than up or down. Two fingers zoom.
+    let from = null;
+    wrap.addEventListener("touchstart", (e) => { from = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+    wrap.addEventListener("touchend", (e) => {
+      const to = e.changedTouches[0], x = from ? to.clientX - from.clientX : 0, y = from ? to.clientY - from.clientY : 0;
+      from = null;
+      if (names.length > 1 && Math.abs(x) > 40 && Math.abs(x) > 1.5 * Math.abs(y)) move(x < 0 ? 1 : -1);
+    });
     (names.length > 1 ? next : dialog.querySelector("button")).focus();
   };
   const loadAlbums = () => fetch("/api/albums").then((r) => (r.ok ? r.json() : null)).then((v) => v?.albums).catch(() => null);
+  const photoCount = (a) => (a.photos.length === 1 ? t("1 photo") : t("{n} photos", { n: a.photos.length }));
+  // A card for each album. An open album has its own address, students.html#album-3, so Back goes to the cards again.
   const students = async () => {
-    const list = await loadAlbums();
-    if (!list) return soon($("#albums"), t("This page did not load. Check your internet and refresh."));
-    if (!list.length) return soon($("#albums"), t("Photos will be added soon"));
-    $("#albums").append(...list.map((a) => {
-      const part = make("section", "", "panel"), grid = make("div", "", "photos");
-      grid.append(...a.photos.map((name, i) => {
-        const b = button("", () => large(a.title, a.photos, i)), img = make("img");
-        Object.assign(img, { loading: "lazy", src: photo(name, true), alt: "" });
-        b.setAttribute("aria-label", t("Photo {n} of {total}", { n: i + 1, total: a.photos.length }));
-        b.append(img);
-        return b;
-      }));
-      part.append(make("h2", a.title), make("p", day(a.date), "soft"), grid);
-      return part;
+    const list = await loadAlbums(), cards = $("#albums"), view = $("#album");
+    if (!list) return soon(cards, t("This page did not load. Check your internet and refresh."));
+    if (!list.length) return soon(cards, t("Photos will be added soon"));
+    cards.append(...list.map((a, i) => {
+      const card = make("article", "", "card"), cover = make("div", "", "cover"), img = make("img"), info = make("div", "", "info"), acts = make("div", "", "row"), see = link(t("See the photos"), `#album-${a.id}`, "pay");
+      card.style.setProperty("--c", colour(GRADES[i % GRADES.length]));
+      Object.assign(img, { loading: i < 3 ? "eager" : "lazy", sizes: "(max-width: 700px) 92vw, 400px", srcset: `${photo(a.photos[0], true)} 480w, ${photo(a.photos[0])} 1600w`, src: photo(a.photos[0], true), alt: "" });
+      see.setAttribute("aria-label", t("{title}. See the photos", { title: a.title }));
+      cover.append(img, ...(a.sample ? [sampleTag()] : []));
+      acts.append(make("span", photoCount(a), "how-many"), see);
+      info.append(make("h2", a.title), ...(a.date ? [make("p", day(a.date))] : []), acts);
+      card.append(cover, info);
+      return card;
     }));
+    const draw = (moved) => {
+      const a = list.find((x) => location.hash === `#album-${x.id}`), was = view.dataset.id;
+      cards.hidden = Boolean(a);
+      view.hidden = !a;
+      if (a) {
+        const grid = make("div", "", "photos"), top = make("div", "", "album-top"), name = make("h2", a.title);
+        view.dataset.id = a.id;
+        name.tabIndex = -1;
+        grid.append(...a.photos.map((file, i) => {
+          const b = button("", () => large(a, i)), img = make("img");
+          Object.assign(img, { loading: "lazy", sizes: "(max-width: 700px) 46vw, 370px", srcset: `${photo(file, true)} 480w, ${photo(file)} 1600w`, src: photo(file, true), alt: "" });
+          b.setAttribute("aria-label", t("Photo {n} of {total}", { n: i + 1, total: a.photos.length }));
+          b.append(img, ...(a.sample ? [sampleTag()] : []));
+          return b;
+        }));
+        top.append(name, make("p", [a.date && day(a.date), photoCount(a)].filter(Boolean).join(", "), "soft"));
+        view.replaceChildren(link(t("All albums"), "#albums", "line"), top, grid);
+        if (moved) name.focus({ preventScroll: true });
+      } else if (moved && was) cards.querySelector(`[href="#album-${was}"]`)?.focus({ preventScroll: true });
+      if (moved || a) window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    addEventListener("hashchange", () => { document.querySelector(".photo-box")?.close(); draw(true); });
+    draw(false);
   };
 
   const sirPhoto = () => { const img = make("img", "", "sir-photo"); img.src = D.photo; img.alt = t("Amila Manoj sir"); return img; };
@@ -147,7 +180,7 @@
     const [album] = (await loadAlbums()) || [];
     if (!album) return;
     $("#home-students .strip").append(...album.photos.slice(0, 3).map((name) => { const img = make("img"); img.src = photo(name, true); img.alt = ""; return img; }));
-    $("#home-students p").textContent = `${album.title}, ${day(album.date)}`;
+    $("#home-students p").textContent = [album.title, album.date && day(album.date)].filter(Boolean).join(", ");
     $("#home-students").hidden = false;
   };
 

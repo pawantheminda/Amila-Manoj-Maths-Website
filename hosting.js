@@ -15,6 +15,12 @@ export const dataFolder = (env) => env.DATA_DIR || (onRailway(env) && env.RAILWA
 // This computer or the home network: nothing to protect from the internet
 const isLocal = (address) => /^http:\/\/(localhost|127\.|\[|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/:.]+(:|\/|$)|[^/:]+\.local(:|\/|$))/i.test(address);
 
+// Only this computer itself, not the home network. Without SITE_URL the site runs on http://localhost:3000. See samples.js.
+export const onThisComputer = (env) => {
+  const site = (env.SITE_URL || "").trim() || "http://localhost:3000";
+  return !onRailway(env) && URL.canParse(site) && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(new URL(site).hostname);
+};
+
 // Words people guess first for this site. A password made only of these and numbers is weak, however long it is.
 const GUESSED = /^(amila|manoj|perera|sir|teacher|maths?|mathematics|admin|administrator|enjoy|with|class|classes|grade|website|site|password|passw?ord|pass|qwerty|welcome|letmein|iloveyou|srilanka|lanka|secret|login|change|me|my|your|the|this|here)*$/;
 const isWeak = (password) => {

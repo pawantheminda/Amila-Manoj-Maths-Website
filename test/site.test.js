@@ -1993,7 +1993,7 @@ test("photo albums: hidden until sir shows them, in sir's order, without the pla
   assert.equal((await add(99)).status, 404);
   assert.deepEqual([await list(), (await open(names[0])).status, (await open(names[0], kid)).status, (await open(names[0], sir)).status], [[], 404, 404, 200], "hidden: only sir");
   await album({ id, shown: true });
-  assert.deepEqual(await list(), [{ title: "Avurudu party", date: "2027-04-14", photos: names }]);
+  assert.deepEqual(await list(), [{ id, title: "Avurudu party", date: "2027-04-14", sample: false, photos: names }]);
   const res = await open(names[0]), bytes = Buffer.from(await res.arrayBuffer());
   assert.deepEqual([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), bytes.includes("GPS")], [200, "image/jpeg", "private, max-age=3600", false]);
   // The order of photos and albums

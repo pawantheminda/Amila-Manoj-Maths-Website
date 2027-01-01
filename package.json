@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
     "reset-login": "node --env-file-if-exists=.env server.js reset-login",
+    "samples:add": "node --env-file-if-exists=.env server.js samples-add",
+    "samples:remove": "node --env-file-if-exists=.env server.js samples-remove",
     "test": "node --test"
   },
   "dependencies": { "@payments-lk/node": "0.4.1", "jsqr": "1.4.0", "qrcode-generator": "2.0.4" }

@@ -16,7 +16,7 @@
       ["Results", !web.results.length && "Add the results of past exams", "#/website/results", "Add exam results"],
       ["Lessons", noLessons.length > 0 && `Missing for Grade ${noLessons.join(", ")}`, `#/website/grades/${noLessons[0]}`, count(noLessons.length, "grade") + " left"],
       ["Maps", noMap.length > 0 && `Missing for Grade ${noMap.join(", ")}`, `#/website/grades/${noMap[0]}`, count(noMap.length, "grade") + " left"],
-      ["Photo albums", !web.albums.some((a) => a.shown && a.photos.length) && (web.albums.length ? "Add photos to an album and show it" : "Add an album with photos"), "#/website/albums", "Add photos"],
+      ["Photo albums", !web.albums.some((a) => !a.sample && a.shown && a.photos.length) && (web.albums.some((a) => !a.sample) ? "Add photos to an album and show it" : "Add an album with photos"), "#/website/albums", "Add photos"],
       ["Contact page", !web.place ? "Add the place" : !web.placeMap && "Add the map link", "#/website/contact"]
     ];
   };
@@ -137,10 +137,11 @@
     if (!web) return failed($("#albums"), "the albums");
     const order = async (i, by) => { if (await act("/api/admin/web-order", { album: null, ids: swap(web.albums, i, by) }, "Moved")) drawAlbums(); };
     fillList($("#albums"), web.albums.map((a, i) => {
-      const li = row(a.title, `${dayText(a.date)} ${a.date.slice(0, 4)}, ${count(a.photos.length, "photo")}`, mover("↑", `Move ${a.title} up`, i > 0, () => order(i, -1)), mover("↓", `Move ${a.title} down`, i < web.albums.length - 1, () => order(i, 1)), go("Edit", `#/website/albums/edit/${a.id}`),
+      const li = row(a.title, `${a.date ? `${dayText(a.date)} ${a.date.slice(0, 4)}, ` : ""}${count(a.photos.length, "photo")}`, mover("↑", `Move ${a.title} up`, i > 0, () => order(i, -1)), mover("↓", `Move ${a.title} down`, i < web.albums.length - 1, () => order(i, 1)), go("Edit", `#/website/albums/edit/${a.id}`),
         Shell.more(`More for ${a.title}`, [sure("Delete", `Delete "${a.title}" and its photos?`, "Yes, delete it", "/api/admin/album-remove", { id: a.id }, drawAlbums, { more: "This cannot be undone." })]));
       if (a.photos.length) { const img = make("img", "", "cover"); img.src = photo(a.photos[0].name); img.alt = ""; li.prepend(img); }
-      li.lastChild.before(!a.shown ? chip("Hidden", "late") : a.photos.length ? chip("On the website", "done") : chip("No photos yet", "bad"));
+      if (a.sample) li.lastChild.before(chip("Sample, never online", "late"));
+      else li.lastChild.before(!a.shown ? chip("Hidden", "late") : a.photos.length ? chip("On the website", "done") : chip("No photos yet", "bad"));
       return li;
     }), "No albums yet. Press New album.");
   };
