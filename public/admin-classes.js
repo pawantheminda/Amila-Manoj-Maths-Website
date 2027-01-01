@@ -18,7 +18,7 @@
     top.append(grade, face(c.grade));
     info.append(
       make("p", c.day ? `Online: ${c.day}, ${clockText(c.start)} to ${clockText(c.end)}` : "No online class time yet", c.day ? "when" : ""),
-      make("p", c.hall === "none" ? "No physical class" : c.hallDay ? `Physical: ${c.hallDay}, ${c.hallTime}, ${c.hall}` : "No physical class time yet"),
+      make("p", c.hall === "none" ? "No physical class" : c.hallDay ? `Physical: ${c.hallDay}, ${c.hallTime}, ${Language.place(c.hall)}` : "No physical class time yet"),
       make("p", c.price ? `LKR ${c.price} a month` : "No fee yet"), ...(next ? [make("p", `Next class: ${whenText(next.startsAt)}`)] : []),
       url ? chip("Zoom link is ready", "done") : chip("No Zoom link yet", "bad"), go("Edit", `#/classes/edit/${c.grade}`)
     );

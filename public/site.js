@@ -2,6 +2,10 @@
 // A WhatsApp chat with sir, with the message written. Empty until sir has added the number.
 const sirNumber = DETAILS.whatsapp.replace(/\D/g, "").replace(/^0/, "94");
 const sirChat = (text) => (sirNumber ? `https://wa.me/${sirNumber}?text=${encodeURIComponent(text)}` : "");
+// "+94 70 189 1414", "0701891414" and "94701891414" are shown as 070 189 1414. Links keep the full number. Another kind of number stays as sir wrote it.
+const nineDigits = (number) => /^(?:0094|94|0)?(\d{9})$/.exec(String(number || "").replace(/\D/g, "").replace(/^((?:00)?94)0(?=\d{9}$)/, "$1"))?.[1];
+const easyNumber = (number) => nineDigits(number)?.replace(/^(\d\d)(\d{3})(\d{4})$/, "0$1 $2 $3") || String(number || "");
+const fullNumber = (number) => (nineDigits(number) ? `+94${nineDigits(number)}` : String(number || "").replace(/[^\d+]/g, ""));
 
 // "16:00" and "18:00" become "4.00 PM to 6.00 PM"
 const classTime = (c) => {
@@ -57,8 +61,8 @@ const mapLink = (href) => {
     if (sirNumber) {
       const a = $("#base-whatsapp a");
       a.href = sirChat(t("Hello sir,") + " ");
-      a.setAttribute("aria-label", `${t("WhatsApp")}: +${sirNumber}`);
-      a.querySelector("span").textContent = `+${sirNumber}`;
+      a.setAttribute("aria-label", `${t("WhatsApp")}: ${easyNumber(sirNumber)}`);
+      a.querySelector("span").textContent = easyNumber(sirNumber);
       $("#base-whatsapp").hidden = false;
     }
     put($("#base-place"), D.place);
@@ -123,22 +127,40 @@ const mapLink = (href) => {
     $("#ask").textContent = t("Message sir on WhatsApp");
   }
 
-  // Contact list, on the Contact page
-  if ($("#contacts")) {
-    const contact = (label, text, href, more) => {
+  // The Contact page. A card shows only once sir has saved its detail.
+  if ($("#contact-cards")) {
+    const show = (id, text, href) => {
+      const card = $(id), a = card.querySelector("a");
       if (!text) return;
-      const li = document.createElement("li"), a = href ? document.createElement("a") : null;
-      li.append(`${label}: `, a || text);
-      if (a) { a.href = href; a.textContent = text; }
-      if (more) li.append(" ", more);
-      $("#contacts").append(li);
+      card.querySelector(".detail").textContent = text;
+      if (href) { a.href = href; a.hidden = false; }
+      card.hidden = false;
     };
-    contact(t("WhatsApp"), sirNumber && `+${sirNumber}`, sirNumber && sirChat(t("Hello sir,") + " "));
-    contact(t("Phone"), D.phone, D.phone && `tel:${D.phone.replace(/[^\d+]/g, "")}`);
-    contact(t("Place"), D.place, "", D.place && mapLink(D.placeMap));
-    contact(t("Facebook"), web(D.facebook) && t("Open our page"), web(D.facebook));
-    contact(t("YouTube"), web(D.youtube) && t("Open our channel"), web(D.youtube));
-    if (!$("#contacts").children.length) { const li = document.createElement("li"); li.textContent = t("Contact details will be added soon"); $("#contacts").append(li); }
+    show("#card-whatsapp", easyNumber(sirNumber), sirChat(t("Hello sir,") + " "));
+    show("#card-call", easyNumber(D.phone), `tel:${fullNumber(D.phone)}`);
+    show("#card-visit", D.place, /^https:\/\//.test(D.placeMap || "") ? D.placeMap : "");
+    for (const name of ["facebook", "youtube"]) {
+      const link = web(D[name]);
+      if (link) { $(`#more-${name}`).href = link; $(`#more-${name}`).hidden = $("#contact-more").hidden = false; }
+    }
+    const cards = all(".contact-card:not([hidden])").length;
+    $("#contact-cards").hidden = !cards;
+    $("#contact-cards").classList.toggle("one", cards === 1);
+    $("#contact-soon").hidden = cards > 0;
+    $("#contact-ask").hidden = !sirNumber;
+
+    // The question is only written into the WhatsApp link. Nothing is sent to our server or kept on the phone.
+    const form = $("#ask-sir"), { name, grade, question } = form.elements;
+    const complain = (text) => { $("#ask-say").textContent = text; question.setAttribute("aria-invalid", Boolean(text)); };
+    question.addEventListener("input", () => complain(""));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const words = question.value.trim(), who = name.value.trim();
+      if (!words) { complain(t("Write your question.")); question.focus(); return; }
+      complain("");
+      const about = [who && `${t("Name")}: ${who}`, `${t("Grade")}: ${grade.value || t("Not sure")}`].filter(Boolean);
+      window.open(sirChat([t("Hello sir,"), ...about, "", words].join("\n")), "_blank", "noopener");
+    });
   }
 
   // The rest is only on the home page

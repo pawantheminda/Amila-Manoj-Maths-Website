@@ -25,7 +25,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/grade.html` | The page of one grade. The server makes `/grade-6.html` to `/grade-11.html` from it |
 | `public/results.html`, `public/students.html`, `public/why.html`, `public/contact.html` | The other public pages |
 | `public/pages.js` | Fills these pages, and their previews on the home page |
-| `public/site.js` | The menu, class times and contact list |
+| `public/site.js` | The menu, class times and Contact page |
 | `public/classes.html`, `public/classes.js` | A student's home page: next class, to do, and the last marks. It keeps this address, so phones that have the site still open it |
 | `public/my-classes.html`, `public/my-classes.js` | The Classes page: each class with its countdown, fee, recordings and latest announcement, and adding a class. Old links such as `classes.html#grade-8` come here |
 | `public/class-tools.js` | What these two pages share: the countdown, the Zoom button and the fee |
@@ -105,7 +105,7 @@ Under **Website pages**, sir fills in the public pages. A part that is empty is 
 - **Results:** one box for each exam, with the numbers of A, B and C passes.
 - **Lessons and maps:** the lessons on each grade's page, and the Google Maps link of its physical class. When the place of a class changes, its map is removed, so add the new one.
 - **Photo albums:** for Our Students. The arrows change the order. An album is hidden until sir ticks that it can be shown and that the parents gave permission. **Get that permission before posting a photo of a child, and do not write student names in the title.**
-- **Contact page:** the place and its map. Phone and WhatsApp are under **Settings > Contact details**.
+- **Contact page:** the place and its map. Phone and WhatsApp are under **Settings > Contact details**. A card shows only when its detail is saved. **Have a question?** needs the WhatsApp number. It opens WhatsApp with the message written, and the site keeps nothing.
 
 Days, times, places and the monthly fee come from **Classes**. The browser makes photos smaller, and the server removes the place, time and camera from them. All photos together can use 200 MB. They are in the database, so the backup has them.
 
@@ -167,7 +167,7 @@ Students press **Questions** in their menu. Each question is **New** until sir a
 
 The **profile button** is at the top right of every student page: the photo, the first name and the grade. With more than one class, it is the grade of the next class. On a phone only the photo shows. It opens a menu with **My profile**, **QR card**, **Switch to** a brother or sister if there is one, and **Log out**. While there is no photo, the small camera on it opens **Add photo**. The profile opens only from this button, not from the menu at the side or the bottom.
 
-Names are shown with capital first letters, on every page, in messages and in the CSV files. The saved name stays as it was typed, and that is what the edit boxes show.
+Names are shown with capital first letters, on every page, in messages and in the CSV files. The saved name stays as it was typed, and that is what the edit boxes show. Places are tidied the same way: `gampaha,ganemulla` shows as Gampaha, Ganemulla.
 
 - **Photo:** the family chooses one or takes one, and moves and zooms it inside a circle. Without a photo, the maths tool of the grade shows. The browser cuts it to 400 by 400 pixels. The server takes only a small square JPG or PNG (150 KB) and removes the place, time and camera from it.
 - The photo opens only for that family, sir, and assistants with **Attendance**. It shows in **Students**, on **Edit details** of a student, in **Attendance** and when a QR card is scanned. It is never on a public page.

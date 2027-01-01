@@ -2155,3 +2155,15 @@ test("names: shown with capital first letters everywhere, and saved as typed", a
   db.close();
   assert.deepEqual(s.errors, []);
 });
+test("places: shown with capital letters and spaces to visitors and on Today, and saved as typed", async () => {
+  const { s, sir, web, shown, admin } = await webSite("web-places");
+  assert.equal((await web("place", { place: "gampaha,ganemulla", placeMap: "" })).status, 200);
+  const hall = (grade, more) => s.send("/api/admin/class", { grade, day: "", start: "", end: "", price: "", hallDay: "Tuesday", hallTime: "8.00 AM to 10.00 AM", hall: "galle,main street", ...more }, sir);
+  assert.equal((await hall(8)).status, 200);
+  assert.equal((await hall(7, { hallDay: "", hallTime: "", hall: "none" })).status, 200);
+  const d = await shown();
+  assert.deepEqual([d.place, d.classes[8].hall, d.classes[7].hall], ["Gampaha, Ganemulla", "Galle, Main Street", "none"]);
+  assert.deepEqual((await s.send("/api/admin/hall-today", null, sir)).value.classes.map((c) => c.hall), ["Galle, Main Street"]);
+  const saved = (await s.send("/api/admin/details", null, sir)).value.classes.find((c) => c.grade === 8);
+  assert.deepEqual([(await admin()).place, saved.hall], ["gampaha,ganemulla", "galle,main street"]);
+});

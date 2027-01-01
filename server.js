@@ -1222,7 +1222,10 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   const routes = {
     // The pages get the details with sir's changes in them, not the file itself.
     "GET /details.js": (req, res) => {
-      const script = `const DETAILS = ${JSON.stringify(details())};`;
+      const d = details(), { place } = languageNow();
+      if (d.place) d.place = place(d.place);
+      for (const c of Object.values(d.classes)) if (c.hall) c.hall = place(c.hall);
+      const script = `const DETAILS = ${JSON.stringify(d)};`;
       res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store" });
       res.end(script);
     },
@@ -2008,7 +2011,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // The physical classes of today, for the Scan button on Today. An assistant with only Attendance cannot open the class details.
     "GET /api/admin/hall-today": (req, res) => {
       const today = dateOf(clock()), day = DAYS[new Date(today).getUTCDay()];
-      send(res, 200, { today, classes: Object.entries(details().classes).filter(([, c]) => dayName(c.hallDay) === day && c.hall !== "none").map(([g, c]) => ({ grade: Number(g), time: String(c.hallTime || ""), hall: String(c.hall || "") })) });
+      send(res, 200, { today, classes: Object.entries(details().classes).filter(([, c]) => dayName(c.hallDay) === day && c.hall !== "none").map(([g, c]) => ({ grade: Number(g), time: String(c.hallTime || ""), hall: languageNow().place(String(c.hall || "")) })) });
     },
     "GET /api/admin/presence": (req, res, url) => {
       const d = details(), grade = gradeOf(Number(url.searchParams.get("grade")), d), today = dateOf(clock()), date = url.searchParams.get("date") ? hallDate(url.searchParams.get("date")) : today;

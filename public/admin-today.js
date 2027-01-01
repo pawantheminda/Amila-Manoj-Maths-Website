@@ -49,7 +49,7 @@
           url ? outside("Start", url, "yes") : go("Add Zoom link", `#/classes/edit/${g.grade}`), go("Cancel or move", `#/classes/change/${g.grade}`))]);
       } else if (change) cards.push([Date.parse(today), card(g.grade, name, change.day ? `Moved to ${dayText(change.day)}` : "Cancelled today", [chip("Online", "late")], go("See the change", "#/classes/change"))]);
       else if (d.day === weekday) cards.push([now - 1, card(g.grade, name, "Finished for today", [chip("Online")])]);
-      if (d.hallDay === weekday) cards.push([Date.parse(today) + 1, card(g.grade, name, d.hallTime, [chip("Physical class"), " ", make("span", d.hall)], ...(can("attendance") ? [button("Scan QR", () => scan(g.grade), "yes"), go("Take attendance", `#/attendance/${g.grade}`)] : []))]);
+      if (d.hallDay === weekday) cards.push([Date.parse(today) + 1, card(g.grade, name, d.hallTime, [chip("Physical class"), " ", make("span", Language.place(d.hall))], ...(can("attendance") ? [button("Scan QR", () => scan(g.grade), "yes"), go("Take attendance", `#/attendance/${g.grade}`)] : []))]);
     }
     cards.sort((a, b) => a[0] - b[0]);
     $("#today-classes").replaceChildren(...(cards.length ? cards.map(([, c]) => c) : [make("p", "No classes today.", "plate quiet-day")]));

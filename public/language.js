@@ -30,7 +30,9 @@ const Language = (() => {
   };
   // Money without the LKR: 2,000 or 2,500.50
   const amount = (cents) => (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
-  return { say, date, time, find, amount };
+  // A place as it is shown: "gampaha,ganemulla" is Gampaha, Ganemulla. What sir saved stays as he typed it. "none" means there is no physical class.
+  const place = (text) => (!text || text === "none" ? text || "" : text.split(/\s*,\s*/).filter(Boolean).join(", ").replace(/(^|[\s(./-])(\p{L})/gu, (all, before, letter) => before + letter.toUpperCase()));
+  return { say, date, time, find, amount, place };
 })();
 // For the scripts of a page. The server writes the language in <html lang>. Sir's page is always English.
 const t = (text, values) => Language.say(document.documentElement.lang, text, values);

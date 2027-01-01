@@ -354,3 +354,30 @@ test("fonts: Kalam is only for the line under the main heading of the public pag
   assert.doesNotMatch(css + read("admin.css"), /url\(["']?(https?:)?\/\//);
   for (const [, file] of css.matchAll(/url\((fonts\/[^)]+)\)/g)) { assert.equal(fs.readFileSync(new URL(file, folder)).toString("latin1", 0, 4), "wOF2", file); assert.ok(read("fonts/OFL.txt").includes(file.slice(6)), `the licence names ${file}`); }
 });
+
+test("contact page: each part waits for what sir saved, and the question goes only to WhatsApp", () => {
+  const html = read("contact.html"), code = read("site.js"), form = /<form class="ask-form" id="ask-sir"[\s\S]*?<\/form>/.exec(html)[0];
+  for (const id of ["contact-cards", "card-whatsapp", "card-call", "card-visit", "contact-soon", "contact-ask", "contact-more"]) assert.match(html, new RegExp(`id="${id}" hidden>`), `${id} waits until it is needed`);
+  assert.match(html, /<a class="line" target="_blank" rel="noopener" hidden>Open in Google Maps<\/a>/, "no map link, no button");
+  assert.match(html, /<section class="all-top contact-top">[\s\S]*<h1>Contact<\/h1>\s*<p class="lead intro">Ask us anything about the classes\.<\/p>\s*<span class="tool" data-tool="10"><\/span>/);
+  assert.deepEqual([...form.matchAll(/<option value="(\d*)"[^>]*>([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`), ["6 Grade 6", "7 Grade 7", "8 Grade 8", "9 Grade 9", "10 Grade 10", "11 Grade 11", " Not sure"]);
+  assert.doesNotMatch(form, / (action|method)=/);
+  assert.match(form, /Send on WhatsApp<\/button>\s*<p class="hint">This opens WhatsApp\. Nothing is saved on this site\.<\/p>/);
+  const part = /\/\/ The Contact page\.[\s\S]*?\/\/ The rest is only on the home page/.exec(code)[0];
+  assert.match(part, /\$\("#contact-ask"\)\.hidden = !sirNumber/);
+  assert.match(part, /e\.preventDefault\(\)/);
+  assert.doesNotMatch(part, /fetch\(|Storage|cookie|sendBeacon/);
+});
+
+test("phone numbers: shown in an easy form, and whole in the links", () => {
+  const tools = (whatsapp) => vm.runInNewContext(`const DETAILS = { whatsapp: ${JSON.stringify(whatsapp)} };\n${read("site.js").split("// \"16:00\"")[0]}\n;({ sirNumber, sirChat, easyNumber, fullNumber })`);
+  const { sirNumber, sirChat, easyNumber, fullNumber } = tools("94701891414");
+  for (const typed of [sirNumber, "0701891414", "+94 70 189 1414", "070-189-1414", "+94 070 189 1414", "0094701891414"]) assert.deepEqual([easyNumber(typed), fullNumber(typed)], ["070 189 1414", "+94701891414"], typed);
+  assert.deepEqual([easyNumber(""), easyNumber("1919"), fullNumber("1919")], ["", "1919", "1919"]);
+  assert.equal(sirChat("Hello sir,\nName: A & B"), "https://wa.me/94701891414?text=Hello%20sir%2C%0AName%3A%20A%20%26%20B");
+  assert.equal(tools("").sirChat("Hello"), "", "no number, no link");
+});
+
+test("places: shown tidy", () => {
+  for (const [typed, shown] of [["gampaha,ganemulla", "Gampaha, Ganemulla"], ["12/a main street ,  galle,", "12/A Main Street, Galle"], ["Galle", "Galle"], ["IDM Kandy", "IDM Kandy"], ["ගම්පහ,ganemulla", "ගම්පහ, Ganemulla"], ["none", "none"], ["", ""], [undefined, ""]]) assert.equal(Language.place(typed), shown);
+});

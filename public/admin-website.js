@@ -114,7 +114,7 @@
     const form = $("#about-form"), map = input("map", "Google Maps link. In Google Maps press Share, then Copy link.", { type: "url", placeholder: "https://maps.app.goo.gl/...", maxLength: 300 });
     map.className = "wide";
     $("#about-title").replaceChildren(Shell.face(g), `Grade ${g}`);
-    form.replaceChildren(group("Lessons", area("lessons", "One lesson on each line", { maxLength: 6000 })), ...(inHall(hall(g)) ? [group(`Map of ${hall(g).hall}`, map)] : [make("p", "This grade has no physical class, so it needs no map.", "soft")]));
+    form.replaceChildren(group("Lessons", area("lessons", "One lesson on each line", { maxLength: 6000 })), ...(inHall(hall(g)) ? [group(`Map of ${Language.place(hall(g).hall)}`, map)] : [make("p", "This grade has no physical class, so it needs no map.", "soft")]));
     const show = (v) => { form.elements.lessons.value = v?.lessons.join("\n") ?? ""; if (form.elements.map) form.elements.map.value = v?.map ?? ""; };
     partSaver(form, "about", () => ({ grade: g, lessons: listed(form.elements.lessons.value), map: form.elements.map?.value ?? "" }), () => { tell(`Saved Grade ${g}`); open("#/website/grades"); });
     show(web.about[g]);
