@@ -123,6 +123,16 @@ nav [aria-current] { color: var(--blue); font-weight: 500; }
 .all-top .lead { margin-bottom: 0; color: var(--ink); }
 #enrol-fee { margin-top: 8px; font-weight: 500; }
 .crumbs a { display: inline-block; padding: 8px 0; }
+/* Where the page is: Home, Classes, Physical Classes. On one line. A long page name is cut. */
+.path { display: block; width: fit-content; max-width: 100%; margin-bottom: 24px; padding: 0 18px; border-radius: 22px; background: #fff; box-shadow: 0 4px 16px rgba(46, 36, 110, 0.1); font-size: 15px; line-height: 1.4; }
+.path ol { display: flex; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.path li { flex: none; display: flex; align-items: center; min-height: 40px; }
+.path li:last-child { flex: 0 1 auto; min-width: 0; }
+.path li + li::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 12px 0 9px; border: solid #A99BF0; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.path a { gap: 7px; min-height: 40px; color: var(--blue); }
+.path a:is(:hover, :focus-visible) { text-decoration: underline; }
+.path svg { flex: none; }
+.path [aria-current] { overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 700; }
 .own { margin-top: 8px; }
 .cards.all { margin: -92px 0 96px; }
 
@@ -768,7 +778,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .papers:not(.student) .papers-top .head { margin-top: 20px; }
 .all-top .tool .face { position: absolute; right: 24px; bottom: -28px; width: 190px; }
 .student .papers-top { padding: 28px 0 0; background: none; }
-.student .papers-top :is(.crumbs, .intro, .tool) { display: none; }
+.student .papers-top :is(.path, .intro, .tool) { display: none; }
 .student .papers-top h1 { font-size: clamp(30px, 4vw, 44px); }
 .papers-page { container: papers / inline-size; padding-bottom: 64px; }
 .papers:not(.student) .papers-page { margin-top: -92px; }
@@ -851,7 +861,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 @media print {
   @page { size: A4; margin: 12mm 14mm; }
   body, .plain { background: none; font-size: 13px; line-height: 1.4; }
-  header, .side, .me, dialog, .foot, .base, .crumbs, .screen { display: none !important; }
+  header, .side, .me, dialog, .foot, .base, .crumbs, .path, .screen { display: none !important; }
   .test, .admin, .student main { max-width: none; margin: 0; padding: 0; }
   /* The size of a bank card, nine on a page */
   #cards { display: flex; flex-wrap: wrap; gap: 4mm; margin: 0; }
@@ -979,6 +989,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
   .tiles .face { width: 64px; }
   .tiles b { font-size: 16px; }
   .all-top { padding-top: 24px; }
+  .path { padding: 0 16px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

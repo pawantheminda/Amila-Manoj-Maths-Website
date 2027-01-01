@@ -150,7 +150,7 @@ const WORDS = {
 
   // All classes
   "English medium maths classes for Grades 6 to 11 with Amila Manoj sir. Class times, places and monthly prices.": "Amila Manoj සර්ගේ 6 සිට 11 ශ්‍රේණි දක්වා ඉංග්‍රීසි මාධ්‍ය ගණිත පන්ති. පන්ති වේලාවන්, ස්ථාන සහ මාසික ගාස්තු.",
-  "Where you are": "ඔබ ඉන්න තැන",
+  "Breadcrumb": "ඔබ ඉන්න තැන",
   "All classes": "හැම පන්තියම",
   "All Classes": "හැම පන්තියම",
   "{n} classes": "පන්ති {n}",

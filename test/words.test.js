@@ -309,6 +309,18 @@ test("student pages: an empty list has its card, and only these pages have the s
   for (const f of ["index.html", "courses.html", "privacy.html"]) assert.ok(!read(f).includes("student.js"), f);
 });
 
+test("breadcrumb: the same one on the public pages, with the real path, and every part but the last is a link", () => {
+  const own = (html) => /<nav class="path" aria-label="Breadcrumb"><ol>([\s\S]*?)<\/ol><\/nav>/.exec(html)?.[1], home = "Home index.html", classes = (name) => `${name} courses.html`;
+  const paths = { "courses.html": [home, "All classes"], "physical.html": [home, classes("Classes"), "Physical Classes"], "online.html": [home, classes("Classes"), "Online Classes"], "grade.html": [home, classes("Grades"), "Grade {n} maths"], "papers.html": [home, "Past papers"], "results.html": [home, "Results"], "students.html": [home, "Our Students"], "why.html": [home, "Why Us"], "contact.html": [home, "Contact"] };
+  for (const f of PAGES) {
+    const inside = own(read(f));
+    if (!paths[f]) { assert.equal(inside, undefined, f); continue; }
+    const parts = [...inside.replace(/<svg aria-hidden="true"[\s\S]*?<\/svg>/g, "").matchAll(/<li>(?:<a href="([^"]+)">([^<]+)<\/a>|<span aria-current="page">([^<]+)<\/span>)<\/li>/g)].map((m) => m[3] || `${m[2]} ${m[1]}`);
+    assert.deepEqual(parts, paths[f], f);
+    assert.match(read(f), /<section class="all-top[^>]*>\s*<div class="wrap">\s*<nav class="path"/, `${f}: above the heading`);
+  }
+});
+
 test("past papers page: the top, the filters and the cards are as on All Classes, for visitors and students", () => {
   const html = read("papers.html"), code = read("papers.js"), css = read("style.css");
   assert.match(html, /<section class="all-top papers-top">[\s\S]*<h1>Past papers<\/h1><p class="pill" id="count" role="status"><\/p>[\s\S]*<p class="lead intro">Papers and marking schemes to download\.<\/p>/);
@@ -316,7 +328,7 @@ test("past papers page: the top, the filters and the cards are as on All Classes
   for (const id of ["filters", "year", "lesson", "clear", "locked"]) assert.match(html, new RegExp(`id="${id}"[^>]* hidden>`), `${id} waits until it is needed`);
   assert.match(code, /\$\("#locked"\)\.hidden = !value\.locked/);
   assert.match(code, /\[0, 6, 7, 8, 9, 10, 11\]\.map\(pick\)/);
-  assert.match(css, /\.student \.papers-top :is\(\.crumbs, \.intro, \.tool\) \{ display: none; \}/);
+  assert.match(css, /\.student \.papers-top :is\(\.path, \.intro, \.tool\) \{ display: none; \}/);
 });
 
 test("tutes: no page, script or screen says anything about them", () => {
