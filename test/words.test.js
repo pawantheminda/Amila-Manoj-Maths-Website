@@ -274,7 +274,9 @@ test("menu: every page has the same one, in the right order, and each link has a
 test("pictures: one file has a maths tool for every grade, and every page that shows one loads it", async () => {
   const tools = vm.runInNewContext(`${read("tools.js")}\n;Tools`), names = [6, 7, 8, 9, 10, 11, "pi", "cube"];
   assert.equal(new Set(names.map(tools.inside)).size, names.length, "each one is a different drawing");
-  for (const n of names) assert.equal(tools.svg(n).match(/class="eye"/g).length, 2, `${n} has two eyes`);
+  for (const n of names) assert.doesNotMatch(tools.svg(n) + tools.inside(n), /class="eye"/, `${n} has no face`);
+  for (const n of names.slice(0, 6)) { const top = tools.smiling(n); assert.equal(top.match(/class="eye"/g).length, 2, `${n} has two eyes at the top of the home page`); assert.ok(top.startsWith(tools.inside(n).slice(0, -4)), `${n} is the same drawing with a face`); }
+  assert.equal(read("index.html").match(/<svg class="friends"[\s\S]*?<\/svg>/)[0].match(/data-tool="\d+"/g).length, 6);
   assert.equal(new Set([6, 7, 8, 9, 10, 11].map(tools.colour)).size, 6, "each grade keeps its own colour");
   assert.equal(tools.svg(0), tools.svg("pi"), "the pi sign when there is no grade");
   for (const [f, html] of [...PAGES.map((x) => [x, read(x)]), ["admin.html", fs.readFileSync(new URL("../admin.html", import.meta.url), "utf8")]]) {
