@@ -40,7 +40,8 @@ p { margin: 0; }
 /* Menu */
 header { background: #fff; box-shadow: 0 2px 14px rgba(23, 32, 63, 0.07); position: sticky; top: 0; z-index: 5; }
 .bar { max-width: 1360px; min-height: 76px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 18px; }
-.logo { font-size: 22px; line-height: 1.15; font-weight: 700; text-decoration: none; }
+.logo { display: flex; align-items: center; gap: 10px; font-size: 22px; line-height: 1.15; font-weight: 700; text-decoration: none; }
+.logo img { flex: none; width: 52px; height: 52px; }
 .logo small { display: block; font-size: 15px; font-weight: 500; color: var(--ink); }
 nav { display: flex; align-items: center; gap: 0 30px; font-weight: 500; }
 nav a, nav button { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); text-decoration: none; background: none; border: 0; padding: 0; }
@@ -474,6 +475,7 @@ a.open { display: inline-flex; align-items: center; min-height: 44px; }
 /* The menu of the student pages and the admin page */
 .side { position: fixed; z-index: 5; inset: 0 auto 0 0; width: 236px; display: flex; flex-direction: column; gap: 22px; padding: 24px 16px; overflow-y: auto; background: #fff; box-shadow: 2px 0 14px rgba(23, 32, 63, 0.07); }
 .side .logo { padding: 0 14px; color: var(--blue); }
+.side .logo img { width: 46px; height: 46px; }
 .side nav { display: grid; gap: 4px; padding: 0; }
 .side nav a { min-height: 48px; gap: 14px; padding: 0 14px; border-radius: 12px; line-height: 1.25; }
 .side nav a:hover { background: #F6F5FD; }
@@ -600,7 +602,7 @@ html:has(> .student) { overflow-y: scroll; }
   .student .foot { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .student header { margin: 0; background: #fff; box-shadow: 0 2px 14px rgba(23, 32, 63, 0.07); }
   .student .bar { flex-wrap: nowrap; justify-content: space-between; min-height: 60px; padding-bottom: 0; }
-  .student header .logo { display: block; }
+  .student header .logo { display: flex; }
   .student .lang { order: 2; width: auto; }
   .head { min-height: 0; }
   .bell { position: relative; order: 2; flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #F1EFFF; color: var(--blue); }
@@ -799,7 +801,9 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px; padding: 20px 24px; text-align: center; }
 .foot p { flex: 1 0 100%; }
 .foot b { font-weight: 700; }
-.foot p span { color: var(--soft); margin-left: 6px; }
+.foot .foot-logo { gap: 10px; color: var(--ink); line-height: 1.3; text-align: left; text-decoration: none; }
+.foot-logo img { flex: none; width: 44px; height: 44px; }
+.foot-logo small { display: block; font-size: 14px; color: var(--soft); }
 /* The bottom of the student pages (student.js makes it): one line, at the bottom of the window when the page is short */
 @media screen {
   body:has(> .slim) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
@@ -807,10 +811,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
 }
 .slim { display: block; padding: 0 0 12px; text-align: left; }
 .foot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 32px; padding-top: 12px; border-top: 1px solid #C9C2FF; }
-.slim p { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 12px; line-height: 1.3; }
-.slim img { grid-row: span 2; width: 40px; height: 40px; }
-.slim p b { align-self: end; font-weight: 700; }
-.slim p span { align-self: start; margin: 0; font-size: 14px; }
+.slim p { flex: none; }
 .foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 28px; }
 .slim a { color: var(--ink); font-weight: 500; text-decoration: none; }
 .slim a:focus-visible { color: var(--blue); text-decoration: underline; }
@@ -864,6 +865,7 @@ ul.thumbs { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin:
   .bar { flex-wrap: wrap; gap: 0 8px; padding-left: 16px; padding-right: 16px; }
   .logo { font-size: 17px; flex: 1 1 0; min-width: 0; }
   .logo small { font-size: 14px; }
+  .logo img { width: 42px; height: 42px; }
   .tiles { gap: 10px; }
   .tiles .face { width: 64px; }
   .tiles b { font-size: 16px; }

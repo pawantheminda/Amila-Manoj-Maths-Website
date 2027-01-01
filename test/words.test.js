@@ -200,8 +200,8 @@ test("phone app: the name, colours and icons are right, and every page has them"
   const size = (f) => { const b = fs.readFileSync(new URL(f, PUBLIC)); return `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`; };
   for (const i of app.icons) assert.equal(size(i.src), i.sizes, i.src);
   assert.ok(app.icons.some((i) => i.purpose === "maskable"));
-  assert.equal(size("images/icon-180.png"), "180x180");
-  for (const f of PAGES.filter((x) => x !== "offline.html")) for (const part of ['<link rel="manifest" href="app.webmanifest">', '<link rel="apple-touch-icon" href="images/icon-180.png">', `<meta name="theme-color" content="${app.theme_color}">`, '<script src="app.js"></script>']) assert.ok(read(f).includes(part), `${f}: ${part}`);
+  assert.equal(size("images/logo-180.png"), "180x180");
+  for (const f of PAGES.filter((x) => x !== "offline.html")) for (const part of ['<link rel="manifest" href="app.webmanifest">', '<link rel="apple-touch-icon" href="images/logo-180.png">', `<meta name="theme-color" content="${app.theme_color}">`, '<script src="app.js"></script>']) assert.ok(read(f).includes(part), `${f}: ${part}`);
 });
 
 test("phone app: only the no-internet page is kept, and a new version is noticed", async () => {
@@ -255,7 +255,7 @@ test("menu: every page has the same one, in the right order, and each link has a
     assert.match(html, / \| Enjoy with Mathematics<\/title>|<title>Enjoy with Mathematics \| /, f);
     if (["offline.html", "checkin.html", "problem.html"].includes(f)) continue;
     assert.equal(plain(menu), home, f);
-    assert.match(html, /<a class="logo" href="index\.html">Enjoy with Mathematics <small>Amila Manoj<\/small><\/a>/, f);
+    assert.match(html, /<a class="logo" href="index\.html" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="images\/logo\.svg" alt="" width="52" height="52"><span>Enjoy with Mathematics <small>Amila Manoj<\/small><\/span><\/a>/, f);
   }
   const hrefs = [...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   for (const p of [...hrefs, "courses.html", "tutes.html", "papers.html"]) {
@@ -284,9 +284,8 @@ test("pictures: one file has a maths tool for every grade, and every page that s
     if (shell > 0 || (html.includes("data-tool") && f !== "offline.html")) assert.ok(at > 0 && (shell < 0 || at < shell), `${f} loads tools.js first`);
     for (const [, n] of html.matchAll(/data-tool="(\w+)"/g)) assert.ok(names.map(String).includes(n), `${f}: ${n}`);
   }
-  // A phone keeps these by themselves, so they hold a copy
+  // A phone keeps this page by itself, so it holds a copy
   assert.ok(read("offline.html").includes(tools.inside("pi")), "offline.html has the same pi sign");
-  assert.ok(read("images/icon.svg").includes(/<path d="[^"]*"/.exec(tools.inside("pi"))[0]), "icon.svg has the same pi sign");
 });
 
 test("student pages: an empty list has its card, and the bottom line has no Tutes link", () => {
@@ -294,13 +293,13 @@ test("student pages: an empty list has its card, and the bottom line has no Tute
   for (const [f, title] of [["homework.js", "No homework yet"], ["quiz.js", "No quizzes yet"], ["marks.js", "No marks yet"], ["questions.js", "No questions yet"], ["papers.js", "No past papers yet"]]) assert.ok(read(f).includes(`Student.empty(me, t("${title}")`), f);
   assert.match(student, /querySelector\('\[href="tutes\.html"\]'\)\?\.remove\(\)/);
   // Every page with the student menu has a bottom line for student.js to change, and no other page loads it
-  for (const f of PAGES.filter((x) => read(x).includes('src="student.js"'))) assert.match(read(f), /<footer class="foot"><p><b>Enjoy with Mathematics<\/b> <span>Amila Manoj<\/span><\/p>/, f);
+  for (const f of PAGES.filter((x) => read(x).includes('src="student.js"'))) assert.match(read(f), /<footer class="foot"><p><a class="foot-logo" href="index\.html"[^>]*><img src="images\/logo\.svg" alt=""[^>]*><span><b>Enjoy with Mathematics<\/b> <small>Amila Manoj<\/small><\/span><\/a><\/p>/, f);
   for (const f of ["index.html", "courses.html", "tutes.html", "privacy.html"]) assert.ok(!read(f).includes("student.js"), f);
 });
 
 test("pictures: nothing is left of the old grade shapes", () => {
   const files = fs.readdirSync(PUBLIC).filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [f, read(f)]);
-  for (const [f, text] of [...files, ["icon.svg", read("images/icon.svg")]]) assert.doesNotMatch(text, /<polygon|(hexa|hepta|octa|nona|deca)gon|own shape|which shape|හැඩ|ෂඩාස්/i, f);
+  for (const [f, text] of files) assert.doesNotMatch(text, /<polygon|(hexa|hepta|octa|nona|deca)gon|own shape|which shape|හැඩ|ෂඩාස්/i, f);
 });
 test("fonts: Kalam is only for the line under the main heading of the public pages, Archivo is for the rest, and all come from our own server", () => {
   const folder = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, folder), "utf8"), css = read("style.css");

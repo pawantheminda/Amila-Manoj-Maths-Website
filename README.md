@@ -30,7 +30,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/my-classes.html`, `public/my-classes.js` | The Classes page: each class with its countdown, fee, recordings, tutes and latest announcement, and adding a class. Old links such as `classes.html#grade-8` come here |
 | `public/class-tools.js` | What these two pages share: the countdown, the Zoom button and the fee |
 | `public/student.js`, `public/shell.js` | The menu of the student pages with the profile button at the top right, and the icons, question boxes and ⋯ menus they share with sir's page |
-| `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` and `public/images/icon*` hold copies of the pi sign |
+| `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` holds a copy of the pi sign |
 | `public/profile.html`, `public/profile.js` | A student's profile: photo, QR card, name, number and password, and this month's progress |
 | `public/my-photo.js` | Choosing or taking a profile photo, and moving and zooming it |
 | `public/marks-graph.js` | The progress graph on the Marks page |
@@ -41,7 +41,8 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/words.js` | All the text of the public and student pages, in English and Sinhala. The site shows only English now |
 | `public/language.js` | Finds the text, dates and times in the chosen language, for the pages and the server |
 | `public/app.js` | The language button (off now), new versions, and the "Add to phone" tip |
-| `public/app.webmanifest`, `public/images/icon-*.png` | Name, colours and icons on a phone |
+| `public/images/logo.svg` | The logo, in the menus and at the bottom of the pages |
+| `public/app.webmanifest`, `public/images/logo-*.png` | Name, colours and icons on a phone. `logo-192.png` is also the icon of the browser tab. They are pictures of `logo.svg` on white |
 | `public/sw.js`, `public/offline.html` | The page shown when there is no internet |
 | `HOSTING.md` | How to put the site online, update it and go back |
 | `hosting.js` | Checks the settings before the site starts online, finds the visitor's address, and stops the site cleanly |

@@ -9,12 +9,9 @@ const Student = (() => {
   const foot = () => {
     const foot = document.querySelector(".foot");
     if (!foot || foot.classList.contains("slim")) return;
-    const wrap = make("div", "", "wrap"), row = make("div", "", "foot-row"), links = make("div", "", "foot-links"), logo = make("img"), name = foot.querySelector("p");
-    logo.src = "images/icon.svg";
-    logo.alt = "";
-    name.prepend(logo);
+    const wrap = make("div", "", "wrap"), row = make("div", "", "foot-row"), links = make("div", "", "foot-links"), name = foot.querySelector("p");
     foot.querySelector('[href="tutes.html"]')?.remove();
-    links.append(...foot.querySelectorAll("a"));
+    links.append(...foot.querySelectorAll(":scope > a"));
     row.append(name, links);
     wrap.append(row);
     foot.replaceChildren(wrap);
