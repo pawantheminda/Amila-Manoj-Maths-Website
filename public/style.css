@@ -158,8 +158,8 @@ nav [aria-current] { color: var(--blue); font-weight: 600; }
 .tiles a:hover { outline: 3px solid var(--c); }
 .tiles b { font-size: 18px; font-weight: 600; }
 .tiles .face { width: 88px; }
-/* No faces on the grade cards of the home page. In tools.js only the face of a tool is drawn with a scale */
-.tiles .face g[transform*="scale"] { display: none; }
+/* No faces on the grade cards of the home page and All Classes. In tools.js only the face of a tool is drawn with a scale */
+.tiles .face g[transform*="scale"], .banner > .tool .face g[transform*="scale"] { display: none; }
 .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
 .previews article { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; border-radius: 20px; background: #fff; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); overflow-wrap: anywhere; }
 .previews h2 { font-size: 24px; }
