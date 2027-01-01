@@ -355,12 +355,12 @@ test("pictures: nothing is left of the old grade shapes", () => {
   const files = fs.readdirSync(PUBLIC).filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [f, read(f)]);
   for (const [f, text] of files) assert.doesNotMatch(text, /<polygon|(hexa|hepta|octa|nona|deca)gon|own shape|which shape|හැඩ|ෂඩාස්/i, f);
 });
-test("fonts: Kalam is only for the line under the main heading of the public pages, Archivo is for the rest, and all come from our own server", () => {
+test("fonts: Kalam is only for the line under the main heading of the public pages and sir's message on Why Us, Archivo is for the rest, and all come from our own server", () => {
   const folder = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, folder), "utf8"), css = read("style.css");
   const pages = fs.readdirSync(folder).filter((f) => f.endsWith(".html"));
   assert.deepEqual(pages.filter((f) => /class="[^"]*\bintro\b/.test(read(f))).sort(), ["contact", "courses", "grade", "index", "online", "papers", "physical", "privacy", "results", "students", "why"].map((f) => `${f}.html`));
   for (const f of pages) assert.ok((read(f).match(/class="[^"]*\bintro\b/g) || []).length <= 1, f);
-  for (const rule of css.match(/^[^@\n]*\{[^}]*Kalam[^}]*\}/gm)) assert.match(rule, /^\.intro:lang\(en\) /);
+  for (const rule of css.match(/^[^@\n]*\{[^}]*Kalam[^}]*\}/gm)) assert.match(rule, /^\.(intro|sir-words):lang\(en\) /);
   for (const f of fs.readdirSync(folder).filter((x) => /\.(html|js|css)$/.test(x))) assert.doesNotMatch(read(f), /lexend/i, f);
   assert.match(css, /^body \{[^}]*font: 17px\/1\.6 Archivo, "Noto Sans Sinhala", sans-serif/m);
   assert.match(read("qr-tools.js"), /Archivo, "Noto Sans Sinhala"/);
@@ -403,4 +403,12 @@ test("home page: the grades are only in Find your class, and a new visitor finds
   assert.match(home, /<span id="contact"><\/span>\s*<footer class="base">/);
   assert.match(home, /<a class="wa" data-join="" href="contact\.html"/);
   assert.match(read("account.html"), /<form id="login"(?:(?!<\/form>)[\s\S])*<a class="line" href="#create">Create an account<\/a>/);
+});
+
+test("Why Us: the reasons a new site starts with have a title, a line and both languages, and WhatsApp works outside the home page", () => {
+  const { reasons } = vm.runInNewContext(`${read("details.js")};DETAILS`), site = read("site.js");
+  assert.equal(reasons.length, 6);
+  for (const r of reasons) { const [title, line] = r.split(": "); assert.ok(Language.find(title) && Language.find(line), r); }
+  assert.match(read("why.html"), /<h2>Ready to start\?<\/h2>[\s\S]*href="courses\.html">See all classes<[\s\S]*data-join href="contact\.html"[\s\S]*Ask on WhatsApp/);
+  assert.ok(site.indexOf('all("[data-join]")') < site.indexOf('if ($(".friends"))'));
 });

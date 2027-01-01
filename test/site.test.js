@@ -1956,7 +1956,7 @@ const webSite = async (name) => {
   const shown = async () => JSON.parse(vm.runInNewContext(`${(await s.send("/details.js")).text};JSON.stringify(DETAILS)`));
   return { s, sir, web, shown, admin: async () => (await s.send("/api/admin/website", null, sir)).value };
 };
-const WHY = { degree: "BSc", university: "Test University", startYear: "2010", students: "1,500+", reasons: ["Small classes", " ", "Weekly quiz"], quote: "", quoteName: "" };
+const WHY = { degree: "BSc", university: "Test University", message: "Hello", startYear: "2010", students: "1,500+", reasons: ["Small classes", " ", "Weekly quiz"], quote: "", quoteName: "" };
 const SUM = { year: "2025", exam: "O/L", sat: "40", a: "20", b: "10", c: "5", note: "" };
 test("website pages: what sir types shows, and wrong details are refused", async () => {
   const { s, sir, web, shown, admin } = await webSite("web-text");

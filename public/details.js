@@ -19,7 +19,16 @@ const DETAILS = {
   degree: "",
   university: "",
   startYear: "",        // the year teaching started
-  reasons: [],
+  message: "",          // a short message from sir
+  // Why learn with us: a short title, then : and one line about it
+  reasons: [
+    "Live Zoom classes: Join from home with one button.",
+    "Physical classes: Learn face to face.",
+    "Recordings: Watch a lesson again.",
+    "Quizzes and marks: See progress after every quiz.",
+    "Homework checked: Send a photo and get it marked.",
+    "Ask questions: Ask when a step is not clear."
+  ],
   quote: "",            // what a student said
   quoteName: "",
 

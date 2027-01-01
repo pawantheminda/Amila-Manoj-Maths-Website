@@ -342,6 +342,8 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     }
     const own = sirPhoto.get();
     if (own) d.photo = `/api/photo?name=${own.name}`;
+    // Sample values for Why Us, from samples.js: only on this computer, and only for what sir has not filled in
+    if (d.samples) d.samples = samplesShown ? Object.fromEntries(Object.entries(d.samples).filter(([name]) => !d[name])) : undefined;
     return d;
   };
   const cents = (price) => {
@@ -471,7 +473,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const quote = typed(input.quote, 400, "student's words"), quoteName = typed(input.quoteName, 80, "name under the words");
       if (quoteName && !quote) throw new Refuse(400, "Write what the student said, or leave the name empty.");
       return {
-        degree: typed(input.degree, 120, "degree"), university: typed(input.university, 120, "university"), students, quote, quoteName, reasons: textLines(input.reasons, 12, 200, "reasons"),
+        degree: typed(input.degree, 120, "degree"), university: typed(input.university, 120, "university"), message: typed(input.message ?? "", 300, "message"), students, quote, quoteName, reasons: textLines(input.reasons, 12, 200, "reasons"),
         startYear: wholeNumber(input.startYear, 1950, thisYear, `Write the year teaching started, from 1950 to ${thisYear}.`)
       };
     },
@@ -1742,7 +1744,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     // Website pages: everything sir can change on the public pages
     "GET /api/admin/website": (req, res) => {
       const d = details(), pick = (names, empty = "") => Object.fromEntries(names.map((n) => [n, d[n] ?? empty]));
-      send(res, 200, { ...pick(["degree", "university", "startYear", "students", "quote", "quoteName", "place", "placeMap", "photo"]), ...pick(["reasons", "results"], []), about: d.about ?? {}, ownPhoto: Boolean(sirPhoto.get()), albums: albums() });
+      send(res, 200, { ...pick(["degree", "university", "message", "startYear", "students", "quote", "quoteName", "place", "placeMap", "photo"]), ...pick(["reasons", "results"], []), about: d.about ?? {}, ownPhoto: Boolean(sirPhoto.get()), albums: albums() });
     },
     "POST /api/admin/website": async (req, res) => {
       sameSite(req);
@@ -2509,7 +2511,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       send(res, status, { error: said });
     }
   }).on("close", () => db.close());
-  server.albumTools = { db, photoFrom }; // for samples.js
+  server.sampleTools = { db, photoFrom, details }; // for samples.js
   return server;
 }
 

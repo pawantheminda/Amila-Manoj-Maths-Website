@@ -59,15 +59,15 @@
     box.className = "plate chooser";
     box.replaceChildren(make("h2", "Your photo"), ...(web.photo ? [img] : []), pick, ...(web.ownPhoto ? [sure("Remove the photo", "Remove your photo from the website?", "Yes, remove it", "/api/admin/web-photo-remove", { id: null }, again, { words: "Removed" })] : []));
   };
-  const WHY = ["degree", "university", "startYear", "students", "quote", "quoteName"];
+  const WHY = ["degree", "university", "message", "startYear", "students", "quote", "quoteName"];
   openers["website/why"] = async (args, still) => {
     const form = $("#why-form"), web = await load();
     if (!still()) return;
     if (!web) return form.replaceChildren(make("p", late));
     drawSir(web);
     form.replaceChildren(
-      group("About you", input("degree", "Degree", { maxLength: 120 }), input("university", "University", { maxLength: 120 }), input("startYear", "Year you started teaching", { inputMode: "numeric", maxLength: 4 }), input("students", "Number of students taught", { maxLength: 12 })),
-      group("Reasons to join", area("reasons", "One reason on each line", { maxLength: 2500 })),
+      group("About you", input("degree", "Degree", { maxLength: 120 }), input("university", "University", { maxLength: 120 }), input("startYear", "Year you started teaching", { inputMode: "numeric", maxLength: 4 }), input("students", "Number of students taught", { maxLength: 12 }), area("message", "A short message from you", { maxLength: 300 })),
+      group("Why learn with us", area("reasons", "One reason on each line: a short title, then : and one line about it", { maxLength: 2500, rows: 8 })),
       group("What a student said (optional)", area("quote", "Their words", { maxLength: 400 }), input("quoteName", "Who said it, if they agree", { maxLength: 80 }))
     );
     const show = (v) => { fill(form, v); form.elements.reasons.value = v.reasons.join("\n"); };

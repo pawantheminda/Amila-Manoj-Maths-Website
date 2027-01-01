@@ -19,6 +19,7 @@ const Shell = (() => {
     qr: "M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H16 M20 14 V16 M14 18 V20 M18 20 H20 M17 17 H17.01",
     leave: "M14 4 H5 V20 H14 M10 12 H21 M17 8 L21 12 L17 16",
     camera: "M3 8 H7 L9 5 H15 L17 8 H21 V19 H3 Z M12 16.500 A3.250 3.250 0 1 0 12 10 A3.250 3.250 0 0 0 12 16.500 Z",
+    video: "M3 6 H15 V18 H3 Z M15 10.500 L21 7 V17 L15 13.500",
     play: "M3 5 H21 V19 H3 Z M10 9 L15 12 L10 15 Z",
     bell: "M6 17 V11 A6 6 0 0 1 18 11 V17 M4 17 H20 M10 20.500 H14 M12 5 V3",
     close: "M6 6 L18 18 M18 6 L6 18",
@@ -30,6 +31,7 @@ const Shell = (() => {
     eye: "M2 12 C6 4.500 18 4.500 22 12 C18 19.500 6 19.500 2 12 Z M12 15 A3 3 0 1 0 12 9 A3 3 0 0 0 12 15 Z",
     eyeOff: "M2 12 C6 4.500 18 4.500 22 12 C18 19.500 6 19.500 2 12 Z M12 15 A3 3 0 1 0 12 9 A3 3 0 0 0 12 15 Z M4 20 L20 4",
     clock: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M12 7 V12 L15.500 14",
+    tick: "M5 12.500 L10 17.500 L19 7",
     more: "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01"
   };
   const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };

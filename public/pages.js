@@ -113,18 +113,31 @@
 
   const sirPhoto = () => { const img = make("img", "", "sir-photo"); img.src = D.photo; img.alt = t("Amila Manoj sir"); return img; };
   const sirFacts = () => [D.degree, D.university, D.startYear && t("Teaching since {year}", { year: D.startYear }), D.students && t("{n} students taught", { n: D.students })].filter(Boolean);
+  // The simple picture of a reason comes from its title, so it stays right when sir changes the order or the words
+  const REASON_ICONS = [[/zoom|online|live/i, "video"], [/physical|face to face|hall/i, "students"], [/record|video|watch/i, "play"], [/quiz|mark(?!ed)|progress|result/i, "marks"], [/homework/i, "homework"], [/question|ask/i, "questions"], [/paper/i, "papers"], [/report/i, "report"], [/time|day|week/i, "clock"]];
+  // Sample values are only there on this computer, for the parts sir has not filled in (see samples.js)
   const why = () => {
-    const facts = sirFacts();
-    if (D.photo || facts.length) {
-      const words = make("div"), dl = make("dl");
-      lines(dl, [[t("Degree"), D.degree], [t("University"), D.university], [t("Teaching since"), D.startYear], [t("Students taught"), D.students]]);
-      words.append(make("h2", t("Amila Manoj sir")), dl);
-      $("#sir").append(...(D.photo ? [sirPhoto()] : []), words);
-      $("#sir").hidden = false;
+    const given = (key) => (D[key] ? [D[key]] : D.samples?.[key] ? [D.samples[key], sampleTag()] : null);
+    const line = (key, cls) => { const value = given(key); if (!value) return []; const p = make("p", "", cls); p.append(make("span", value[0]), ...value.slice(1)); return [p]; };
+    const words = make("div", "", "sir-about"), frame = make("div", "", "sir-frame");
+    words.append(make("h2", "Amila Manoj"), make("p", t("Maths teacher"), "sir-job"), ...line("degree", "sir-fact"), ...line("university", "sir-fact"), ...line("message", "sir-words"));
+    if (D.photo) frame.append(sirPhoto());
+    else if (D.samples?.photo) { const person = make("div", "", "sir-photo outline"); person.append(Shell.icon("profile")); frame.append(person, sampleTag()); }
+    $("#sir").append(...(frame.children.length ? [frame] : []), words);
+    const number = (name, value, i) => { const card = make("div", "", "number"); card.style.setProperty("--c", colour([7, 8, 11][i])); card.append(make("p", name), make("b", value[0]), ...value.slice(1)); return card; };
+    $("#numbers").append(...[[t("Teaching since"), given("startYear")], [t("Students taught"), given("students")], [t("Grades"), [t("{from} to {to}", { from: Math.min(...GRADES), to: Math.max(...GRADES) })]]].flatMap(([name, value], i) => (value ? [number(name, value, i)] : [])));
+    if (D.reasons?.length) {
+      $("#reasons").append(...D.reasons.map((r, i) => {
+        // "Title: one line". A reason without : is only a title.
+        const at = r.indexOf(": "), title = at > 0 ? r.slice(0, at) : r, li = make("li"), picture = make("span", "", "fact-icon");
+        li.style.setProperty("--c", colour(GRADES[i % GRADES.length]));
+        picture.append(Shell.icon(REASON_ICONS.find(([words]) => words.test(title))?.[1] || "tick"));
+        li.append(picture, make("h3", t(title)), ...(at > 0 ? [make("p", t(r.slice(at + 2).trim()))] : []));
+        return li;
+      }));
+      $("#reasons-part").hidden = false;
     }
-    if (D.reasons?.length) { $("#reasons").append(...D.reasons.map((r) => make("li", r))); $("#reasons-part").hidden = false; }
     if (D.quote) { $("#quote p").textContent = D.quote; $("#quote footer").textContent = D.quoteName; $("#quote").hidden = false; }
-    if (![...$("#why").children].some((el) => !el.hidden)) soon($("#why"), t("This page will be ready soon"));
   };
 
   // The page of one grade. A kind of class shows only when sir has saved something for it.

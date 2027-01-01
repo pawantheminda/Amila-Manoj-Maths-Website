@@ -1,6 +1,6 @@
 /* Weights: 900 main headings and card titles, 700 smaller headings and buttons, 600 the menu at the top, 500 other menus and labels, 400 normal text */
 @font-face { font-family: Archivo; src: url(fonts/archivo.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
-/* Only for .intro, the short line under the main heading of a public page */
+/* For .intro, the short line under the main heading of a public page, and sir's message on Why Us */
 @font-face { font-family: Kalam; src: url(fonts/kalam.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 /* Only for Sinhala letters, so an English page does not download it */
 @font-face { font-family: "Noto Sans Sinhala"; src: url(fonts/noto-sans-sinhala.woff2) format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0964-0965, U+0D81-0DF4, U+1CF2, U+200C-200D, U+25CC, U+111E1-111F4; }
@@ -255,12 +255,53 @@ dd .map { display: flex; width: fit-content; }
   .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .photos .tag.sample { top: 8px; left: 8px; padding: 0 9px; font-size: 13px; }
 }
-.sir-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: center; gap: 24px 48px; }
-.sir-card h2 { font-size: clamp(28px, 3vw, 38px); }
-.sir-card dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); font-size: clamp(16px, 1.6vw, 19px); }
-.reasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 40px; }
-.why-page .reasons li { flex-wrap: nowrap; gap: 12px; overflow-wrap: anywhere; }
-.reasons li::before { content: "✓"; color: #0B7A3E; font-weight: 700; }
+/* Why Us: the teacher, the numbers, the reasons and the card at the end. An empty part is not there, and the others take its space. */
+.sir-card { display: flex; align-items: center; gap: 32px 64px; padding: 44px 56px; border-radius: 20px; background: #fff; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); }
+.sir-about { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sir-about h2 { font-size: clamp(32px, 4vw, 50px); font-weight: 900; }
+.sir-about p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.sir-about .tag.sample, .number .tag.sample { position: static; }
+.sir-job { margin: 4px 0 16px; font-size: 21px; font-weight: 700; color: var(--purple); }
+.sir-job:last-child { margin-bottom: 0; }
+.sir-fact { margin-top: 6px; font-size: 19px; color: var(--soft); }
+.sir-words { margin-top: 20px; font-size: 20px; line-height: 1.5; }
+.sir-words:lang(en) { font-family: Kalam, Archivo, sans-serif; font-size: 24px; }
+.sir-words .tag { font-family: Archivo, sans-serif; }
+.sir-frame { position: relative; isolation: isolate; flex: none; width: clamp(240px, 27vw, 340px); margin: 14px 18px 18px 14px; }
+.sir-frame::before { content: ""; position: absolute; z-index: -1; inset: -14px -18px -18px -14px; border-radius: 46% 54% 42% 58% / 52% 44% 56% 48%; background: linear-gradient(135deg, #DCD3FF, #F0DEFF); transform: rotate(-4deg); }
+.outline { display: grid; place-items: center; background: #F8F6FF; color: #9A86E0; }
+.outline svg { width: 62%; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 24px; margin-top: 24px; }
+.number { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 26px 20px; border-radius: 20px; background: #fff; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); text-align: center; overflow-wrap: anywhere; }
+.number p { font-size: 18px; font-weight: 700; color: var(--soft); }
+.number b { font-size: clamp(40px, 4.4vw, 58px); line-height: 1.15; font-weight: 900; letter-spacing: -0.02em; color: var(--c); }
+#reasons-part { margin-top: 56px; }
+#reasons-part h2 { font-size: clamp(30px, 3.4vw, 42px); }
+.reasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 24px; margin: 24px 0 0; padding: 0; list-style: none; }
+.reasons li { min-width: 0; padding: 28px; border-radius: 20px; background: #fff; box-shadow: 0 8px 28px rgba(46, 36, 110, 0.09); overflow-wrap: anywhere; }
+.reasons h3 { margin-top: 16px; font-size: 22px; font-weight: 900; letter-spacing: 0; }
+.reasons p { margin-top: 6px; color: var(--soft); }
+.why-page > .panel { margin-top: 32px; }
+.ready { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 40px; margin: 40px 0 56px; padding: 40px 48px; border-radius: 20px; color: #fff; background: linear-gradient(100deg, #4B35C4, #8A45D0); }
+.ready h2 { font-size: clamp(30px, 3.6vw, 44px); }
+.ready-acts { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.ready-acts a { min-height: 54px; gap: 10px; padding: 4px 30px; border-color: #fff; border-radius: 28px; font-size: 18px; }
+.ready-acts a:focus-visible { outline-color: #fff; }
+.ready-acts .go { background: #fff; color: #4B35C4; }
+.ready-acts .go:hover { background: #F1EFFF; filter: none; }
+.ready-acts .line { background: none; color: #fff; }
+.ready-acts .line:hover { background: rgba(255, 255, 255, 0.15); }
+.ready-acts path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 760px) {
+  .sir-card { flex-direction: column; align-items: flex-start; padding: 28px 24px; }
+  .sir-frame { align-self: center; width: min(240px, 74vw); }
+  .sir-about { width: 100%; }
+  #reasons-part { margin-top: 40px; }
+  .reasons li { padding: 24px; }
+  .ready { padding: 32px 24px; }
+  .ready-acts { width: 100%; }
+  .ready-acts a { flex: 1 1 220px; }
+}
 blockquote { margin: 0; }
 blockquote p { font-size: 24px; line-height: 1.45; font-weight: 500; overflow-wrap: anywhere; }
 blockquote footer { margin-top: 8px; color: #6B3A48; }

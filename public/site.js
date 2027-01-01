@@ -167,6 +167,12 @@ const mapLink = (href) => {
     });
   }
 
+  // The WhatsApp buttons at the side of the home page and at the end of Why Us, once there is a number
+  for (const el of all("[data-join]")) {
+    if (sirNumber) Object.assign(el, { href: sirChat(t("Hello sir, I have a question about the maths classes.") + " "), target: "_blank", rel: "noopener" });
+    else el.hidden = true;
+  }
+
   // The rest is only on the home page
   if ($(".friends")) {
     // Top of the page
@@ -215,15 +221,6 @@ const mapLink = (href) => {
     });
     document.documentElement.addEventListener("pointerleave", rest);
     still.addEventListener("change", rest);
-
-    // The WhatsApp button at the side, once there is a number
-    if (sirNumber) {
-      for (const el of all("[data-join]")) {
-        el.href = sirChat(t("Hello sir, I have a question about the maths classes.") + " ");
-        el.target = "_blank";
-        el.rel = "noopener";
-      }
-    } else for (const el of all("[data-join]")) el.hidden = true;
 
 
     // Try one now. The classes are English medium, so the question and its answer stay in English.
