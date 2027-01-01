@@ -1,4 +1,4 @@
-// All the pictures of the site: a maths tool for each grade, and the pi sign and the cube. Change a drawing here and it changes on every page. They have no faces, except around the phone at the top of the home page.
+// All the pictures of the site: a maths tool for each grade, and the pi sign. Change a drawing here and it changes on every page. They have no faces, except around the phone at the top of the home page.
 // Each one is drawn in a box of 120 by 120. public/offline.html and public/images hold copies of the pi sign, because a phone keeps them by themselves.
 const Tools = (() => {
   const DRAWINGS = {
@@ -68,11 +68,7 @@ const Tools = (() => {
       <rect x="53" y="92" width="13" height="10" rx="3" fill="#fff" stroke-width="2.4"/>
       <rect x="70" y="92" width="13" height="10" rx="3" fill="#fff" stroke-width="2.4"/>` },
     pi: { colour: "#4338CA", art: `
-      <path d="M12 50Q14 16 40 16H108V50H92V80Q92 90 102 87L106 102Q70 114 70 82V50H54Q54 84 42 106L22 99Q34 76 34 50Q28 50 26 56Z" fill="#c9c2ff"/>` },
-    cube: { colour: "#4338CA", art: `
-      <path d="M12 38L36 12H108L84 38Z" fill="#fff3df"/>
-      <path d="M84 38L108 12V82L84 108Z" fill="#ffd3a6"/>
-      <rect x="12" y="38" width="72" height="70" fill="#ffe7b8"/>` }
+      <path d="M12 50Q14 16 40 16H108V50H92V80Q92 90 102 87L106 102Q70 114 70 82V50H54Q54 84 42 106L22 99Q34 76 34 50Q28 50 26 56Z" fill="#c9c2ff"/>` }
   };
   // Only for the tools around the phone at the top of the home page: two eyes and a smile. The class "eye" lets the eyes follow the mouse.
   const face = (x, y, size, open) => `<g transform="translate(${x} ${y}) scale(${size})"><circle cx="-9" cy="0" r="6.5" fill="#fff" stroke="none"/><circle class="eye" cx="-8" cy="1" r="3.4" fill="#1f1a4d" stroke="none"/><circle cx="9" cy="0" r="6.5" fill="#fff" stroke="none"/><circle class="eye" cx="10" cy="1" r="3.4" fill="#1f1a4d" stroke="none"/>${open ? '<path d="M-7 9H7A7 7 0 0 1 -7 9Z" fill="#1f1a4d" stroke-width="1"/>' : '<path d="M-7 9Q0 16 7 9" fill="none" stroke-width="2.6"/>'}</g>`;
@@ -84,7 +80,7 @@ const Tools = (() => {
     10: face(60, 35, 0.95, true),
     11: face(59.5, 31, 0.85)
   };
-  // A grade number, "pi" or "cube". Anything else is the pi sign.
+  // A grade number or "pi". Anything else is the pi sign.
   const find = (name) => DRAWINGS[name] || DRAWINGS.pi;
   const inside = (name, more = "") => `<g stroke="#1f1a4d" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">${find(name).art.replace(/\n\s*/g, "")}${more}</g>`;
   const smiling = (name) => inside(name, FACES[name]);

@@ -50,14 +50,13 @@ const mapLink = (href) => {
   }
 
   // Login turns into My classes for a student who is logged in, and Admin page for the teacher
-  // The same goes for the button in the footer, and Create account at the bottom of the home page
+  // The same goes for the button in the footer
   whoIsHere.then((me) => {
     if (!me?.student && !me?.teacher) return;
     const { student } = me;
     for (const el of all("#account-link, [data-account]")) { (el.querySelector("span") || el).textContent = student ? t("My classes") : t("Admin page"); el.href = student ? "/my-classes.html" : "/admin"; }
     // The person in the button turns into a calendar for a student, and a shield for the teacher
     $("#account-link path")?.setAttribute("d", student ? "M4 6 H20 V20 H4 Z M4 10.5 H20 M8 3 V7 M16 3 V7" : "M12 3 L20 6 V11.5 C20 16.5 16.5 19.5 12 21.5 C7.5 19.5 4 16.5 4 11.5 V6 Z M8.5 12 L11 14.5 L15.5 9.5");
-    if ($("#end-words")) put($("#end-words"), sirNumber ? t("Ask us anything on WhatsApp.") : "");
   });
 
   // The footer of the public pages. What sir has not filled in stays hidden.
@@ -217,17 +216,14 @@ const mapLink = (href) => {
     document.documentElement.addEventListener("pointerleave", rest);
     still.addEventListener("change", rest);
 
-    // The WhatsApp buttons at the side and at the bottom, once there is a number
+    // The WhatsApp button at the side, once there is a number
     if (sirNumber) {
       for (const el of all("[data-join]")) {
         el.href = sirChat(t("Hello sir, I have a question about the maths classes.") + " ");
         el.target = "_blank";
         el.rel = "noopener";
       }
-    } else {
-      for (const el of all("[data-join]")) el.hidden = true;
-      if (!$("#end-words").hidden) $("#end-words").textContent = t("Create an account to enrol.");
-    }
+    } else for (const el of all("[data-join]")) el.hidden = true;
 
 
     // Try one now. The classes are English medium, so the question and its answer stay in English.

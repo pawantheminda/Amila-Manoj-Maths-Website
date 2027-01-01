@@ -273,6 +273,11 @@ test("menu: every page has the same one, in the right order, and each link has a
   assert.match(await (await get("/grade-8.html", "lang=si", two.base)).text(), /8 ශ්‍රේණිය ගණිතය \| Enjoy with Mathematics<\/title>[\s\S]*data-grade="8"/);
 });
 
+test("menu: on a computer it is in the middle of the space between the name and the button, 48px or more from both", () => {
+  const css = read("style.css");
+  assert.match(css, /\.bar:has\(> nav\) \{ display: grid; grid-template-columns: auto 1fr auto; gap: 0 48px; \}\s*\.bar > nav \{ justify-self: center; \}/);
+  assert.match(css, /\.bar:not\(:has\(> \.lang\)\) > \.logo \{[^}]*white-space: nowrap/);
+});
 test("footer: every public page has the same one, and only papers.html has the student one too", () => {
   const footers = (f) => [...read(f).matchAll(/<footer class="(\w+)">[\s\S]*?<\/footer>/g)], [[home]] = footers("index.html");
   assert.deepEqual([...home.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["index.html", "physical.html", "online.html", "courses.html", "papers.html", "results.html", "students.html", "why.html", "contact.html", "account.html", "privacy.html"]);
@@ -286,7 +291,7 @@ test("footer: every public page has the same one, and only papers.html has the s
 });
 
 test("pictures: one file has a maths tool for every grade, and every page that shows one loads it", async () => {
-  const tools = vm.runInNewContext(`${read("tools.js")}\n;Tools`), names = [6, 7, 8, 9, 10, 11, "pi", "cube"];
+  const tools = vm.runInNewContext(`${read("tools.js")}\n;Tools`), names = [6, 7, 8, 9, 10, 11, "pi"];
   assert.equal(new Set(names.map(tools.inside)).size, names.length, "each one is a different drawing");
   for (const n of names) assert.doesNotMatch(tools.svg(n) + tools.inside(n), /class="eye"/, `${n} has no face`);
   for (const n of names.slice(0, 6)) { const top = tools.smiling(n); assert.equal(top.match(/class="eye"/g).length, 2, `${n} has two eyes at the top of the home page`); assert.ok(top.startsWith(tools.inside(n).slice(0, -4)), `${n} is the same drawing with a face`); }
@@ -388,4 +393,14 @@ test("phone numbers: shown in an easy form, and whole in the links", () => {
 
 test("places: shown tidy", () => {
   for (const [typed, shown] of [["gampaha,ganemulla", "Gampaha, Ganemulla"], ["12/a main street ,  galle,", "12/A Main Street, Galle"], ["Galle", "Galle"], ["IDM Kandy", "IDM Kandy"], ["ගම්පහ,ganemulla", "ගම්පහ, Ganemulla"], ["none", "none"], ["", ""], [undefined, ""]]) assert.equal(Language.place(typed), shown);
+});
+
+test("home page: the grades are only in Find your class, and a new visitor finds Create an account under Log in", () => {
+  const home = read("index.html");
+  assert.ok(!/Which grade are you in|href="[^"]*#contact"/.test(home + read("words.js")));
+  assert.equal(home.match(/class="tiles"/g).length, 1);
+  // The address /#contact from before goes to the footer, which has the contact details
+  assert.match(home, /<span id="contact"><\/span>\s*<footer class="base">/);
+  assert.match(home, /<a class="wa" data-join="" href="contact\.html"/);
+  assert.match(read("account.html"), /<form id="login"(?:(?!<\/form>)[\s\S])*<a class="line" href="#create">Create an account<\/a>/);
 });

@@ -718,6 +718,45 @@ test("admin page: the scanner is easy to find", async () => {
   for (const s of list.filter((x) => x[1] === "Attendance")) assert.equal(s[3], "attendance", s[0]);
   assert.match(html, /<button[^>]*id="scan-today"[^>]*data-can="attendance"/);
 });
+test("admin page: the side menu has every part once, in its group, and Today keeps the income hidden", async () => {
+  const html = await (await get("/admin", auth)).text(), code = await (await get("/admin.js")).text(), today = await (await get("/admin-today.js")).text();
+  const areas = JSON.parse(JSON.stringify(vm.runInNewContext(code.match(/const AREAS = (\[\[.*\]\]);/)[1]))), groups = [...new Set([...code.split("const SCREENS = [")[1].split("].map(")[0].matchAll(/^    \["[\w/]+", "([^"]+)"/gm)].map((m) => m[1]))];
+  assert.deepEqual(areas, [["", ["Today"]], ["Teaching", ["Classes", "Attendance", "Learning"]], ["People", ["Students", "Payments", "Announcements", "Reports"]], ["Site", ["Website pages", "Assistants", "Settings"]]]);
+  assert.deepEqual(areas.flatMap((a) => [...a[1]]).sort(), [...groups].sort());
+  // Each number card opens its screen, and waits for the permission of that screen
+  for (const [part, href] of [["sir", "#/students"], ["payments", "#/payments"], ["payments", "#/payments/unpaid"], ["payments", "#/payments/waiting"]]) assert.match(html, new RegExp(`<div class="number[^>]*data-can="${part}"[^>]*><div><a[^>]*href="${href}"`), href);
+  // No amount is in the page until the eye is pressed, it is hidden again when Today opens, and no browser remembers it
+  assert.match(today, /let income = null, shown = false;/);
+  assert.match(today, /openers\.today = async \(args, still\) => \{\s*drawHello\(\);\s*hide\(\);/);
+  assert.match(today, /const hide = \(\) => \{ shown = false; drawIncome\(\); \};/);
+  assert.equal((today.match(/localStorage\.setItem\("([^"]+)"/g) || []).join(), 'localStorage.setItem("setup"');
+  const greeting = vm.runInNewContext(today.match(/const greeting = (.*);/)[1]);
+  assert.deepEqual([0, 11, 12, 16, 17, 23].map(greeting), ["Good morning", "Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening"]);
+});
+test("admin page: the income of 6 months is right, and only for those with Payments", async () => {
+  const s = await clockSite("income", "2027-01-20T10:00:00+05:30"), sir = await s.sir(), see = async (c = sir) => s.send("/api/admin/income", null, c);
+  const empty = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"].map((month) => ({ month, cents: 0, count: 0 }));
+  assert.deepEqual((await see()).value, { months: empty });
+  assert.equal((await s.send("/api/admin/class", { grade: 8, day: "Friday", start: "16:00", end: "18:00", hallDay: "", hallTime: "", hall: "", price: "2,000" }, sir)).status, 200);
+  await s.join("Income One", "0771234567", [8]);
+  await s.join("Income Two", "0771234568", [8]);
+  const [one, two] = (await s.send("/api/admin/students", null, sir)).value.students, cash = async (student, month, amount) => { const res = await s.send("/api/admin/cash", { grade: 8, student: student.id, month, amount, date: "2027-01-20" }, sir); assert.equal(res.status, 200, res.text); return res.value.id; };
+  await cash(one, "2027-01", "2,000");
+  await cash(one, "2026-12", "1,500");
+  await cash(two, "2027-02", "2,000"); // paid early, for a month that is not here yet
+  const wrong = await cash(two, "2027-01", "2,000");
+  assert.deepEqual((await see()).value.months.slice(-2), [{ month: "2026-12", cents: 150000, count: 1 }, { month: "2027-01", cents: 400000, count: 2 }]);
+  assert.equal((await s.send("/api/admin/cash-cancel", { id: wrong, reason: "Wrong student" }, sir)).status, 200);
+  assert.deepEqual((await see()).value.months.at(-1), { month: "2027-01", cents: 200000, count: 1 }, "a cancelled payment does not count");
+  assert.equal((await s.send("/api/admin/waiting", null, sir)).value.students, 2);
+  for (const [user, can, status] of [["money", ["payments"], 200], ["others", ["attendance", "homework", "questions", "marks", "papers", "announcements", "classes"], 403]]) {
+    await s.send("/api/admin/assistant", { user, password: "green-lamp-42", can }, sir);
+    const as = (await s.send("/api/login", { user, password: "green-lamp-42" })).cookie, got = await see(as);
+    assert.equal(got.status, status, user);
+    if (status === 403) assert.doesNotMatch(got.text, /cents/);
+    assert.equal("students" in (await s.send("/api/admin/waiting", null, as)).value, false, "the number of students is for sir only");
+  }
+});
 test("admin page: today's physical classes, for the Scan button", async () => {
   const s = await clockSite("hall-today", "2027-04-20T10:00:00+05:30"), sir = await s.sir(), kid = await s.join("Hall Kid", "0771234567", [8]), see = async (c = sir) => s.send("/api/admin/hall-today", null, c); // a Tuesday
   const set = async (grade, hallDay, hallTime, hall) => assert.equal((await s.send("/api/admin/class", { grade, day: "Friday", start: "16:00", end: "18:00", hallDay, hallTime, hall, price: "2,000" }, sir)).status, 200);
@@ -1453,7 +1492,7 @@ test("monthly report: a slip is being checked, then the fee is paid", async () =
 // Every admin address and the part an assistant needs for it. Anything new in server.js must be put here too.
 const PARTS_OF = {
   attendance: ["GET attendance", "GET hall-today", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
-  payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
+  payments: ["GET orders", "GET income", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
   homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
   questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
   marks: ["GET quizzes", "GET quiz", "POST quiz", "POST quiz-status", "POST quiz-copy", "POST quiz-remove", "GET picture", "POST picture", "GET marks", "GET mark-sheet", "POST paper", "POST paper-remove", "GET marks.csv"],

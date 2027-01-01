@@ -42,7 +42,10 @@
   const ICONS = { Today: "home", Classes: "classes", Attendance: "qr", Students: "students", Payments: "payments", Learning: "quizzes", Announcements: "bell", Reports: "report", "Website pages": "web", Assistants: "assistants", Settings: "settings" };
   // Addresses from before, for old links and bookmarks
   const OLD = { home: "today", "classes/details": "classes", "classes/zoom": "classes", "attendance/hall": "attendance", settings: "settings/rules", messages: "announcements", "messages/new": "announcements/new" };
-  for (const el of document.querySelectorAll("[data-can]")) el.hidden = !can(el.dataset.can);
+  // The side menu in parts. SCREENS has the order for a phone, where the first four are at the bottom.
+  const AREAS = [["", ["Today"]], ["Teaching", ["Classes", "Attendance", "Learning"]], ["People", ["Students", "Payments", "Announcements", "Reports"]], ["Site", ["Website pages", "Assistants", "Settings"]]];
+  // data-can has one part or more. "sir" is for sir only.
+  for (const el of document.querySelectorAll("[data-can]")) el.hidden = !el.dataset.can.split(" ").some(can);
 
   const rupees = (c) => `LKR ${Language.amount(c)}`;
   const monthName = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -221,6 +224,7 @@
     const a = make("a");
     a.href = `#/${screens[0].id}`;
     a.dataset.group = name;
+    if (groups.findIndex((g) => g.name === name) < 4) a.className = "on-bar";
     a.dataset.count = screens.map((s) => s.id).join(" ");
     a.append(icon(ICONS[name]), make("span", name));
     return a;
@@ -253,16 +257,22 @@
     const res = await post("/api/logout", {}).catch(() => null);
     if (res?.ok) { dirty = false; location.replace("/account.html"); } else tell("Could not log out. Try again.", true);
   };
+  const leaver = (b) => { b.replaceChildren(icon("leave"), make("span", "Log out")); return b; };
+  // Each part of the side menu with what this person may open. A part with nothing in it is left out.
+  const inAreas = AREAS.map(([title, names]) => [title, names.map((name) => groups.find((g) => g.name === name)).filter(Boolean)]).filter(([, list]) => list.length);
   const openMore = button("", () => {
     const all = make("div", "", "all-screens");
-    for (const g of groups) { const links = make("div", "", "sheet-links"); links.append(...g.screens.map(screenLink)); all.append(make("h3", g.name), links); }
-    const sheet = box("All screens", [finder(all), all, button("Log out", logOut, "leave")], "from-below");
+    for (const g of inAreas.flatMap(([, list]) => list)) { const links = make("div", "", "sheet-links"), title = make("h3"); title.append(icon(ICONS[g.name]), g.name); links.append(...g.screens.map(screenLink)); all.append(title, links); }
+    const sheet = box("All screens", [finder(all), all, leaver(button("", logOut, "leave"))], "from-below dark");
     sheet.addEventListener("click", (e) => { if (e.target.closest("a")) sheet.close(); });
     for (const a of sheet.querySelectorAll("a")) if (a.hash === `#/${find().screen.id}`) a.setAttribute("aria-current", "page");
     drawCounts();
   }, "more-btn");
   openMore.append(icon("more"), make("span", "More"));
-  $("#menu").append(...groups.map(menuLink), openMore);
+  openMore.dataset.count = groups.slice(4).flatMap((g) => g.screens.map((s) => s.id)).join(" "); // on a phone these parts are behind More
+  for (const [title, list] of inAreas) $("#menu").append(...(title ? [make("p", title, "menu-part")] : []), ...list.map(menuLink));
+  $("#menu").append(openMore);
+  leaver($("#log-out"));
   $("#menu").before(finder($("#menu")));
   $("#log-out").onclick = logOut;
   for (const holder of document.querySelectorAll("[data-dots]")) holder.replaceWith(more(holder.dataset.dots, [...holder.children]));
@@ -284,10 +294,10 @@
     dirty = false;
     for (const d of document.querySelectorAll("dialog[open]")) d.close();
     for (const el of document.querySelectorAll("[data-page]")) el.hidden = el.dataset.page !== screen.id;
-    const { screens } = groups.find((g) => g.name === screen.group), at = $("#menu").children, link = [...at].find((a) => a.dataset.group === screen.group);
+    const { screens } = groups.find((g) => g.name === screen.group), at = [...$("#menu").querySelectorAll("a, button")], link = at.find((a) => a.dataset.group === screen.group);
     for (const a of at) a.removeAttribute("aria-current");
     link.setAttribute("aria-current", "page");
-    if ([...at].indexOf(link) > 3) openMore.setAttribute("aria-current", "page");
+    if (!link.classList.contains("on-bar")) openMore.setAttribute("aria-current", "page");
     // Inside one thing there is a way back instead of the tabs
     $("#tabs").hidden = screens.length < 2 || args.length > 0;
     $("#tabs").replaceChildren(...screens.map((s) => { const a = screenLink(s); if (s === screen) a.setAttribute("aria-current", "page"); return a; }));

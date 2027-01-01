@@ -76,7 +76,7 @@ export async function resetLogin(env) {
 const ASSISTANTS = 5;
 const ACCESS = {
   attendance: ["GET attendance", "GET hall-today", "GET presence", "POST presence", "POST checkin-start", "POST checkin", "GET cards", "POST card-new", "GET student-photo"],
-  payments: ["GET orders", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
+  payments: ["GET orders", "GET income", "POST decide", "GET slip", "GET unpaid", "GET payments.csv", "GET cash", "POST cash", "POST cash-cancel"],
   homework: ["GET homework", "POST homework", "POST homework-remove", "GET homework-file", "GET handins", "GET handin-file", "POST handin-mark"],
   questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
   marks: ["GET quizzes", "GET quiz", "POST quiz", "POST quiz-status", "POST quiz-copy", "POST quiz-remove", "GET picture", "POST picture", "GET marks", "GET mark-sheet", "POST paper", "POST paper-remove", "GET marks.csv"],
@@ -1647,6 +1647,11 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
       const waiting = db.prepare("SELECT month, COUNT(*) AS count FROM orders WHERE status = 'review' GROUP BY month ORDER BY month").all();
       send(res, 200, { month, months: [...new Set([...months(), ...all])].sort().reverse(), orders: orders.map((o) => ({ ...o, lang: familyLang(o.phone) })), waiting });
     },
+    // The income of this month and the 5 before it, for Today: the same payments that the Payments screen adds up
+    "GET /api/admin/income": (req, res) => {
+      const rows = db.prepare("SELECT month, SUM(cents) AS cents, COUNT(*) AS count FROM orders WHERE status = 'paid' AND mode = 'live' GROUP BY month").all();
+      send(res, 200, { months: Array.from({ length: 6 }, (_, i) => monthAfter(months()[0], i - 5)).map((month) => ({ month, cents: 0, count: 0, ...rows.find((r) => r.month === month) })) });
+    },
     "POST /api/admin/decide": async (req, res) => {
       sameSite(req);
       const { id, paid } = await json(req);
@@ -2227,8 +2232,9 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
 
     // What waits for sir, for his Home page
     "GET /api/admin/waiting": (req, res) => {
-      const n = db.prepare("SELECT (SELECT COUNT(*) FROM handins WHERE mark IS NULL) AS homework, (SELECT COUNT(*) FROM asks WHERE answered IS NULL) AS questions").get(), { can } = staffOf(req);
-      send(res, 200, { homework: can.includes("homework") ? n.homework : 0, questions: can.includes("questions") ? n.questions : 0 });
+      const n = db.prepare("SELECT (SELECT COUNT(*) FROM handins WHERE mark IS NULL) AS homework, (SELECT COUNT(*) FROM asks WHERE answered IS NULL) AS questions").get(), { can, sir } = staffOf(req);
+      // Only sir can open Students, so only he gets their number
+      send(res, 200, { homework: can.includes("homework") ? n.homework : 0, questions: can.includes("questions") ? n.questions : 0, ...(sir ? { students: db.prepare("SELECT COUNT(*) AS n FROM students").get().n } : {}) });
     },
     "GET /api/admin/homework": (req, res) => {
       const homework = db.prepare(`SELECT id, grade, title, text, file, due, total, late, (SELECT COUNT(*) FROM handins WHERE homework = h.id) AS sent, (SELECT COUNT(*) FROM handins WHERE homework = h.id AND mark IS NULL) AS waiting,

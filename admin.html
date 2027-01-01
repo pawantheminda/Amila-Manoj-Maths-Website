@@ -11,7 +11,7 @@
 </head>
 <body class="plain">
 <div class="side" id="side">
-  <a class="logo" href="/" aria-label="Enjoy with Mathematics, Amila Manoj"><img src="/images/logo.svg" alt="" width="54" height="54"><span class="name"><b>Enjoy with <i>Mathematics</i></b> <small>Amila Manoj</small></span></a>
+  <a class="logo" href="/" aria-label="Enjoy with Mathematics, Amila Manoj"><span class="logo-box"><img src="/images/logo.svg" alt="" width="54" height="54"></span><span class="name"><b>Enjoy with <i>Mathematics</i></b> <small>Amila Manoj</small></span></a>
   <nav id="menu" aria-label="Admin menu"></nav>
   <div class="out"><button class="leave" id="log-out" type="button">Log out</button></div>
 </div>
@@ -21,13 +21,26 @@
   <a class="back screen" id="back" hidden></a>
 
   <section data-page="today" hidden>
-    <div class="hi"><span id="hello-face"></span><div><h1 tabindex="-1" id="hello">Hello, sir</h1><p id="hello-day"></p></div><button class="yes" id="scan-today" type="button" data-can="attendance">Scan QR cards</button></div>
+    <div class="hello">
+      <span id="hello-face"></span>
+      <div><h1 tabindex="-1" id="hello">Hello, sir</h1><p><span id="hello-day"></span> <b id="hello-count" hidden></b></p></div>
+      <button class="yes" id="scan-today" type="button" data-can="attendance">Scan QR cards</button>
+    </div>
     <p class="note" id="no-parts" hidden>Sir has not turned anything on for you yet. Ask sir to do it under Assistants, then refresh this page.</p>
-    <details class="plate setup" id="setup" hidden><summary><b>Finish setting up</b> <span id="setup-left"></span><span class="fold" aria-hidden="true"></span></summary><div id="setup-list"></div></details>
-    <div data-can="classes"><h2>Classes today</h2><div class="today-cards" id="today-classes"></div></div>
-    <div id="waiting-part"><h2>Waiting for you</h2><ul class="rows" id="waiting-list"></ul></div>
-    <div data-can="payments"><h2 id="money-title">This month</h2><div class="money" id="money"></div></div>
-    <div data-can="classes"><h2>Coming next</h2><ul class="rows" id="coming-next"></ul></div>
+    <details class="plate setup" id="setup" hidden><summary><b>Finish setting up</b><span class="bar-line" aria-hidden="true"><i id="setup-bar"></i></span><span id="setup-left"></span><span class="fold" aria-hidden="true"></span></summary><div id="setup-list"></div></details>
+    <div class="numbers">
+      <div class="number" data-can="sir" data-icon="students"><div><a href="#/students">Students</a><b id="number-students">–</b><small>with an account</small></div></div>
+      <div class="number income" data-can="payments" data-icon="payments"><div><a href="#/payments">Income this month</a><b id="number-income">–</b><small id="income-about">&nbsp;</small></div><button class="eye" type="button"></button></div>
+      <div class="number owed" data-can="payments" data-icon="bell"><div><a href="#/payments/unpaid">Not paid</a><b id="number-unpaid">–</b><small>monthly fees</small></div></div>
+      <div class="number check-slips" data-can="payments" data-icon="papers"><div><a id="check-link" href="#/payments/waiting">To check</a><b id="number-check">–</b><small>bank slips</small></div></div>
+    </div>
+    <div class="parts">
+      <section class="plate" data-can="classes attendance"><h2>Classes today</h2><div class="today-cards" id="today-classes"></div></section>
+      <section class="plate" id="waiting-part" data-can="payments questions homework"><h2>Waiting for you</h2><ul class="rows" id="waiting-list"></ul></section>
+      <section class="plate" data-can="payments"><div class="top"><h2>Income, last 6 months</h2><button class="eye" type="button"></button></div><div id="income-part"></div></section>
+      <section class="plate" id="quick-part"><h2>Quick actions</h2><div class="quick" id="quick"></div></section>
+      <section class="plate whole-row" data-can="classes"><h2>Coming next</h2><ul class="rows" id="coming-next"></ul></section>
+    </div>
   </section>
 
   <section data-page="classes" hidden>
@@ -378,8 +391,8 @@
 
   <section data-page="settings/backup" hidden>
     <div class="top"><h1 tabindex="-1">Backup</h1><a class="yes" href="/api/admin/full-backup" download>Download full backup</a></div>
-    <p>Saves everything in one file: students, payments, class details, attendance, the website pages, and all bank slips, PDFs, homework, questions and pictures. Keep it private.</p>
-    <p class="after">On slow internet you can <a href="/api/admin/backup" download>download only the database</a>. It is small, but it has no slips, PDFs, homework, question photos or quiz pictures.</p>
+    <div class="plate"><p>Saves everything in one file: students, payments, class details, attendance, the website pages, and all bank slips, PDFs, homework, questions and pictures. Keep it private.</p>
+    <p class="after">On slow internet you can <a href="/api/admin/backup" download>download only the database</a>. It is small, but it has no slips, PDFs, homework, question photos or quiz pictures.</p></div>
   </section>
   <footer class="foot"><a href="/privacy.html">Privacy</a></footer>
 </main>

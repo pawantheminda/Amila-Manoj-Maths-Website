@@ -27,6 +27,9 @@ const Shell = (() => {
     search: "M10.500 17 A6.500 6.500 0 1 0 10.500 4 A6.500 6.500 0 0 0 10.500 17 Z M15.200 15.200 L20.500 20.500",
     download: "M12 4 V15 M7 10 L12 15 L17 10 M5 20 H19",
     down: "M6 9 L12 15 L18 9",
+    eye: "M2 12 C6 4.500 18 4.500 22 12 C18 19.500 6 19.500 2 12 Z M12 15 A3 3 0 1 0 12 9 A3 3 0 0 0 12 15 Z",
+    eyeOff: "M2 12 C6 4.500 18 4.500 22 12 C18 19.500 6 19.500 2 12 Z M12 15 A3 3 0 1 0 12 9 A3 3 0 0 0 12 15 Z M4 20 L20 4",
+    clock: "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 Z M12 7 V12 L15.500 14",
     more: "M5 12 H5.01 M12 12 H12.01 M19 12 H19.01"
   };
   const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };

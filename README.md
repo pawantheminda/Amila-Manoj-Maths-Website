@@ -30,7 +30,7 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 | `public/my-classes.html`, `public/my-classes.js` | The Classes page: each class with its countdown, fee, recordings and latest announcement, and adding a class. Old links such as `classes.html#grade-8` come here |
 | `public/class-tools.js` | What these two pages share: the countdown, the Zoom button and the fee |
 | `public/student.js`, `public/shell.js` | The menu of the student pages with the profile button at the top right, and the icons, question boxes and ⋯ menus they share with sir's page |
-| `public/tools.js` | The pictures: a maths tool for each grade, the pi sign and the cube. Change a drawing here. `offline.html` holds a copy of the pi sign |
+| `public/tools.js` | The pictures: a maths tool for each grade, and the pi sign. Change a drawing here. `offline.html` holds a copy of the pi sign |
 | `public/profile.html`, `public/profile.js` | A student's profile: photo, QR card, name, number and password, and this month's progress |
 | `public/my-photo.js` | Choosing or taking a profile photo, and moving and zooming it |
 | `public/marks-graph.js` | The progress graph on the Marks page |
@@ -72,11 +72,11 @@ Live Server or double-clicking a file shows the pages, but accounts, Zoom links 
 
 ## Sir's page
 
-The menu is on the left. On a phone it is at the bottom, and **More** has every screen. **Find a screen** finds a screen by a word, for example `bank`. Tabs at the top open the screens of one part. A red number shows where something is waiting.
+The menu is on the left, in three groups: Teaching, People and Site (`AREAS` in `admin.js`). On a phone it is at the bottom, and **More** has every screen. **Find a screen** finds a screen by a word, for example `bank`. Tabs at the top open the screens of one part. A red number shows where something is waiting.
 
 | Menu | Screens |
 | --- | --- |
-| Today | **Scan QR cards** at the top, which opens the scanner for today's physical class, or asks which one. Today's classes with **Start** and **Scan QR** buttons, what is waiting, this month's income and unpaid fees, the next classes. **Finish setting up** shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in. It can be closed, and that browser remembers it |
+| Today | **Scan QR cards** at the top, which opens the scanner for today's physical class, or asks which one. Four numbers that open their screens: students, this month's income, fees not paid and slips to check. Today's classes with **Start** and **Scan QR** buttons, what is waiting, the income of the last 6 months, quick actions and the next classes. The income shows as dots until the eye button is pressed, and is hidden again each time Today opens. **Finish setting up** is a bar that opens the list of what is missing. It shows until class times, fees, Zoom links, contact, bank details and the website pages are filled in |
 | Classes | Class times (with fee, place and Zoom link), Cancel or move, Recordings |
 | Attendance | Attendance with **Scan QR cards**, Online attendance, QR cards. Only for people with Attendance turned on |
 | Students | Finds students by name, town or number, shows Paid, Not paid or Waiting for a month. The ⋯ button has the report, cash, QR card, edit, new password, adding a brother or sister, and delete |
@@ -141,6 +141,8 @@ A mistake is not deleted. Under **Payments**, press ⋯ on it, then **Cancel pay
 
 Under **Assistants**, press **Add assistant**. There can be up to 5 people, each with a phone number if sir wants. Each logs in on the Login page with their own user name and password. Everything is off until sir ticks it: attendance, payments, homework, questions, quizzes and marks, papers, announcements, classes.
 
+- Income and payments show only to sir and assistants with **Payments**. The number of students shows only to sir.
+- **Add student** on Today has the link to send to a new family, who make their own account. A brother or sister is added under **Students**.
 - An assistant with Attendance also sees the students' photos there. Nobody else does.
 - An assistant can never open Students, reports, Settings, login details, assistants or the backup, delete a student, or change a price. The server checks this for every address. The list is `ACCESS` in `server.js`; an address that is not in it is for sir only.
 - Turning the switch off, a new password or **Delete** logs the assistant out at once. A part that is unticked closes at once too.

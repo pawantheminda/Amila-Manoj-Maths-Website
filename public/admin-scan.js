@@ -101,7 +101,7 @@
     setCount(a);
     const who = [hall.portrait(a, a.enrolled ? a.grade : a.grades[0]), make("p", a.name, "scan-name")];
     if (!a.enrolled) return show("bad", `Not in Grade ${a.grade}`, ...who, make("p", a.grades.length ? `Not marked. In Grade ${a.grades.join(", ")}.` : "Not marked. Not in any class."));
-    show(a.already ? "late" : "good", a.already ? "Already marked" : "Present", ...who, make("p", `Grade ${a.grade}`), ...(a.fee ? [make("p", { paid: "Paid", review: "Slip is being checked", none: "Not paid" }[a.fee], "scan-fee")] : []));
+    show(a.already ? "late" : "good", a.already ? "Already marked" : "Present", ...who, make("p", `Grade ${a.grade}`), ...(a.fee ? [make("p", hall.fees[a.fee][0], `scan-fee tag ${hall.fees[a.fee][1]}`)] : []));
     if (!a.already) listed(a, at);
   };
 
