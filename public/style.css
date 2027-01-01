@@ -69,15 +69,13 @@ header nav > *, .drop > button { white-space: nowrap; }
 [lang="en"] .lang [lang="en"], [lang="si"] .lang [lang="si"] { font-weight: 700; }
 
 /* Top of the page */
-.hero { position: relative; padding: 56px 0 72px; }
-/* The soft pink and purple light. They are circles, not a background of .hero, so they fade out into the next section with no edge */
-.hero::before, .hero::after { content: ""; position: absolute; z-index: -2; width: calc(2 * var(--r)); aspect-ratio: 1; pointer-events: none; }
-.hero::before { --r: max(41vw, 370px); left: 100%; top: 0; transform: translate(-50%, -50%); background: radial-gradient(closest-side, #FFDDE6, rgba(255, 221, 230, 0)); }
-.hero::after { --r: max(45vw, 375px); left: 0; top: 90%; transform: translate(-50%, -50%); background: radial-gradient(closest-side, #DCD9FF, rgba(220, 217, 255, 0)); }
-/* Squares like a maths exercise book, one pattern behind the top of the home page and "Find your class". Change the colour, strength and size here */
-.squared { --squares: #6F7FE8; --squares-strength: 0.2; --squares-size: 28px; position: relative; isolation: isolate; overflow: clip; }
-@media (max-width: 620px) { .squared { --squares-strength: 0.15; --squares-size: 22px; } }
-.squared::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--squares-strength); background: linear-gradient(var(--squares) 1px, transparent 1px) 0 0 / var(--squares-size) var(--squares-size), linear-gradient(90deg, var(--squares) 1px, transparent 1px) 0 0 / var(--squares-size) var(--squares-size); }
+/* Squares like a maths exercise book, only behind the top of the home page. Change the colour, strength and size here */
+.hero { --squares: #6F7FE8; --squares-strength: 0.2; --squares-size: 28px; position: relative; isolation: isolate; padding: 56px 0 72px; }
+@media (max-width: 620px) { .hero { --squares-strength: 0.15; --squares-size: 22px; } }
+/* The soft pink and purple light, and the squares over it. Both fade out at the bottom, so the next section starts with no edge */
+.hero::before, .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.hero::before { background: radial-gradient(circle at 0% 90%, #DCD9FF 0, rgba(220, 217, 255, 0) 42%), radial-gradient(circle at 100% 0%, #FFDDE6 0, rgba(255, 221, 230, 0) 38%); }
+.hero::after { opacity: var(--squares-strength); background: linear-gradient(var(--squares) 1px, transparent 1px) 0 0 / var(--squares-size) var(--squares-size), linear-gradient(90deg, var(--squares) 1px, transparent 1px) 0 0 / var(--squares-size) var(--squares-size); }
 .hero h1 span { background: var(--mix); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hero .lead { font-size: 20px; max-width: 30em; margin: 24px 0 32px; }
 .pill { display: inline-block; margin-bottom: 24px; background: #E4E0FF; color: var(--blue); font-weight: 500; padding: 7px 20px; border-radius: 22px; }
