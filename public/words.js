@@ -9,7 +9,7 @@
 
   Keep {n}, {name} and the other words in { } in both languages. The site puts a number, a name or a date there.
   Keep <b> and <a ...> too. Then type npm test: it says if a text is missing in either language.
-  Sir's own page, and what sir types (notices, quizzes, papers, homework), are not here.
+  Sir's own page, and what sir types (announcements, quizzes, papers, homework), are not here.
 */
 const WORDS = {
   // Menu, top and bottom of every page
@@ -211,7 +211,7 @@ const WORDS = {
   "A student with that name is already in your account.": "ඒ නම තියෙන සිසුවෙක් දැනටමත් ඔබේ ගිණුමේ ඉන්නවා.",
   "That student is not in your account.": "ඒ සිසුවා ඔබේ ගිණුමේ නැහැ.",
   "All classes are English medium maths.": "හැම පන්තියක්ම ඉංග්‍රීසි මාධ්‍ය ගණිතයයි.",
-  "Notice": "දැනුම්දීම",
+  "Announcement": "දැනුම්දීම",
   "Enrol in a class": "පන්තියකට එකතු වෙන්න",
   "You can enrol in more than one grade.": "ශ්‍රේණි කිහිපයකට වුණත් එකතු වෙන්න පුළුවන්.",
   "You are not in a class yet. Pick your grade below.": "ඔබ තවම පන්තියකට එකතු වෙලා නැහැ. පහළින් ඔබේ ශ්‍රේණිය තෝරන්න.",
@@ -272,11 +272,20 @@ const WORDS = {
   "See my classes": "මගේ පන්ති බලන්න",
   "You are not in a class yet.": "තවම පන්තියකට එකතු වෙලා නැහැ.",
   "Recordings": "පටිගත කරපු පන්ති",
-  "Notices": "දැනුම්දීම්",
+  "Announcements": "දැනුම්දීම්",
+  "Everyone": "හැමෝටම",
+  "{n} unread": "නොකියවපු {n}ක්",
+  "Read": "කියවන්න",
+  "See all": "ඔක්කොම බලන්න",
+  "See all ({n})": "ඔක්කොම බලන්න ({n})",
+  "Close this announcement": "මේ දැනුම්දීම වහන්න",
+  "No announcements yet": "තවම දැනුම්දීම් නැහැ",
+  "When sir has something to tell you, it shows here.": "සර්ට ඔබට කියන්න දෙයක් තියෙනකොට, ඒක මෙතන පේනවා.",
+  "That did not arrive properly. Refresh the page.": "ඒක හරියට ලැබුණේ නැහැ. පිටුව refresh කරන්න.",
   "{n} more": "තව {n}ක්",
   "No recordings yet. They show here after sir adds them.": "තවම recordings නැහැ. සර් දැම්මාම මෙතන පෙනේවි.",
   "No tutes yet. They show here after sir adds them.": "තවම tutes නැහැ. සර් දැම්මාම මෙතන පෙනේවි.",
-  "No notices now. You are up to date.": "දැන් දැනුම්දීම් නැහැ.",
+  "No announcements now. You are up to date.": "දැන් දැනුම්දීම් නැහැ.",
   "You can enrol in more than one grade. All classes are English medium maths.": "ශ්‍රේණි එකකට වඩා එකතු වෙන්න පුළුවන්. හැම පන්තියක්ම English medium ගණිතය.",
   "My details": "මගේ විස්තර",
   "My progress": "මගේ ප්‍රගතිය",
@@ -324,11 +333,13 @@ const WORDS = {
   "Closed": "වහලා",
   "Coming soon": "ළඟදීම එන ඒවා",
   "Finished and closed": "ඉවර කරපු සහ වහපු ඒවා",
-  "No quizzes yet. A new quiz shows here.": "Quizzes තවම නැහැ. අලුත් quiz එකක් ආවම මෙතන පේනවා.",
+  "No quizzes yet": "තවම quizzes නැහැ",
+  "When sir adds a quiz, it shows here with the time it opens and closes.": "සර් quiz එකක් දැම්මම, ඒක පටන් ගන්න සහ වහන වෙලාවත් එක්ක මෙතන පේනවා.",
   "Marked": "ලකුණු දුන්නා",
   "Sent": "යැව්වා",
   "Sent and closed": "යවපු සහ වහපු ඒවා",
-  "No homework yet. New homework shows here.": "ගෙදර වැඩ තවම නැහැ. අලුත් ගෙදර වැඩ ආවම මෙතන පේනවා.",
+  "No homework yet": "තවම ගෙදර වැඩ නැහැ",
+  "When sir adds homework, it shows here with the last date to send it.": "සර් ගෙදර වැඩ දැම්මම, ඒවා යවන්න පුළුවන් අන්තිම දවසත් එක්ක මෙතන පේනවා.",
 
   // Payment
   "Pay class fees": "පන්ති ගාස්තු ගෙවන්න",
@@ -483,6 +494,9 @@ const WORDS = {
   "Photo in the answer. Opens large.": "උත්තරයේ photo එක. ලොකුවට පෙනෙනවා.",
   "Sir shared this with the grade, without your name or photo.": "සර් මේක මුළු ශ්‍රේණියටම පෙන්නුවා. ඔබේ නම හෝ photo එක පෙන්වන්නේ නැහැ.",
   "Enrol in a class first, on the My classes page. Then you can ask questions.": "මුලින් \"මගේ පන්ති\" පිටුවෙන් පන්තියකට එකතු වෙන්න. ඊට පස්සේ ප්‍රශ්න අහන්න පුළුවන්.",
+  "No questions yet": "තවම ප්‍රශ්න නැහැ",
+  "Ask sir about anything you do not understand. The answer shows here.": "තේරෙන්නේ නැති ඕනම දෙයක් සර්ගෙන් අහන්න. උත්තරය මෙතන පේනවා.",
+  "Enrol in a class first. Then you can ask sir questions here.": "මුලින් පන්තියකට එකතු වෙන්න. ඊට පස්සේ මෙතනින් සර්ගෙන් ප්‍රශ්න අහන්න පුළුවන්.",
   "Write your question.": "ඔබේ ප්‍රශ්නය ලියන්න.",
   "Check the question. It is missing or too long.": "ප්‍රශ්නය බලන්න. ඒක හිස්, නැත්නම් දිග වැඩියි.",
   "You can ask {n} questions a day. Ask this one tomorrow.": "දවසකට ප්‍රශ්න {n}ක් අහන්න පුළුවන්. මේක හෙට අහන්න.",
@@ -538,7 +552,13 @@ const WORDS = {
   "The graph starts when there are two marks.": "ලකුණු දෙකක් තියෙද්දී ප්‍රස්ථාරය පෙනෙයි.",
   "No marks yet. They show here after a quiz, when sir marks your homework, or when sir adds the marks of a test.": "තවම ලකුණු නැහැ. Quiz එකක් කළාට පස්සේ, සර් ගෙදර වැඩවලට ලකුණු දුන්නම, හෝ විභාගයක ලකුණු දැම්මම මෙතන පෙනෙයි.",
 
+  "No marks yet": "තවම ලකුණු නැහැ",
+  "After a quiz, marked homework or a test, your marks show here.": "Quiz එකක්, ලකුණු දුන්න ගෙදර වැඩක් හෝ විභාගයකට පස්සේ ඔබේ ලකුණු මෙතන පේනවා.",
+  "See my quizzes": "මගේ quizzes බලන්න",
+
   // Past papers
+  "No past papers yet": "තවම පසුගිය ප්‍රශ්න පත්‍ර නැහැ",
+  "When sir adds past papers, you can open them here.": "සර් පසුගිය ප්‍රශ්න පත්‍ර දැම්මම, ඒවා මෙතනින් බලන්න පුළුවන්.",
   "Past papers": "පසුගිය ප්‍රශ්න පත්‍ර",
   "Some papers are only for enrolled students. <a href=\"account.html\">Log in</a> to see them.": "සමහර ප්‍රශ්න පත්‍ර පන්තියට එකතු වුණු සිසුන්ට විතරයි. ඒවා බලන්න <a href=\"account.html\">ඇතුල් වෙන්න</a>.",
   "Search": "හොයන්න",
@@ -671,6 +691,7 @@ const WORDS = {
   "<b>Attendance</b>: when a student presses the Zoom button for a class, and the dates of physical classes they came to.": "<b>පැමිණීම</b>: සිසුවා පන්තියක Zoom බොත්තම ඔබපු වෙලාව, සහ ආපු physical පන්තිවල දින.",
   "<b>QR card</b>: a random code for each student, to mark them at a physical class. The code has no name or number in it. It works only when sir or an assistant who is logged in scans it. A student can download the card as a picture, which is made on their own phone. Do not share it with anyone. Sir can replace a lost card, and then the old one and its picture stop working. The scanner uses the camera only to read the code. The camera picture stays on that device, and is never saved or sent.": "<b>QR කාඩ් එක</b>: physical පන්තියේදී පැමිණීම සටහන් කරන්න හැම සිසුවෙක්ටම දෙන අහඹු code එකක්. ඒකේ නමක් හෝ අංකයක් නැහැ. ඒක වැඩ කරන්නේ ඇතුල් වෙලා ඉන්න සර් හෝ සහායකයෙක් scan කළොත් විතරයි. සිසුවෙක්ට කාඩ් එක පින්තූරයක් විදිහට download කරන්න පුළුවන්, ඒක හැදෙන්නේ එයාගේ phone එකේමයි. ඒක කාටවත් දෙන්න එපා. කාඩ් එක නැති වුණොත් සර්ට අලුත් එකක් දෙන්න පුළුවන්. එතකොට පරණ එකයි ඒකේ පින්තූරයයි වැඩ කරන්නේ නැහැ. Scanner එක camera එක පාවිච්චි කරන්නේ code එක කියවන්න විතරයි. Camera එකේ පින්තූරය ඒ device එකේම තියෙනවා, කවදාවත් save කරන්නේ හෝ යවන්නේ නැහැ.",
   "<b>Assistants</b>: the user name of each person who helps sir, what they may use, and a phone number if sir adds one.": "<b>සහායකයන්</b>: සර්ට උදව් කරන එක් එක් කෙනාගේ user name එක, පාවිච්චි කරන්න පුළුවන් දේවල්, සහ සර් දැම්මොත් දුරකථන අංකයක්.",
+  "<b>Announcements</b>: which announcements a student has opened or closed, so the page can show what is new.": "<b>දැනුම්දීම්</b>: සිසුවෙක් බලපු හෝ වහපු දැනුම්දීම් මොනවද කියලා, අලුත් ඒවා පෙන්වන්න.",
   "<b>Who recorded what</b>: when sir or an assistant records a payment, marks or attendance, the site keeps who did it, when, and for which student.": "<b>සටහන් කළේ කවුද</b>: සර් හෝ සහායකයෙක් ගෙවීමක්, ලකුණු හෝ පැමිණීම සටහන් කළාම, ඒක කළේ කවුද, කවදාද, කොයි සිසුවාටද කියලා site එක තබාගන්නවා.",
   "<b>Monthly reports</b>: a short comment from sir about the student, and if the report is ready for the family. The rest of the report comes from the attendance, marks, homework and payments above.": "<b>මාසික වාර්තා</b>: සිසුවා ගැන සර්ගේ කෙටි අදහසක්, සහ වාර්තාව පවුලේ අයට බලන්න ලෑස්තිද කියලා. වාර්තාවේ ඉතුරු ටික එන්නේ උඩ තියෙන පැමිණීම, ලකුණු, ගෙදර වැඩ සහ ගෙවීම්වලින්.",
   "A phone can write the place, the time and the camera inside a photo. The site removes these from homework and question photos before keeping them. A PDF is kept just as it was sent, so send photos if you are not sure what is in the PDF. Please do not put faces, addresses or other private things in the photos.": "Phone එකකින් ගන්න photo එකක් ඇතුළේ, ගත්ත තැන, වෙලාව සහ camera එක ගැන විස්තර තියෙන්න පුළුවන්. ගෙදර වැඩ සහ ප්‍රශ්නවල photos තබාගන්න කලින් site එක ඒවා අයින් කරනවා. PDF එකක් තබාගන්නේ එවපු විදිහටමයි. ඒ නිසා PDF එකේ මොනවද තියෙන්නේ කියලා ෂුවර් නැත්නම් photos යවන්න. කරුණාකර photosවල මූණු, ලිපින හෝ වෙන පෞද්ගලික දේවල් දාන්න එපා.",

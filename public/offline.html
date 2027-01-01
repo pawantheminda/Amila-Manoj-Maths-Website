@@ -8,12 +8,14 @@
 <meta name="theme-color" content="#4338CA">
 <!-- This page is kept on the phone, so everything it needs is inside it -->
 <style>
-  body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 28px; padding: 24px; box-sizing: border-box; background: #FAF9FF; color: #1B1A4B; font: 18px/1.6 Lexend, "Noto Sans Sinhala", "Sinhala Sangam MN", sans-serif; text-align: center; }
+  /* When the phone does not have the font any more, its own font is used */
+  @font-face { font-family: Archivo; src: url(/fonts/archivo.woff2) format("woff2"); font-weight: 400 900; font-display: swap; }
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 28px; padding: 24px; box-sizing: border-box; background: #FAF9FF; color: #1B1A4B; font: 18px/1.6 Archivo, "Noto Sans Sinhala", "Sinhala Sangam MN", sans-serif; text-align: center; }
   svg { width: 132px; }
   section { max-width: 24em; }
-  h1 { margin: 0 0 6px; font-size: 26px; line-height: 1.35; }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 900; line-height: 1.35; }
   p { margin: 0 0 16px; }
-  a { display: inline-block; padding: 11px 30px; border-radius: 28px; background: #4338CA; color: #fff; font-weight: 600; text-decoration: none; }
+  a { display: inline-block; padding: 11px 30px; border-radius: 28px; background: #4338CA; color: #fff; font-weight: 700; text-decoration: none; }
 </style>
 </head>
 <body>

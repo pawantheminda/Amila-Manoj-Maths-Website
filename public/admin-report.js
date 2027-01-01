@@ -1,4 +1,4 @@
-// The monthly report of one student, under Messages and reports. Nothing is sent from here: sir presses send in WhatsApp.
+// The monthly report of one student, under Reports. Nothing is sent from here: sir presses send in WhatsApp.
 {
   const { $, make, api, get, row, go, fillList, failed, input, group, saver, touch, tell, whatsapp, phoneText, openers, view, open, offline } = window.adminTools;
   const form = $("#report-form"), label = make("label", "Comment, the family sees it", "wide"), comment = document.createElement("textarea"), ready = input("ready", "Ready. The family can see this report on their own page.", { type: "checkbox" });

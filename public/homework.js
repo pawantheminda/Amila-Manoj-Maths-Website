@@ -88,7 +88,7 @@
       const chip = h.state === "marked" ? [t("Marked"), "done"] : h.state === "sent" ? (h.late ? [t("Sent late"), "late"] : [t("Sent"), ""]) : h.over ? [t("Late"), "late"] : null;
       return Student.row(h.title, `${t("Grade {n}", { n: h.grade })}. ${words}`, chip, Student.go(todo.homework(h) ? t("Open homework") : t("See homework"), `homework.html?id=${h.id}&student=${me.student.id}`, todo.homework(h)));
     };
-    Student.lists($("#homework"), [[t("To do"), list.filter(todo.homework).map(line)], [t("Sent and closed"), list.filter((h) => !todo.homework(h)).map(line)]], t("No homework yet. New homework shows here."));
+    Student.lists($("#homework"), [[t("To do"), list.filter(todo.homework).map(line)], [t("Sent and closed"), list.filter((h) => !todo.homework(h)).map(line)]], Student.empty(me, t("No homework yet"), t("When sir adds homework, it shows here with the last date to send it."), Student.toClasses(me)));
   };
   if (!query.has("id")) all();
   else (async () => {

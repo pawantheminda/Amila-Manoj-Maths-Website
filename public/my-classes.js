@@ -1,4 +1,4 @@
-// The Classes page of a student: each class with its countdown, fee, recordings, tutes and notices, and the other grades to add.
+// The Classes page of a student: each class with its countdown, fee, recordings, tutes and latest announcement, and the other grades to add.
 {
   const $ = (q) => document.querySelector(q);
   const { make, button, face, colour, icon, ask, more } = Shell;
@@ -50,7 +50,7 @@
   };
   const classCard = (grade) => {
     const card = make("article", "", "class-card"), top = make("div", "", "class-top"), title = make("div", "", "class-title"), parts = make("div", "", "class-parts");
-    const fee = ClassTools.feeOf(me, options, grade), month = ClassTools.monthName(options.months[0]), news = me.notices.filter((n) => n.grade === grade), ofKind = (tute) => me.materials[grade].filter((m) => (m.kind === "tute") === tute);
+    const fee = ClassTools.feeOf(me, options, grade), month = ClassTools.monthName(options.months[0]), news = me.notices.find((n) => !n.grades.length || n.grades.includes(grade)), ofKind = (tute) => me.materials[grade].filter((m) => (m.kind === "tute") === tute);
     card.id = `grade-${grade}`;
     card.style.setProperty("--c", colour(grade));
     const leave = button(t("Leave class"), async () => { if (await ask(t("Leave Grade {n}?", { n: grade }), t("Yes, leave Grade {n}", { n: grade }), t("Your marks and payments stay. You can join again later."))) send("api/leave", grade); });
@@ -66,7 +66,7 @@
       part("payments", t("{month} fee", { month }), feeLine),
       part("play", t("Recordings"), ...files(ofKind(false), t("No recordings yet. They show here after sir adds them."))),
       part("papers", t("Tutes"), ...files(ofKind(true), t("No tutes yet. They show here after sir adds them."))),
-      part("bell", t("Notices"), ...(news.length ? news.map((n) => make("p", n.text, "text")) : [make("p", t("No notices now. You are up to date."))]))
+      part("bell", t("Announcements"), ...(news ? [make("b", Shell.noticeTitle(news)), make("p", news.text, "two-lines"), Student.go(t("See all"), `announcements.html?student=${me.student.id}`)] : [make("p", t("No announcements now. You are up to date."))]))
     );
     card.append(top, parts);
     return card;

@@ -289,16 +289,28 @@ test("pictures: one file has a maths tool for every grade, and every page that s
   assert.ok(read("images/icon.svg").includes(/<path d="[^"]*"/.exec(tools.inside("pi"))[0]), "icon.svg has the same pi sign");
 });
 
+test("student pages: an empty list has its card, and the bottom line has no Tutes link", () => {
+  const student = read("student.js");
+  for (const [f, title] of [["homework.js", "No homework yet"], ["quiz.js", "No quizzes yet"], ["marks.js", "No marks yet"], ["questions.js", "No questions yet"], ["papers.js", "No past papers yet"]]) assert.ok(read(f).includes(`Student.empty(me, t("${title}")`), f);
+  assert.match(student, /querySelector\('\[href="tutes\.html"\]'\)\?\.remove\(\)/);
+  // Every page with the student menu has a bottom line for student.js to change, and no other page loads it
+  for (const f of PAGES.filter((x) => read(x).includes('src="student.js"'))) assert.match(read(f), /<footer class="foot"><p><b>Enjoy with Mathematics<\/b> <span>Amila Manoj<\/span><\/p>/, f);
+  for (const f of ["index.html", "courses.html", "tutes.html", "privacy.html"]) assert.ok(!read(f).includes("student.js"), f);
+});
+
 test("pictures: nothing is left of the old grade shapes", () => {
   const files = fs.readdirSync(PUBLIC).filter((f) => /\.(html|js|css)$/.test(f)).map((f) => [f, read(f)]);
   for (const [f, text] of [...files, ["icon.svg", read("images/icon.svg")]]) assert.doesNotMatch(text, /<polygon|(hexa|hepta|octa|nona|deca)gon|own shape|which shape|හැඩ|ෂඩාස්/i, f);
 });
-test("fonts: Kalam is only for the line under the main heading of the public pages and the greeting of the student home page, and comes from our own server", () => {
+test("fonts: Kalam is only for the line under the main heading of the public pages, Archivo is for the rest, and all come from our own server", () => {
   const folder = new URL("../public/", import.meta.url), read = (f) => fs.readFileSync(new URL(f, folder), "utf8"), css = read("style.css");
   const pages = fs.readdirSync(folder).filter((f) => f.endsWith(".html"));
-  assert.deepEqual(pages.filter((f) => /class="[^"]*\bintro\b/.test(read(f))).sort(), ["classes", "contact", "courses", "grade", "index", "online", "physical", "privacy", "results", "students", "tutes", "why"].map((f) => `${f}.html`));
+  assert.deepEqual(pages.filter((f) => /class="[^"]*\bintro\b/.test(read(f))).sort(), ["contact", "courses", "grade", "index", "online", "physical", "privacy", "results", "students", "tutes", "why"].map((f) => `${f}.html`));
   for (const f of pages) assert.ok((read(f).match(/class="[^"]*\bintro\b/g) || []).length <= 1, f);
   for (const rule of css.match(/^[^@\n]*\{[^}]*Kalam[^}]*\}/gm)) assert.match(rule, /^\.intro:lang\(en\) /);
+  for (const f of fs.readdirSync(folder).filter((x) => /\.(html|js|css)$/.test(x))) assert.doesNotMatch(read(f), /lexend/i, f);
+  assert.match(css, /^body \{[^}]*font: 17px\/1\.6 Archivo, "Noto Sans Sinhala", sans-serif/m);
+  assert.match(read("qr-tools.js"), /Archivo, "Noto Sans Sinhala"/);
   assert.doesNotMatch(css + read("admin.css"), /url\(["']?(https?:)?\/\//);
   for (const [, file] of css.matchAll(/url\((fonts\/[^)]+)\)/g)) { assert.equal(fs.readFileSync(new URL(file, folder)).toString("latin1", 0, 4), "wOF2", file); assert.ok(read("fonts/OFL.txt").includes(file.slice(6)), `the licence names ${file}`); }
 });

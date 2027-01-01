@@ -60,8 +60,15 @@
       if (value.grades.includes(Number(chosen))) grade.value = chosen;
       gradeField.hidden = value.grades.length < 2;
       form.hidden = !value.grades.length;
-      if (!value.grades.length) $("#say").textContent = t("Enrol in a class first, on the My classes page. Then you can ask questions.");
-      $("#questions").replaceChildren(
+      const none = !value.mine.length && !value.shared.length, me = none ? await Student.ready : null;
+      if (!value.grades.length && !none) $("#say").textContent = t("Enrol in a class first, on the My classes page. Then you can ask questions.");
+      const write = el("button", "go", t("Ask a question"));
+      write.type = "button";
+      write.onclick = () => text.focus();
+      if (none) $("#questions").replaceChildren(value.grades.length
+        ? Student.empty(me, t("No questions yet"), t("Ask sir about anything you do not understand. The answer shows here."), write)
+        : Student.empty(me, t("No questions yet"), t("Enrol in a class first. Then you can ask sir questions here."), Student.go(t("See my classes"), `my-classes.html?student=${who.id}`, true)));
+      else $("#questions").replaceChildren(
         ...(value.mine.length ? [el("h2", "part", t("My questions")), ...value.mine.map((q) => card(q, true))] : []),
         ...(value.shared.length ? [el("h2", "part", t("Shared with the grade")), ...value.shared.map((q) => card(q, false))] : [])
       );

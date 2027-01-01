@@ -12,7 +12,11 @@
       if (!res.ok) { $("#say").textContent = value.error; return; }
       $("#hello").textContent = t("Marks of {name}", { name: value.student.name });
       const grades = [...new Set(value.marks.map((m) => m.grade))].sort((a, b) => a - b);
-      if (!grades.length) $("#say").textContent = t("No marks yet. They show here after a quiz, when sir marks your homework, or when sir adds the marks of a test.");
+      if (!grades.length) {
+        const me = await Student.ready;
+        $("#marks").replaceChildren(Student.empty(me, t("No marks yet"), t("After a quiz, marked homework or a test, your marks show here."), Student.go(t("See my quizzes"), `quiz.html?student=${value.student.id}`, true)));
+        return;
+      }
       $("#marks").replaceChildren(...grades.map((g) => {
         const mine = value.marks.filter((m) => m.grade === g), part = el("section", "panel"), list = el("ul");
         list.append(...[...mine].reverse().map((m) => {

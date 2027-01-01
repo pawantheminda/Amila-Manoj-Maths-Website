@@ -1,4 +1,4 @@
-// Classes: times, fees and Zoom links, one date cancelled or moved, recordings and tutes, and notices. The server checks everything again.
+// Classes: times, fees and Zoom links, one date cancelled or moved, and recordings and tutes. The server checks everything again.
 {
   const { $, make, get, post, row, chip, go, outside, sure, fillList, failed, input, picker, group, fill, read, gradeOptions, dayText, clockText, whenText, base64, saver, tell, can, openers, view, open } = window.adminTools;
   const { face, colour } = Shell;
@@ -161,28 +161,5 @@
     material.reset();
     if ($("#material-grade").value) m.grade.value = $("#material-grade").value;
     showFrom();
-  };
-
-  // Notices
-  const notice = $("#notice"), words = make("label", "Notice", "wide"), text = make("textarea");
-  Object.assign(text, { name: "text", maxLength: 500, placeholder: "No class this Friday because of the holiday." });
-  words.append(text);
-  notice.append(group("What students will see", words, picker("grade", "For", [[0, "All grades"], ...gradeOptions]), input("until", "Last day to show it", { type: "date" })));
-  saver(notice, "/api/admin/notice", () => ({ grade: Number(notice.elements.grade.value), ...read(notice, ["text", "until"]) }), () => { tell("Saved. Students can see it now."); open("#/messages"); }, "Add notice");
-  const loadNotices = async () => {
-    const value = await get("/api/admin/notices");
-    if (!value) return failed($("#notices"), "the notices");
-    fillList($("#notices"), value.notices.map((n) => {
-      const li = row(n.text, `${n.grade ? `Grade ${n.grade}` : "All grades"}, ${n.until < value.today ? "ended" : "until"} ${dayText(n.until)}`, sure("Delete", "Delete this notice?", "Yes, delete it", "/api/admin/notice-remove", { id: n.id }, loadNotices, { more: "Students will not see it any more." }));
-      li.querySelector("b").className = "words";
-      li.append(chip(n.until < value.today ? "Ended" : "Showing", n.until < value.today ? "" : "done"));
-      return li;
-    }), "No notices now. Press New notice to tell students something.");
-  };
-  openers.messages = async ([what]) => {
-    view("messages", what === "new" ? "new" : "list");
-    if (what !== "new") return loadNotices();
-    notice.reset();
-    notice.elements.until.min = window.adminTools.local(Date.now()).slice(0, 10);
   };
 }

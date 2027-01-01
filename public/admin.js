@@ -23,8 +23,8 @@
     ["homework", "Learning", "Homework", "homework", "marking photos due"],
     ["questions", "Learning", "Questions", "questions", "answer ask share"],
     ["papers", "Learning", "Papers", "papers", "past papers marking scheme pdf"],
-    ["messages", "Messages and reports", "Notices", "classes", "message tell students announcement"],
-    ["reports", "Messages and reports", "Monthly reports", "sir", "parents family comment print whatsapp"],
+    ["announcements", "Announcements", "Announcements", "announcements", "notice message tell students post"],
+    ["reports", "Reports", "Monthly reports", "sir", "parents family comment print whatsapp"],
     ["website", "Website pages", "Website pages", "sir", "public pages home menu why us results students photos contact"],
     ["website/why", "Website pages", "Why Us", "sir", "photo degree university reasons join teacher about quote"],
     ["website/results", "Website pages", "Results", "sir", "exam passes A B C year O/L"],
@@ -39,9 +39,9 @@
     ["settings/login", "Settings", "Login details", "sir", "password user name change"],
     ["settings/backup", "Settings", "Backup", "sir", "download copy database save"]
   ].map(([id, group, name, part, words, also = ""]) => ({ id, group, name, part, words, also })).filter((s) => !s.part || can(s.part));
-  const ICONS = { Today: "home", Classes: "classes", Attendance: "qr", Students: "students", Payments: "payments", Learning: "quizzes", "Messages and reports": "messages", "Website pages": "web", Assistants: "assistants", Settings: "settings" };
+  const ICONS = { Today: "home", Classes: "classes", Attendance: "qr", Students: "students", Payments: "payments", Learning: "quizzes", Announcements: "bell", Reports: "report", "Website pages": "web", Assistants: "assistants", Settings: "settings" };
   // Addresses from before, for old links and bookmarks
-  const OLD = { home: "today", "classes/details": "classes", "classes/zoom": "classes", "attendance/hall": "attendance", settings: "settings/rules" };
+  const OLD = { home: "today", "classes/details": "classes", "classes/zoom": "classes", "attendance/hall": "attendance", settings: "settings/rules", messages: "announcements", "messages/new": "announcements/new" };
   for (const el of document.querySelectorAll("[data-can]")) el.hidden = !can(el.dataset.can);
 
   const rupees = (c) => `LKR ${Language.amount(c)}`;

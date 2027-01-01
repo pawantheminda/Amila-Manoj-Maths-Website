@@ -155,7 +155,7 @@
       const text = { open: t("Open quiz"), going: t("Continue quiz"), done: q.closed ? t("See answers") : "", missed: t("See answers") }[q.state];
       return Student.row(q.title, `${t("Grade {n}", { n: q.grade })}. ${words}`, chip, text && Student.go(text, `quiz.html?id=${q.id}&student=${me.student.id}`, Student.todo.quiz(q)));
     };
-    Student.lists($("#quiz"), [[t("To do"), list.filter(Student.todo.quiz).map(line)], [t("Coming soon"), list.filter((q) => q.state === "soon").map(line)], [t("Finished and closed"), list.filter((q) => q.state === "done" || q.state === "missed").map(line)]], t("No quizzes yet. A new quiz shows here."));
+    Student.lists($("#quiz"), [[t("To do"), list.filter(Student.todo.quiz).map(line)], [t("Coming soon"), list.filter((q) => q.state === "soon").map(line)], [t("Finished and closed"), list.filter((q) => q.state === "done" || q.state === "missed").map(line)]], Student.empty(me, t("No quizzes yet"), t("When sir adds a quiz, it shows here with the time it opens and closes."), Student.toClasses(me)));
   };
   if (query.has("id")) { $(".crumbs").hidden = false; if (student) $(".crumbs a").href = `quiz.html?student=${student}`; load(); } else all();
 }

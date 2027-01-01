@@ -21,6 +21,7 @@ const Shell = (() => {
     camera: "M3 8 H7 L9 5 H15 L17 8 H21 V19 H3 Z M12 16.500 A3.250 3.250 0 1 0 12 10 A3.250 3.250 0 0 0 12 16.500 Z",
     play: "M3 5 H21 V19 H3 Z M10 9 L15 12 L10 15 Z",
     bell: "M6 17 V11 A6 6 0 0 1 18 11 V17 M4 17 H20 M10 20.500 H14 M12 5 V3",
+    close: "M6 6 L18 18 M18 6 L6 18",
     phone: "M7 3 H17 V21 H7 Z M11 18 H13",
     lock: "M5 11 H19 V21 H5 Z M8 11 V8 A4 4 0 0 1 16 8 V11 M12 15 V17",
     download: "M12 4 V15 M7 10 L12 15 L17 10 M5 20 H19",
@@ -70,6 +71,15 @@ const Shell = (() => {
     document.body.append(dialog);
     dialog.showModal();
   });
+  // One announcement in full: on the student's page, and in the preview on the admin page. An old notice has no title.
+  const noticeFor = (n) => `${n.grades.length ? t("Grade {n}", { n: n.grades.join(", ") }) : t("Everyone")}, ${dateText(n.date, { day: "numeric", month: "long", year: "numeric" })}`;
+  const noticeTitle = (n) => n.title || t("Announcement");
+  const announcement = (n) => {
+    const card = make("article", "", "panel announcement"), top = make("div", "", "row");
+    top.append(make("h2", noticeTitle(n)), ...(n.read === false ? [make("span", t("New"), "tag")] : []));
+    card.append(top, make("p", noticeFor(n), "soft"), make("p", n.text, "text"));
+    return card;
+  };
   // Actions that are not needed often, behind three dots or another icon
   const more = (label, buttons, picture = "more") => {
     const menu = make("details", "", "dots"), dots = make("summary"), list = make("div");
@@ -83,5 +93,5 @@ const Shell = (() => {
   };
   document.addEventListener("click", (e) => { for (const d of document.querySelectorAll(".dots[open]")) if (!d.contains(e.target)) d.open = false; });
   document.addEventListener("keydown", (e) => { const open = e.key === "Escape" && document.querySelector(".dots[open]"); if (open) { open.open = false; open.firstElementChild.focus(); } });
-  return { make, button, face, portrait, icon, colour, box, ask, more };
+  return { make, button, face, portrait, icon, colour, box, ask, more, noticeFor, noticeTitle, announcement };
 })();

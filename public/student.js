@@ -5,19 +5,36 @@ const Student = (() => {
   const todo = { homework: (h) => h.state === "none" && h.canSend, quiz: (q) => q.state === "open" || q.state === "going" };
   const logOut = async () => { await fetch("api/logout", { method: "POST" }).catch(() => {}); location.href = "index.html"; };
   const photo = (s, grade) => portrait(s.photo && `api/student/photo?student=${s.id}&v=${s.photo}`, grade);
+  // The bottom of the student pages. It is made from the links in the page, without Tutes, because a student's tutes are in the class cards.
+  const foot = () => {
+    const foot = document.querySelector(".foot");
+    if (!foot || foot.classList.contains("slim")) return;
+    const wrap = make("div", "", "wrap"), row = make("div", "", "foot-row"), links = make("div", "", "foot-links"), logo = make("img"), name = foot.querySelector("p");
+    logo.src = "images/icon.svg";
+    logo.alt = "";
+    name.prepend(logo);
+    foot.querySelector('[href="tutes.html"]')?.remove();
+    links.append(...foot.querySelectorAll("a"));
+    row.append(name, links);
+    wrap.append(row);
+    foot.replaceChildren(wrap);
+    foot.classList.add("slim");
+  };
   const menu = (me) => {
     const who = me?.student ? `?student=${me.student.id}` : "", all = (lists) => Object.values(lists || {}).flat();
     const links = [
-      ["home", t("Home"), "classes.html"], ["classes", t("Classes"), `my-classes.html${who}`],
+      ["home", t("Home"), "classes.html"], ["classes", t("Classes"), `my-classes.html${who}`], ["announcements", t("Announcements"), `announcements.html${who}`, me?.student ? me.notices.filter((n) => !n.read).length : 0],
       ["homework", t("Homework"), `homework.html${who}`, all(me?.homework).filter(todo.homework).length], ["quizzes", t("Quizzes"), `quiz.html${who}`, all(me?.quizzes).filter(todo.quiz).length],
       ["marks", t("Marks"), `marks.html${who}`], ["questions", t("Questions"), `questions.html${who}`], ["papers", t("Papers"), `papers.html${who}`],
       ...(me?.reports?.length ? [["report", t("Report"), `report.html${who}`]] : [])
     ];
+    // On a phone these four are at the bottom, announcements are the bell at the top, and More has the rest
+    const onBar = ([name]) => ["home", "classes", "homework", "quizzes"].includes(name), rest = links.filter((l) => !onBar(l));
     const link = ([name, text, href, count]) => {
       const a = make("a");
       a.href = href;
-      a.append(icon(name), make("span", text));
-      if (count) { const n = make("b", count, "badge"); n.setAttribute("aria-label", t("{n} to do", { n: count })); a.append(n); }
+      a.append(icon(name === "announcements" ? "bell" : name), make("span", text));
+      if (count) { const n = make("b", count, "badge"); n.setAttribute("aria-label", name === "announcements" ? t("{n} unread", { n: count }) : t("{n} to do", { n: count })); a.append(n); }
       if (name === page) a.setAttribute("aria-current", "page");
       return a;
     };
@@ -25,18 +42,24 @@ const Student = (() => {
     nav.setAttribute("aria-label", t("Student menu"));
     const open = button("", () => {
       const list = make("div", "", "sheet-links"), sheet = box(t("More"), [list], "from-below");
-      list.append(...links.slice(4).map(link), web());
+      list.append(...rest.map(link), web());
       list.addEventListener("click", (e) => { if (e.target.closest("a")) sheet.close(); });
     }, "more-btn");
     open.append(icon("more"), make("span", t("More")));
-    if (links.slice(4).some(([name]) => name === page)) open.setAttribute("aria-current", "page");
-    nav.append(...links.map(link), open);
+    if (rest.some(([name]) => name === page)) open.setAttribute("aria-current", "page");
+    nav.append(...links.map((l) => { const a = link(l); if (!onBar(l)) a.className = "off-bar"; return a; }), open);
     out.append(web());
     side.append(logo, nav, out);
     document.querySelector(".side")?.remove();
     document.body.prepend(side);
     document.body.classList.add("student");
-    if (me?.student) drawMe(me);
+    foot();
+    if (!me?.student) return;
+    const bell = link(rest[0]);
+    bell.classList.add("bell");
+    document.querySelector(".bell")?.remove();
+    document.querySelector("header .bar").append(bell);
+    drawMe(me);
   };
 
   // What went wrong, in words, and sending something to the server
@@ -171,14 +194,23 @@ const Student = (() => {
     return li;
   };
   const go = (text, href, main) => { const a = make("a", text, main ? "go" : "open"); a.href = href; return a; };
-  // The lists on homework.html and quiz.html: to do first, then the rest
-  const lists = (where, groups, empty) => {
+  // The card on a page with nothing in it yet: the maths tool of the student's grade, a heading, one line and a button (a link, or something to press)
+  const empty = (me, title, text, button) => {
+    const grade = me?.students.find((s) => s.id === me.student.id)?.grade, card = make("section", "", "panel empty"), round = make("div", "", "empty-tool");
+    card.style.setProperty("--c", Shell.colour(grade));
+    round.append(Shell.face(grade));
+    card.append(round, make("h2", title), make("p", text), button);
+    return card;
+  };
+  const toClasses = (me) => go(t("See my classes"), `my-classes.html?student=${me.student.id}`, true);
+  // The lists on homework.html and quiz.html: to do first, then the rest. nothing is the card for when there are none
+  const lists = (where, groups, nothing) => {
     const full = groups.filter(([, rows]) => rows.length);
-    where.replaceChildren(...(full.length ? full.map(([title, rows]) => { const part = make("section", "", "panel"), ul = make("ul"); ul.append(...rows); part.append(make("h2", title), ul); return part; }) : [make("p", empty, "panel")]));
+    where.replaceChildren(...(full.length ? full.map(([title, rows]) => { const part = make("section", "", "panel"), ul = make("ul"); ul.append(...rows); part.append(make("h2", title), ul); return part; }) : [nothing]));
   };
   if (document.body.classList.contains("student")) { heading(); menu(null); }
   const ready = ["home", "classes"].includes(page) ? null : load();
   // refresh: a page that shows the photo itself puts its own load() here
-  const api = { load, ready, refresh: null, photo, todo, row, go, lists, tell, wrong, card };
+  const api = { load, ready, refresh: null, photo, todo, row, go, empty, toClasses, lists, tell, wrong, card };
   return api;
 })();

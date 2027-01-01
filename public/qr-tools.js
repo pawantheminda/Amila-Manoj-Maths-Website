@@ -2,8 +2,8 @@
 // The code in it is random. qr-lib.js, from our own server, works out the pattern. Needs tools.js.
 const QrTools = (() => {
   // A bank card, 54 by 85.6 mm, standing up. This many dots are sharp in print (about 500 for each inch).
-  const WIDE = 1080, HIGH = 1712, BAND = 214, EDGE = 48, FACE = 290, FONT = 'Lexend, "Noto Sans Sinhala", sans-serif';
-  const font = (size, weight = 700) => `${weight} ${size}px ${FONT}`;
+  const WIDE = 1080, HIGH = 1712, BAND = 214, EDGE = 48, FACE = 290, FONT = 'Archivo, "Noto Sans Sinhala", sans-serif';
+  const font = (size, weight = 900) => `${weight} ${size}px ${FONT}`;
   const address = (code, site) => `${site || location.origin}/checkin.html#${code}`;
   const pattern = (code, site) => { const qr = qrcode(0, "M"); qr.addData(address(code, site)); qr.make(); return qr; };
   // Only the code, black on white, for the screen. Four empty squares on each side, so a camera finds the edge.
@@ -78,7 +78,7 @@ const QrTools = (() => {
   // The card as an <img>, to show or print. photo is the address of the student's photo, or "".
   const card = async (info, site, photo) => {
     const canvas = document.createElement("canvas"), text = `${info.name} ${t("Enjoy with Mathematics, Amila Manoj")}`, own = photo ? await loadImage(photo).catch(() => null) : null, picture = own || await tool(info.grades?.[0]).catch(() => null);
-    await Promise.all([700, 500].map((weight) => document.fonts.load(font(50, weight), text))).catch(() => {}); // without them the picture has another font, and still works
+    await Promise.all([900, 500].map((weight) => document.fonts.load(font(50, weight), text))).catch(() => {}); // without them the picture has another font, and still works
     canvas.width = WIDE;
     canvas.height = HIGH;
     paint(canvas.getContext("2d"), info, site, picture, !!own);

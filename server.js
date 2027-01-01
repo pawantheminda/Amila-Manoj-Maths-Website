@@ -81,7 +81,8 @@ const ACCESS = {
   questions: ["GET questions", "POST answer", "POST question-remove", "GET question-photo"],
   marks: ["GET quizzes", "GET quiz", "POST quiz", "POST quiz-status", "POST quiz-copy", "POST quiz-remove", "GET picture", "POST picture", "GET marks", "GET mark-sheet", "POST paper", "POST paper-remove", "GET marks.csv"],
   papers: ["GET past-papers", "POST past-paper", "POST past-paper-remove", "GET past-paper-open"],
-  classes: ["GET schedule", "POST change", "POST change-undo", "GET notices", "POST notice", "POST notice-remove", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
+  announcements: ["GET notices", "POST notice", "POST notice-remove"],
+  classes: ["GET schedule", "POST change", "POST change-undo", "GET details", "POST class", "GET links", "POST link", "GET materials", "GET material", "POST material", "POST material-remove"]
 };
 const PARTS = Object.keys(ACCESS);
 // The page itself, who is logged in, and the counts for Home, which leave out what the assistant cannot use
@@ -201,8 +202,12 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     CREATE TABLE IF NOT EXISTS changes (
       grade INTEGER NOT NULL, date TEXT NOT NULL, day TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, PRIMARY KEY (grade, date)
     );
-    -- Grade 0 is all grades. until is the last day it shows.
+    -- Announcements. grades is a list, as in 6,8, and 0 is everyone. An old notice has no title and no list, and is for its one grade. until is the last day it shows.
     CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, text TEXT NOT NULL, until TEXT NOT NULL);
+    -- The announcements a student has opened or closed
+    CREATE TABLE IF NOT EXISTS notice_reads (
+      student INTEGER NOT NULL REFERENCES students (id) ON DELETE CASCADE, notice INTEGER NOT NULL REFERENCES notices (id) ON DELETE CASCADE, PRIMARY KEY (student, notice)
+    );
     -- Each has a url or a file, not both.
     CREATE TABLE IF NOT EXISTS materials (
       id INTEGER PRIMARY KEY, created TEXT NOT NULL, grade INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, url TEXT, file TEXT
@@ -294,6 +299,18 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
   // The language the family chose on the site, en or si. Empty until they choose one.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('families') WHERE name = 'lang'").get()) db.exec("ALTER TABLE families ADD COLUMN lang TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('assistants') WHERE name = 'phone'").get()) db.exec("ALTER TABLE assistants ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+  // Notices became announcements, with a title, several grades, and their own part for assistants. Assistants who could write notices still can.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('notices') WHERE name = 'title'").get()) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec("ALTER TABLE notices ADD COLUMN title TEXT NOT NULL DEFAULT ''; ALTER TABLE notices ADD COLUMN grades TEXT NOT NULL DEFAULT ''");
+      for (const { id, can } of db.prepare("SELECT id, can FROM assistants").all()) {
+        const parts = JSON.parse(can);
+        if (parts.includes("classes") && !parts.includes("announcements")) db.prepare("UPDATE assistants SET can = ? WHERE id = ?").run(JSON.stringify(PARTS.filter((p) => p === "announcements" || parts.includes(p))), id);
+      }
+      db.exec("COMMIT");
+    } catch (err) { db.exec("ROLLBACK"); throw err; }
+  }
   const familyLang = (phone) => (twoLanguages && db.prepare("SELECT lang FROM families WHERE phone = ?").get(phone)?.lang) || "en";
   const find = db.prepare("SELECT * FROM orders WHERE id = ?");
   db.function("shown_name", { deterministic: true }, shownName); // for the lists below
@@ -689,6 +706,17 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     const clean = typeof value === "string" ? value.toWellFormed().replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim() : null;
     if (clean === null || clean.length > max) throw new Refuse(400, `Check the ${label}. It is missing or too long.`);
     return clean;
+  };
+  // Announcements. One without a last day shows until it is deleted.
+  const ALWAYS = "9999-12-31";
+  const noticeGrades = (n) => (n.grades || String(n.grade)).split(",").map(Number);
+  // What one student may see, newest first. grades has only the student's own, and is empty when it is for everyone.
+  const noticesFor = (s) => {
+    const own = gradesOf.all(s.id).map((g) => g.grade);
+    return db.prepare("SELECT n.*, r.student IS NOT NULL AS read FROM notices n LEFT JOIN notice_reads r ON r.notice = n.id AND r.student = ? WHERE n.until >= ? ORDER BY n.id DESC").all(s.id, dateOf(clock())).flatMap((n) => {
+      const all = noticeGrades(n), grades = all.filter((g) => own.includes(g));
+      return all.includes(0) || grades.length ? [{ id: n.id, title: n.title, text: n.text, date: dateOf(Date.parse(n.created)), grades: all.includes(0) ? [] : grades, read: Boolean(n.read) }] : [];
+    });
   };
   // Several changes that must all happen or none
   const together = (work) => {
@@ -1249,7 +1277,7 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
         materials: each((g) => materialsOf.all(g)),
         quizzes: each((g) => quizzesFor(s, g)),
         homework: each((g) => homeworkList(s, g)),
-        notices: db.prepare("SELECT id, grade, text FROM notices WHERE until >= ? ORDER BY id DESC").all(dateOf(clock())).filter((n) => !n.grade || grades.includes(n.grade)),
+        notices: noticesFor(s),
         students: all.map(({ id, name }) => ({ id, name: shownName(name), photo: portraitName(id), grade: nextGrade(d, { id }) })),
         student: { id: s.id, name: shownName(s.name), saved: s.name, town: s.town, age: s.age, phone: s.phone, photo: portraitName(s.id) },
         grades,
@@ -1257,6 +1285,15 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
         reports: readyMonths(s),
         feeDue: feeDue(d, s)
       });
+    },
+    // The student opened or closed these announcements. Any other number is left out.
+    "POST /api/notices/read": async (req, res) => {
+      sameSite(req);
+      const input = await json(req), s = student(req, input.student);
+      if (!Array.isArray(input.ids)) throw new Refuse(400, "That did not arrive properly. Refresh the page.");
+      const add = db.prepare("INSERT OR IGNORE INTO notice_reads VALUES (?, ?)");
+      for (const n of noticesFor(s)) if (!n.read && input.ids.includes(n.id)) add.run(s.id, n.id);
+      send(res, 200, { ok: true });
     },
     "POST /api/signup": async (req, res) => {
       sameSite(req);
@@ -1894,22 +1931,26 @@ export function createApp(env, { apiBase, log = console, clock = Date.now, twoLa
     },
 
     "GET /api/admin/notices": (req, res) => {
-      send(res, 200, { today: dateOf(clock()), notices: db.prepare("SELECT id, grade, text, until FROM notices ORDER BY id DESC").all() });
+      send(res, 200, { today: dateOf(clock()), notices: db.prepare("SELECT * FROM notices ORDER BY id DESC").all().map((n) => ({ id: n.id, title: n.title, text: n.text, grades: noticeGrades(n), date: dateOf(Date.parse(n.created)), until: n.until === ALWAYS ? "" : n.until })) });
     },
     "POST /api/admin/notice": async (req, res) => {
       sameSite(req);
-      const input = await json(req), grade = input.grade === 0 ? 0 : gradeOf(input.grade);
-      const words = lines(input.text, 500, "notice");
-      if (!words) throw new Refuse(400, "Write the notice, in 500 letters or less.");
-      const until = realDate(input.until);
-      if (!until || until < dateOf(clock())) throw new Refuse(400, "Pick the last day to show it, today or later.");
-      db.prepare("INSERT INTO notices (created, grade, text, until) VALUES (?, ?, ?, ?)").run(now(), grade, words, until);
+      const input = await json(req), title = typed(input.title, 100, "title").toWellFormed(), words = lines(input.text, 1000, "announcement");
+      if (!title) throw new Refuse(400, "Write a title.");
+      if (!words) throw new Refuse(400, "Write the announcement, in 1000 letters or less.");
+      if (!Array.isArray(input.grades) || !input.grades.length) throw new Refuse(400, "Choose who it is for.");
+      // 0 is everyone
+      const grades = input.grades.includes(0) ? [0] : [...new Set(input.grades.map((g) => gradeOf(g)))].sort((a, b) => a - b);
+      const until = input.until === "" ? ALWAYS : realDate(input.until);
+      if (!until || until < dateOf(clock())) throw new Refuse(400, "Pick the last day to show it, today or later, or leave it empty.");
+      if (input.id === undefined || input.id === null) db.prepare("INSERT INTO notices (created, grade, grades, title, text, until) VALUES (?, ?, ?, ?, ?, ?)").run(now(), grades[0], grades.join(), title, words, until);
+      else if (!db.prepare("UPDATE notices SET grade = ?, grades = ?, title = ?, text = ?, until = ? WHERE id = ?").run(grades[0], grades.join(), title, words, until, Number(input.id) || 0).changes) throw new Refuse(404, "That announcement is no longer here.");
       send(res, 200, { ok: true });
     },
     "POST /api/admin/notice-remove": async (req, res) => {
       sameSite(req);
       const { changes } = db.prepare("DELETE FROM notices WHERE id = ?").run(Number((await json(req)).id) || 0);
-      if (!changes) throw new Refuse(404, "That notice is no longer here.");
+      if (!changes) throw new Refuse(404, "That announcement is no longer here.");
       send(res, 200, { ok: true });
     },
 

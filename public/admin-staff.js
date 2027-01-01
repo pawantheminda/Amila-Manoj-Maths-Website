@@ -2,7 +2,7 @@
 {
   const { $, make, button, get, act, row, chip, whatsapp, go, sure, fillList, failed, input, group, saver, tell, whenText, phoneText, openers, view, open } = window.adminTools;
   const { ask, more } = Shell;
-  const parts = [["attendance", "Attendance"], ["payments", "Payments"], ["homework", "Homework"], ["questions", "Questions"], ["marks", "Quizzes and marks"], ["papers", "Papers"], ["classes", "Classes and notices"]];
+  const parts = [["attendance", "Attendance"], ["payments", "Payments"], ["homework", "Homework"], ["questions", "Questions"], ["marks", "Quizzes and marks"], ["papers", "Papers"], ["announcements", "Announcements"], ["classes", "Classes"]];
   const edit = (a) => {
     const form = $("#assistant-form"), ticks = make("div", "", "ticks wide");
     $("#assistant-title").textContent = a ? a.name : "Add assistant";

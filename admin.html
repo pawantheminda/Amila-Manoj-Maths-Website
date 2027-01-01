@@ -250,15 +250,15 @@
     </div>
   </section>
 
-  <section data-page="messages" hidden>
+  <section data-page="announcements" hidden>
     <div data-view="list">
-      <div class="top"><h1 tabindex="-1">Notices</h1><a class="yes" href="#/messages/new">New notice</a></div>
-      <p>Students see a notice at the top of their page until the end of the last day.</p>
-      <ul class="rows" id="notices"></ul>
+      <div class="top"><h1 tabindex="-1">Announcements</h1><a class="yes" href="#/announcements/new">New announcement</a></div>
+      <p>Only students who are logged in see these, and only the ones for their grades or for everyone.</p>
+      <ul class="rows" id="announcement-list"></ul>
     </div>
-    <div data-view="new" hidden>
-      <h1 tabindex="-1">New notice</h1>
-      <form id="notice" class="edit plate" novalidate data-keep></form>
+    <div data-view="edit" hidden>
+      <h1 id="announcement-title" tabindex="-1">New announcement</h1>
+      <form id="announcement" class="edit plate" novalidate data-keep></form>
     </div>
   </section>
 
@@ -397,6 +397,7 @@
 <script src="/admin.js"></script>
 <script src="/admin-today.js"></script>
 <script src="/admin-classes.js"></script>
+<script src="/admin-announcements.js"></script>
 <script src="/admin-students.js"></script>
 <script src="/admin-payments.js"></script>
 <script src="/admin-tests.js"></script>

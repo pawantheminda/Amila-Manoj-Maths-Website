@@ -1,4 +1,4 @@
-// The parts of a class that the student's first page and the Classes page share: the countdown, the Zoom button, the fee and the notices.
+// The parts of a class that the student's first page and the Classes page share: the countdown, the Zoom button and the fee.
 const ClassTools = (() => {
   const { make } = Shell;
   // Sri Lanka time, whatever the phone is set to
@@ -55,7 +55,6 @@ const ClassTools = (() => {
   const canPay = (options, grade) => (options.card || options.bank) && options.grades.some((g) => g.grade === grade);
   const payLink = (text, me, grade) => goTo(text, `pay.html?student=${me.student.id}#grade-${grade}`);
   const feeTag = (status, before = "") => make("span", before + { paid: t("Paid"), review: t("Waiting"), none: t("Not paid") }[status], `tag ${{ paid: "done", review: "late", none: "bad" }[status]}`);
-  const notice = (n) => { const p = make("p", "", "note news"); p.append(make("b", t("Notice")), make("span", n.text)); return p; };
 
   // Who is logged in and what can be paid. Null when it did not load.
   const load = async () => {
@@ -63,5 +62,5 @@ const ClassTools = (() => {
     if (me) me.got = Date.now();
     return me && options ? { me, options } : null;
   };
-  return { dayText, monthName, goTo, stop, nextLesson, feeOf, canPay, payLink, feeTag, notice, load };
+  return { dayText, monthName, goTo, stop, nextLesson, feeOf, canPay, payLink, feeTag, load };
 })();

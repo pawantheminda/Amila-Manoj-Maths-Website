@@ -43,6 +43,11 @@
       ({ papers, student: who } = value);
       if (who) $("#who").textContent = t("For {name}", { name: who.name });
       $("#login").hidden = Boolean(who);
+      if (who && !papers.length) {
+        const me = await Student.ready;
+        $("#panel").replaceWith(Student.empty(me, t("No past papers yet"), t("When sir adds past papers, you can open them here."), Student.go(t("See my classes"), `my-classes.html?student=${who.id}`, true)));
+        return;
+      }
       $("#grade").append(...[...new Set(papers.flatMap((p) => p.grades))].sort((a, b) => a - b).map((g) => new Option(t("Grade {n}", { n: g }), g)));
       $("#year").append(...[...new Set(papers.map((p) => p.year))].map((y) => new Option(y)));
       // "algebra" and "Algebra" are one lesson
